@@ -1,0 +1,94 @@
+# Self-hosting
+
+Three supported shapes, in increasing order of effort.
+
+## 1. Local development (no infrastructure)
+
+```bash
+npm install && npm run build
+export TRACELAB_API_KEY="$(openssl rand -hex 32)"
+npm run dev:api      # in-memory store, port 8787
+npm run dev:web      # dashboard, port 3000
+```
+
+The memory store loses everything on restart. That is intentional: it keeps the
+first-run experience honest and fast.
+
+## 2. Docker Compose (Postgres, API, dashboard)
+
+```bash
+cp .env.example .env
+# edit .env: set TRACELAB_API_KEY to a long random string
+docker compose up --build
+```
+
+- API → <http://localhost:8787>
+- Dashboard → <http://localhost:3000>
+- Postgres → `localhost:5432` (volume-backed)
+
+The schema is applied automatically on first boot from
+`db/migrations/0001_init.sql` (mounted into Postgres'
+`/docker-entrypoint-initdb.d`). To re-apply manually:
+
+```bash
+psql "$DATABASE_URL" -f db/migrations/0001_init.sql
+```
+
+## 3. Managed Postgres + Vercel (or any Node host)
+
+1. Create a Postgres database (Supabase, Neon, RDS, …) and run
+   `db/migrations/0001_init.sql`.
+2. Deploy the API anywhere that runs Node 20:
+   ```bash
+   npm run build --workspace @tracelab/api
+   TRACELAB_STORE=postgres \
+   DATABASE_URL=postgres://… \
+   TRACELAB_API_KEY=… \
+   node apps/api/dist/serve.js
+   ```
+3. Deploy the dashboard to Vercel with the repository as the project root,
+   setting:
+   - `TRACELAB_API_URL` — public URL of your API
+   - `TRACELAB_API_KEY` — same key (server-side only; never `NEXT_PUBLIC_`)
+   - `TRACELAB_PROJECT_ID` — the project to display
+
+Without `TRACELAB_API_URL` the dashboard renders a clearly-labelled demo
+dataset, which is useful for evaluation but obviously not live.
+
+## Environment variables
+
+| Variable | Where | Required | Purpose |
+| --- | --- | --- | --- |
+| `PORT` | API | no | Default `8787` |
+| `TRACELAB_API_KEY` | API | yes in production | Bearer token for write endpoints |
+| `TRACELAB_STORE` | API | no | `memory` (default) or `postgres` |
+| `DATABASE_URL` | API | when store=postgres | Postgres connection string |
+| `TRACELAB_CORS_ORIGIN` | API | no | Dashboard origin, default `*` |
+| `TRACELAB_API_URL` | web | no | API base URL; absent ⇒ demo mode |
+| `TRACELAB_API_KEY` | web | no | Server-side key for the dashboard |
+| `TRACELAB_PROJECT_ID` | web | no | Project to display, default `demo` |
+
+## Secret handling
+
+- Only `.env.example` is committed. `.env*` is git-ignored.
+- Generate keys with `openssl rand -hex 32`; rotate by restarting the API with a
+  new value (clients must be updated in the same window).
+- The dashboard reads `TRACELAB_API_KEY` server-side only. Never prefix it with
+  `NEXT_PUBLIC_`, which would ship it to browsers.
+- TraceLab never stores provider API keys: the SDK runs in your process and
+  ships already-redacted telemetry.
+- In CI, pass the key as a repository secret; no workflow in this repository
+  prints it.
+
+## Operating notes
+
+- **Retention.** Rows grow with traffic. Nothing is deleted automatically in
+  `0.1.x`; prune with SQL (`DELETE FROM traces WHERE timestamp < now() -
+  interval '30 days'`) or wait for the retention job in the roadmap.
+- **Backups.** Standard Postgres tooling. `pg_dump -Fc` is sufficient; spans
+  cascade with their trace.
+- **Scaling the API.** It is stateless — run several replicas behind a load
+  balancer. The store is the only shared dependency.
+- **Ingest volume.** The SDK batches (default 50 traces per request, 2s flush).
+  Raise `maxBatchSize` for high-throughput services, or raise `flushIntervalMs`
+  to trade latency for fewer requests.
