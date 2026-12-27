@@ -4,6 +4,10 @@ TraceLab follows semantic versioning. `1.0.0` means: the observation →
 evaluation → regression loop is complete, the public API is stable, and a team
 can run it in production without reading the source.
 
+This file is the short public summary. The authoritative requirements baseline —
+module specifications, acceptance criteria, verification methods and milestone
+exit criteria — is [docs/PRODUCT_SPECIFICATION.md](./docs/PRODUCT_SPECIFICATION.md).
+
 ## v0.1.0 — foundation (current)
 
 - [x] Domain model, zod wire schemas, redaction, pricing, statistics

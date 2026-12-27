@@ -160,6 +160,7 @@ docs/                Concepts, API reference, self-hosting
 - [Evaluators](./docs/evaluators.md) — every built-in evaluator and when to use it
 - [API reference](./docs/api-reference.md) — endpoints, payloads, auth
 - [Self-hosting](./docs/self-hosting.md) — Docker, Vercel, Postgres, secrets
+- [Product specification](./docs/PRODUCT_SPECIFICATION.md) — the authoritative requirements baseline (18 modules, acceptance criteria, milestones)
 - [Architecture](./ARCHITECTURE.md) — how the pieces fit
 - [Roadmap](./ROADMAP.md) — what lands before v1.0.0
 
