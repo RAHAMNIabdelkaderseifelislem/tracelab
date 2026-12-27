@@ -6,6 +6,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Nothing yet.
+
+### Planned
+
+- v0.2.0 — Python/FastAPI core at parity with the TypeScript API, Alembic-owned
+  schema, the SDK as an installed package.
+- v0.3.0 — the MVP: target registry, HTTP connector, black-box runs, golden
+  datasets, the documented core metric catalog.
+- Later, per `ROADMAP.md`: deep tracing and the architecture map (0.4), the full
+  metric catalog (0.5), fault localisation (0.6), the fault-injection benchmark
+  and regression gate (0.7), multi-turn/safety/access control (0.8), hardening
+  (0.9), release (1.0).
+- **After 1.0, deliberately**: alerting and incidents (ADR-0029).
+
+## [0.1.1] - 2026-12-27
+
+Patch release: the gate is clean, the v0.1.0 baseline is documented, and the
+specification, roadmap and architecture now describe the same schedule. No new
+product features.
+
 ### Changed
 
 - **The roadmap was re-based around target evaluation** (0.2 Python core, 0.3
@@ -60,18 +80,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   default and violating `NOT NULL` when a score arrived without a timestamp.
   It now falls back to the current time.
 
-### Planned
-
-- v0.2.0 — Python/FastAPI core at parity with the TypeScript API, Alembic-owned
-  schema, the SDK as an installed package.
-- v0.3.0 — the MVP: target registry, HTTP connector, black-box runs, golden
-  datasets, the documented core metric catalog.
-- Later, per `ROADMAP.md`: deep tracing and the architecture map (0.4), the full
-  metric catalog (0.5), fault localisation (0.6), the fault-injection benchmark
-  and regression gate (0.7), multi-turn/safety/access control (0.8), hardening
-  (0.9), release (1.0).
-- **After 1.0, deliberately**: alerting and incidents (ADR-0029).
-
 ## [0.1.0] - 2026-12-27
 
 First public alpha. The observe → evaluate → improve loop works end to end.
@@ -108,5 +116,6 @@ First public alpha. The observe → evaluate → improve loop works end to end.
   is unset and runs in open development mode.
 - No credentials are stored in source; configuration is environment-only.
 
-[Unreleased]: https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/releases/tag/v0.1.0
