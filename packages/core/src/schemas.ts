@@ -56,7 +56,7 @@ export const traceSpanSchema = z.object({
   output: z.unknown().optional(),
   usage: tokenUsageSchema.optional(),
   costUsd: z.number().nonnegative().nullable().optional(),
-  attributes: z.record(z.unknown()).optional(),
+  attributes: z.record(z.string(), z.unknown()).optional(),
   error: spanErrorSchema.nullable().optional(),
 });
 
@@ -68,7 +68,7 @@ export const traceSchema = z.object({
   userId: z.string().nullable().optional(),
   timestamp: isoDateTime,
   tags: z.array(z.string()).max(50).default([]),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
   input: z.unknown().optional(),
   output: z.unknown().optional(),
   release: z.string().nullable().optional(),
@@ -149,7 +149,7 @@ export const evalRunSchema = z.object({
     p50LatencyMs: z.number().nonnegative(),
     p95LatencyMs: z.number().nonnegative(),
   }),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type IngestPayload = z.infer<typeof ingestPayloadSchema>;
