@@ -72,6 +72,21 @@ export class PostgresStore implements Store {
     await this.pool.end();
   }
 
+  /**
+   * Escape hatch for schema checks, maintenance jobs and test cleanup.
+   *
+   * Deliberately not part of the `Store` contract: it is PostgreSQL-specific
+   * and has no meaningful in-memory equivalent. Always pass values through
+   * `params` — never interpolate them into `sql`.
+   */
+  async raw<T extends Record<string, unknown> = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = [],
+  ): Promise<T[]> {
+    const result = await this.pool.query(sql, params);
+    return result.rows as T[];
+  }
+
   async upsertTrace(trace: TraceWithSpans): Promise<void> {
     const client = await this.pool.connect();
     try {
@@ -317,7 +332,7 @@ export class PostgresStore implements Store {
             score.comment ?? null,
             score.source,
             score.evaluatorId ?? null,
-            score.createdAt,
+            score.createdAt ?? new Date().toISOString(),
           ],
         );
       }
@@ -413,7 +428,7 @@ export class PostgresStore implements Store {
     const since = new Date(Date.now() - windowHours * 3_600_000).toISOString();
     const aggregate = await this.pool.query(
       `WITH windowed AS (
-         SELECT t.id, t.timestamp, s.cost_usd, s.usage, s.model, s.status,
+         SELECT t.id, s.id AS span_id, t.timestamp, s.cost_usd, s.usage, s.model, s.status,
                 EXTRACT(EPOCH FROM (COALESCE(MAX(s.end_time) OVER (PARTITION BY t.id),
                                              s.start_time) - MIN(s.start_time) OVER (PARTITION BY t.id))) * 1000 AS latency_ms
          FROM traces t LEFT JOIN spans s ON s.trace_id = t.id
@@ -421,7 +436,7 @@ export class PostgresStore implements Store {
        )
        SELECT
          COUNT(DISTINCT id)::int                                   AS trace_count,
-         COUNT(model)::int                                          AS span_count,
+         COUNT(span_id)::int                                        AS span_count,
          COUNT(DISTINCT id) FILTER (WHERE status = 'error')::int    AS error_trace_count,
          COALESCE(SUM(cost_usd), 0)::float8                         AS total_cost,
          COALESCE(SUM((usage->>'total')::int), 0)::int              AS total_tokens,

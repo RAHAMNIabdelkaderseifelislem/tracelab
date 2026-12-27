@@ -116,3 +116,38 @@ Deployment environment variables for the project:
 | `TRACELAB_API_URL` | public URL of your API (omit for demo mode) |
 | `TRACELAB_API_KEY` | server-side API key, never `NEXT_PUBLIC_` |
 | `TRACELAB_PROJECT_ID` | project to display |
+
+## Verifying a real database
+
+The default test suite is hermetic: it runs against the in-memory store and
+needs no database. The PostgreSQL store is verified by a separate, opt-in suite
+that exercises real SQL — nesting, cursors, score constraints, eval-run
+persistence and aggregates.
+
+```bash
+export TRACELAB_TEST_DATABASE_URL="postgresql://user:password@host:5432/postgres"
+npm run test:live
+```
+
+The suite writes only under a unique throwaway project id and deletes its own
+rows afterwards. Unset the variable and those 8 tests report as skipped, so CI
+stays database-free.
+
+**Supabase note (learned the hard way).** Two connection facts matter:
+
+1. The direct host `db.<ref>.supabase.co` is **IPv6-only**. On an IPv4-only
+   machine or CI runner it fails with `ENETUNREACH`.
+2. The pooler host is regional *and versioned*. For an `eu-west-1` project the
+   working host was `aws-1-eu-west-1.pooler.supabase.com`. Using
+   `aws-0-…` returns `tenant/user postgres.<ref> not found` — a misleading
+   error that looks like a credential problem but is a wrong-region problem.
+
+Use the pooler for IPv4 reachability, with the user `postgres.<project-ref>`
+and TLS enabled:
+
+```
+postgresql://postgres.<ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres
+```
+
+Port `5432` is session mode; `6543` is transaction mode (better for serverless,
+but do not use it for migrations or anything relying on session state).

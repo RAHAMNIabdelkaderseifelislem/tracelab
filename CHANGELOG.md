@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Opt-in live PostgreSQL suite (`npm run test:live`, 8 tests) that verifies
+  `PostgresStore` against a real database: nested spans, project scoping,
+  search/tag filters, cursor pagination, score range handling, eval-run
+  persistence and aggregates. Skipped automatically when
+  `TRACELAB_TEST_DATABASE_URL` is unset, so CI stays database-free.
+- `PostgresStore.raw()` for schema checks, maintenance jobs and test cleanup.
+  Deliberately outside the `Store` contract.
+
+### Fixed
+- `stats().spanCount` counted only spans carrying a `model`, so tool,
+  retrieval and agent spans were dropped from the total and the PostgreSQL
+  figure disagreed with the in-memory store. It now counts every span.
+- `addScores` passed an explicit `NULL` for `created_at`, defeating the column
+  default and violating `NOT NULL` when a score arrived without a timestamp.
+  It now falls back to the current time.
+
 ### Planned
 - Python SDK
 - Server-side dataset and baseline storage
