@@ -161,12 +161,20 @@ docs/                Concepts, API reference, self-hosting
 - [API reference](./docs/api-reference.md) — endpoints, payloads, auth
 - [Self-hosting](./docs/self-hosting.md) — Docker, Vercel, Postgres, secrets
 - [Product specification](./docs/PRODUCT_SPECIFICATION.md) — the authoritative requirements baseline (18 modules, acceptance criteria, milestones)
-- [Architecture](./ARCHITECTURE.md) — how the pieces fit
+- [Architecture](./ARCHITECTURE.md) — how the pieces fit (modular monolith, module boundaries, lifecycles, deployment)
+- [Database schema](./DATABASE_SCHEMA.md) — 40 tables, constraints, indexes, retention
+- [API design](./API_DESIGN.md) — endpoint contracts, error taxonomy, pagination
+- [Security model](./SECURITY_MODEL.md) — authn/authz, secrets, tenancy isolation, threat model
+- [Architecture decision records](./docs/adr/README.md) — 24 decisions with rationale and trade-offs
+- [Architecture review](./docs/ARCHITECTURE_REVIEW.md) — consistency findings and open decisions
 - [Roadmap](./ROADMAP.md) — what lands before v1.0.0
 
 ## Status
 
-`0.1.0` — the core loop works end to end and is covered by tests. The public API
+`0.1.0` — the core loop works end to end and is covered by tests. The shipped
+implementation is a TypeScript prototype; the target backend is Python/FastAPI,
+specified in [ARCHITECTURE.md](./ARCHITECTURE.md) and planned in
+[ROADMAP.md](./ROADMAP.md) §3. The public API
 may still change before `1.0.0`; see the [roadmap](./ROADMAP.md) for the
 remaining work. The Python SDK, notification alerts and a hosted playground are
 planned.

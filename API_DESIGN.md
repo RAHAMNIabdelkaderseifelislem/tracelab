@@ -1,0 +1,530 @@
+# API design
+
+**Status:** Accepted for implementation planning · **Version:** 1.0.0 · **Date:** 2026-12-27
+**Base URL:** `https://<host>/v1` · **Contract:** OpenAPI 3.1, generated from Pydantic v2 models
+**Companions:** [ARCHITECTURE.md](ARCHITECTURE.md) §14 · [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) · [SECURITY_MODEL.md](SECURITY_MODEL.md)
+
+> The OpenAPI document is a **generated artifact**, never hand-edited. It is the
+> single source of truth for the TypeScript client, both SDKs, and contract tests.
+> CI fails if the committed `openapi.json` differs from a fresh generation.
+
+---
+
+## 1. Conventions
+
+| Topic | Decision | Rationale |
+| --- | --- | --- |
+| Versioning | Path prefix `/v1`. Breaking change ⇒ `/v2`; additive change stays in `/v1` | Explicit, cacheable, trivially routable |
+| Format | JSON only, UTC ISO-8601 with `Z` or offset | Ambiguity in time is a support ticket |
+| Field naming | `camelCase` in JSON, `snake_case` in Python/DB, converted at the boundary | JS clients get what they expect; Python stays idiomatic |
+| Unknown values | `null` — never `0`, never `""`. Documented per field | PP-10 (no fabricated metrics) is enforced in the contract |
+| Pagination | Cursor: `?limit=…&cursor=…` → `{items, nextCursor}` | Offset pagination degrades and duplicates rows under concurrent writes |
+| Filtering | Explicit query params; repeated params for multi-value (`?tag=a&tag=b`) | Discoverable in OpenAPI |
+| Sorting | `?sort=timestamp:desc` with a documented allowlist | Prevents unindexed sort explosions |
+| Idempotency | Client-supplied ids for telemetry; `Idempotency-Key` header for expensive mutations | Retries are normal; double-charging a judge budget is not |
+| Errors | Uniform envelope with a stable `code` (§2) | Clients branch on codes, not on prose |
+| Request ids | `X-Request-Id` accepted or minted; echoed on every response | Ties HTTP, logs, audit and traces together |
+| Auth | `Authorization: Bearer <api-key>` for machine clients; session cookie for the dashboard | Two very different lifetimes |
+| Content limits | 2 MB body, 500 traces or 2 000 spans per ingest request | Bounded memory in the hot path |
+| Rate limits | 429 + `Retry-After` + `X-RateLimit-*` headers | Backpressure the SDK understands |
+| Deprecation | `Deprecation` + `Sunset` headers, ≥ 90 days notice, documented in CHANGELOG | Self-hosters upgrade lazily |
+
+### 1.1 Response envelope
+
+Reads return the resource or a page. Collection endpoints always return:
+
+```json
+{ "items": [ … ], "nextCursor": "MjAyNi0xMi0yN1QxMDowMDowMFp8dHJjXzAxag" }
+```
+
+`nextCursor` is `null` on the last page. It is opaque, base64url, and encodes
+`(timestamp, id)` so pagination is stable under concurrent inserts.
+
+---
+
+## 2. Error taxonomy
+
+Every error response has the same shape:
+
+```json
+{
+  "error": "validation_failed",
+  "code": "invalid_payload",
+  "message": "2 of 500 spans were rejected",
+  "requestId": "01JGF3ZK8Q9V2M4T6B8N0P1R2S",
+  "issues": [
+    { "path": "spans[3].endTime", "code": "time_order", "message": "endTime precedes startTime" }
+  ]
+}
+```
+
+Codes are stable and exhaustive (spec Appendix A.2); this table assigns HTTP
+status and the client action:
+
+| Code | HTTP | Meaning | Client action |
+| --- | --- | --- | --- |
+| `invalid_payload` | 400 | Schema violation | Fix; do not retry |
+| `payload_too_large` | 413 | Body/item limit exceeded | Split the batch |
+| `unauthorized` | 401 | Missing/invalid credential | Refresh or fix key |
+| `forbidden` | 403 | Authenticated but not permitted | Use a differently scoped key |
+| `project_mismatch` | 403 | Key doesn't cover the payload project | Fix configuration |
+| `not_found` | 404 | Unknown or outside tenancy | Verify id (never reveals existence across orgs) |
+| `identity_conflict` | 409 | Immutable identity changed | New id |
+| `cyclic_parent` | 400 | Span parent cycle | Fix instrumentation |
+| `max_depth_exceeded` | 400 | Depth > 64 | Flatten |
+| `evaluator_version_immutable` | 409 | Attempt to mutate a published version | Publish new version |
+| `dataset_version_referenced` | 409 | Version in use by a retained run | Detach or retain |
+| `missing_variable` | 400 | Template variable absent | Fix dataset item |
+| `alias_conflict` | 409 | Alias already bound | Choose another |
+| `rate_limited` | 429 | Quota | Back off per `Retry-After` |
+| `store_unavailable` | 503 | DB unreachable; nothing written | Retry with backoff |
+| `audit_immutable` | 405 | Attempt to modify audit | None; expected |
+| `model_unavailable` | 200 (field) | Replay blocked: model retired | Mark non-replayable |
+| `inconclusive_insufficient_sample` | 200 (field) | Gate cannot decide | Add cases |
+| `internal_error` | 500 | Unexpected; generic message only | Report with `requestId` |
+
+---
+
+## 3. Authentication surface
+
+| Endpoint | Method | Auth | Purpose |
+| --- | --- | --- | --- |
+| `/v1/auth/login` | POST | none (rate-limited) | Email + password → session cookie |
+| `/v1/auth/logout` | POST | session | Revoke current session |
+| `/v1/auth/session` | GET | session | Current user, orgs, roles |
+| `/v1/auth/password/reset` | POST | none | Request reset token (always 202, no user enumeration) |
+| `/v1/auth/password/reset/confirm` | POST | token | Set new password |
+
+```http
+POST /v1/auth/login
+{ "email": "dev@example.com", "password": "…" }
+
+HTTP/1.1 200 OK
+Set-Cookie: tl_session=<opaque>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=43200
+{ "user": { "id": "usr_…", "email": "dev@example.com", "name": "Dev" },
+  "orgs": [ { "id": "org_…", "role": "owner", "workspaces": [ … ] } ] }
+```
+
+Session tokens are opaque (not JWTs) and hashed at rest, so revocation is real and
+immediate. Trade-off accepted: every authenticated request costs one indexed
+lookup — measured in the performance budget, currently ~0.2 ms.
+
+---
+
+## 4. Ingestion
+
+All write endpoints are `POST`, idempotent by client-generated id, and return
+counts rather than bodies (the SDK does not read them).
+
+### 4.1 `POST /v1/ingest/traces`
+
+Scope: `ingest:write`. Body ≤ 2 MB.
+
+```json
+{
+  "traces": [{
+    "id": "trc_01JGF3ZK8Q9V2M4T6B8N0P1R2S",
+    "projectId": "prj_01H…",
+    "environment": "production",
+    "name": "support-agent",
+    "timestamp": "2026-12-27T09:00:00.000Z",
+    "sessionId": "sess_9f2a",
+    "userRef": "usr_hash_7c1f",
+    "release": "a41f9c2",
+    "tags": ["prod","support"],
+    "input": { "question": "…" },
+    "output": "…",
+    "metadata": { "channel": "web" },
+    "spans": [{
+      "id": "spn_01JGF3ZK8Q…",
+      "parentId": null,
+      "name": "draft-answer",
+      "type": "llm",
+      "startTime": "2026-12-27T09:00:00.120Z",
+      "endTime": "2026-12-27T09:00:01.360Z",
+      "status": "ok",
+      "model": "gpt-4o-mini",
+      "provider": "openai",
+      "usage": { "input": 1840, "output": 210, "cacheRead": 0 },
+      "attributes": { "temperature": 0.2 },
+      "modelCall": { "finishReason": "stop", "ttftMs": 240 }
+    }]
+  }]
+}
+```
+
+Response `202` — partial success is the contract, never all-or-nothing:
+
+```json
+{
+  "accepted": 1,
+  "rejected": [
+    { "traceId": "trc_…", "spanId": "spn_…", "code": "max_depth_exceeded",
+      "message": "span depth 71 exceeds 64" }
+  ],
+  "dropped": { "spans": 0, "events": 0 },
+  "requestId": "01JGF…"
+}
+```
+
+`totalTokens` and `costUsd` are **computed server-side** from the price book —
+clients cannot assert a cost. Unknown model ⇒ `costUsd: null` in every read.
+
+### 4.2 `POST /v1/ingest/events`
+
+Scope `ingest:write`. Point-in-time events attached to a trace (optionally a span).
+
+### 4.3 `POST /v1/scores`
+
+Scope `scores:write`. Used by SDK calls to `score()` and by external evaluators.
+
+```json
+{ "scores": [{
+  "id": "scr_01J…", "traceId": "trc_…", "spanId": "spn_…",
+  "name": "groundedness", "value": 0.88, "dataType": "numeric",
+  "source": "evaluator", "evaluatorVersionId": "evv_…", "comment": "…"
+}]}
+```
+
+`value` outside `0..1` ⇒ `400 invalid_payload` (the scale is not negotiable).
+
+### 4.4 `POST /v1/ingest/otlp/v1/traces`
+
+Scope `ingest:write`. Accepts OTLP/HTTP JSON; maps GenAI semantic conventions to
+spans. Mapping table is published and fixture-tested (`test_otlp_mapping.py`).
+
+### 4.5 `GET /v1/ingest/limits`
+
+Returns effective batch limits and rate-limit state, so SDKs can self-tune
+instead of discovering limits by being throttled.
+
+---
+
+## 5. Traces and spans
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/traces` | GET | `read` | Filters: `projectId`, `search`, `tag[]`, `status`, `from`, `to`, `release`, `sessionId`, `sort`, `limit`, `cursor` |
+| `/v1/traces/{traceId}` | GET | `read` | Full trace with span tree, scores, model calls |
+| `/v1/traces/{traceId}/spans` | GET | `read` | Spans only (lazy waterfall) |
+| `/v1/traces/{traceId}/scores` | GET | `read` | |
+| `/v1/traces/{traceId}/bookmark` | PUT/DELETE | `read` | Idempotent |
+| `/v1/sessions/{sessionId}` | GET | `read` | Multi-turn view |
+
+`GET /v1/traces/{id}` — the single most important read:
+
+```json
+{
+  "id": "trc_01J…", "projectId": "prj_…", "name": "support-agent",
+  "timestamp": "2026-12-27T09:00:00.000Z", "status": "ok",
+  "durationMs": 1360, "totalTokens": 2050, "totalCostUsd": 0.000402,
+  "release": "a41f9c2", "promptVersion": { "id": "pv_…", "version": 7 },
+  "input": { … }, "output": "…",
+  "spans": [{ "id": "spn_…", "parentId": null, "type": "llm",
+              "startTime": "…", "endTime": "…", "durationMs": 1240,
+              "status": "ok", "level": 0,
+              "modelCall": { "model": "gpt-4o-mini", "provider": "openai",
+                             "inputTokens": 1840, "outputTokens": 210,
+                             "costUsd": 0.000402, "priceBookVersion": "2026-12-01" },
+              "attributes": { … }, "error": null }],
+  "scores": [{ "name": "groundedness", "value": 0.88, "source": "evaluator" }],
+  "degraded": []
+}
+```
+
+`degraded` is a contract, not a decoration: it lists fields that could not be
+materialised (`["cost:unknown_model:gpt-5-preview"]`). The UI renders "unknown"
+rather than hiding the row. A dashboard that looks complete but is missing a
+number is the failure mode this field exists to prevent.
+
+Performance budget: p95 ≤ 400 ms for ≤ 500 spans; a larger trace returns the
+first 500 spans plus `"truncated": {"spans": 1200, "returned": 500}`.
+
+---
+
+## 6. Metrics
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/metrics/summary` | GET | `read` | `windowHours` (default 24): counts, error rate, cost, tokens, p50/p95, coverage |
+| `/v1/metrics/timeseries` | GET | `read` | `metric`, `from`, `to`, `granularity=hour|day`, `groupBy` |
+| `/v1/metrics/models` | GET | `read` | Per-model calls, cost, latency |
+| `/v1/metrics/evaluators` | GET | `read` | Per-evaluator mean + sample count over a window |
+
+```json
+{ "projectId": "prj_…", "windowHours": 24,
+  "traceCount": 12840, "spanCount": 41120, "errorTraceCount": 74, "errorRate": 0.0058,
+  "totalCostUsd": 14.2213, "totalTokens": 8123340,
+  "p50LatencyMs": 820, "p95LatencyMs": 2410,
+  "coverage": { "cost": 0.997, "latency": 1.0, "scores": { "groundedness": 0.61 } } }
+```
+
+`coverage` is mandatory in the response because every aggregate is a ratio over a
+denominator that may be incomplete. Showing a mean without its coverage is how
+dashboards lie (PP-10).
+
+---
+
+## 7. Datasets
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/datasets` | GET / POST | `read` / `admin` | List / create |
+| `/v1/datasets/{id}` | GET / PATCH / DELETE | `read` / `admin` | Delete = soft; blocked if a version is referenced |
+| `/v1/datasets/{id}/versions` | GET / POST | `read` / `admin` | POST with `{items}` creates an immutable version |
+| `/v1/datasets/{id}/versions/{version}` | GET | `read` | |
+| `/v1/datasets/{id}/versions/{version}/diff` | GET | `read` | `?against=3` — added/removed/changed items by `item_key` |
+| `/v1/datasets/{id}/versions/{version}/items` | GET / POST | `read` / `admin` | Paginated; POST imports a batch (CSV/JSONL upload in v0.4) |
+| `/v1/datasets/{id}/promote` | POST | `admin` | Turn traces (by filter) into a new version |
+
+```json
+POST /v1/datasets/ds_01H…/versions
+{ "changelog": "add 12 refund cases", "items": [
+    { "key": "refund-001", "split": "test",
+      "input": { "question": "…" }, "expected": "…", "metadata": { "source": "prod" } } ] }
+
+HTTP/1.1 201 Created
+{ "version": 4, "contentHash": "sha256:9f2a…", "rowCount": 132, "createdAt": "…" }
+```
+
+Identical content ⇒ `200` with the **existing** version and `"deduplicated": true`.
+Publishing a duplicate version is a wasted experiment budget.
+
+---
+
+## 8. Evaluators
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/evaluators` | GET / POST | `read` / `admin` | Built-ins are seeded per org and marked `"system": true` |
+| `/v1/evaluators/{id}` | GET / PATCH | `read` / `admin` | PATCH only changes name/description |
+| `/v1/evaluators/{id}/versions` | GET / POST | `read` / `admin` | New config ⇒ new immutable version |
+| `/v1/evaluators/{id}/calibration` | GET | `read` | κ / accuracy vs the reference corpus, with sample size |
+
+Config changes never mutate past scores: they create a version. `409
+evaluator_version_immutable` on any attempt to edit one.
+
+---
+
+## 9. Evaluation runs
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/eval/runs` | GET / POST | `read` / `run:create` | POST starts a run; `Idempotency-Key` supported |
+| `/v1/eval/runs/{id}` | GET | `read` | Status, progress, summary, gate |
+| `/v1/eval/runs/{id}/results` | GET | `read` | Paginated, `?status=fail` |
+| `/v1/eval/runs/{id}/cancel` | POST | `run:create` | Cooperative |
+| `/v1/eval/runs/{id}/retry` | POST | `run:create` | Creates a **new** run linked by `retriedFromId` |
+| `/v1/eval/runs/{id}/report` | GET | `read` | Gate report (`report_version: 1`) — the CLI renders this |
+| `/v1/eval/runs/{a}/compare/{b}` | GET | `read` | Per-case diff between two runs |
+
+```json
+POST /v1/eval/runs
+{ "projectId": "prj_…", "name": "nightly",
+  "datasetVersionId": "dsv_…",
+  "target": { "kind": "prompt_version", "promptVersionId": "pv_…",
+              "provider": "ollama", "model": "llama3.1:8b" },
+  "evaluatorIds": ["ev_exact", "ev_groundedness"],
+  "baselineRunId": "run_…" }
+
+HTTP/1.1 202 Accepted
+{ "id": "run_01J…", "status": "queued", "caseCount": 132, "createdAt": "…" }
+```
+
+Run states: `queued → running → completed | completed_with_errors | failed |
+cancelled`. `completed_with_errors` exists because a judge provider outage must
+not invalidate the deterministic results already collected; the summary carries
+per-evaluator coverage so the gap is visible.
+
+---
+
+## 10. Regression gate
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/gates/evaluate` | POST | `run:create` | Evaluate a run (or ad-hoc snapshot) against a baseline without storing |
+| `/v1/baselines` | GET / POST | `read` / `admin` | Named baselines, immutable snapshot |
+| `/v1/baselines/{id}` | GET / DELETE | `read` / `admin` | |
+| `/v1/gates/{runId}` | GET | `gate:read` | Stored verdict for a run |
+
+```json
+POST /v1/gates/evaluate
+{ "runId": "run_01J…", "baselineId": "bl_…",
+  "thresholds": { "passRateDrop": 0.05, "maxLatencyP95Ms": 3000, "judgeKappa": 0.6 } }
+
+HTTP/1.1 200 OK
+{
+  "verdict": "regression",
+  "reportVersion": 1,
+  "reasons": [
+    { "code": "pass_rate_drop", "severity": "blocking",
+      "metric": "passRate", "baseline": 0.91, "current": 0.78, "delta": -0.13,
+      "tolerance": 0.05, "sampleSize": 132 },
+    { "code": "evaluator_drift", "severity": "warning",
+      "evaluator": "groundedness", "baseline": 0.88, "current": 0.81,
+      "sampleSize": 61, "statistically_insufficient": true }
+  ],
+  "coverage": { "evaluators": ["groundedness","exact_match"], "cases": 132 },
+  "exitCode": 1
+}
+```
+
+`verdict` is three-valued: `pass` (exit 0), `regression` (exit 1), `inconclusive`
+(exit 2). `inconclusive` carries `minimumSampleRequired` and is never silently
+coerced to `pass` (ADR-0012).
+
+---
+
+## 11. Experiments
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/experiments` | GET / POST | `read` / `admin` | |
+| `/v1/experiments/{id}` | GET / PATCH | `read` / `admin` | |
+| `/v1/experiments/{id}/variants` | GET / POST | `read` / `admin` | One `isControl` per experiment (DB-enforced) |
+| `/v1/experiments/{id}/variants/{label}/runs` | POST | `run:create` | Attach or start a run |
+| `/v1/experiments/{id}/matrix` | GET | `read` | Variant × evaluator comparison grid |
+
+---
+
+## 12. Prompts and config versions
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/prompts` | GET / POST | `read` / `admin` | |
+| `/v1/prompts/{id}/versions` | GET / POST | `read` / `admin` | Immutable |
+| `/v1/prompts/{id}/versions/{v}` | GET | `read` | |
+| `/v1/prompts/{id}/aliases/{alias}` | PUT | `admin` | Move `production` → a version |
+| `/v1/prompts/{id}/render` | POST | `read` | Render with variables; returns `409 missing_variable` if incomplete |
+| `/v1/configs` `/v1/configs/{name}/versions` | GET / POST | `read` / `admin` | Model/temperature/tools snapshots |
+
+Rendering is a server endpoint so that "what exactly was sent to the model?" is
+answerable identically in the UI, the CLI and a run.
+
+---
+
+## 13. Alerts, incidents, diagnoses
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/alerts` | GET / POST | `read` / `admin` | Rule CRUD |
+| `/v1/alerts/{id}` | GET / PATCH / DELETE | `read` / `admin` | |
+| `/v1/alerts/{id}/events` | GET | `read` | Fired/resolved/suppressed |
+| `/v1/alerts/{id}/test` | POST | `admin` | Evaluate against current data; **no** notification sent |
+| `/v1/incidents` | GET / POST | `read` / `admin` | |
+| `/v1/incidents/{id}` | GET / PATCH | `read` / `admin` | Status transitions |
+| `/v1/diagnoses` | POST | `read` | `{scope:"window"|"trace"|"run", …}` → queued diagnosis |
+| `/v1/diagnoses/{id}` | GET | `read` | Findings + evidence + optional narrative |
+| `/v1/diagnoses/{id}/export` | GET | `read` | Markdown/JSON for a postmortem |
+
+```json
+GET /v1/diagnoses/dg_… 
+{ "id": "dg_…", "verdict": "likely_cause", "engineVersion": "1.2.0",
+  "window": { "from": "…", "to": "…" },
+  "findings": [{
+    "rank": 1, "analyzer": "retrieval_miss", "confidence": 0.87, "sampleSize": 412,
+    "hypothesis": "42% of failing traces retrieved zero documents after the 09:14 deploy",
+    "evidence": [
+      { "kind": "span", "id": "spn_01J…", "field": "attributes.retrieval.count", "value": 0 },
+      { "kind": "deployment", "id": "dep_…", "note": "deployed 09:14, first failure 09:16" }
+    ] }],
+  "aiNarrative": { "validated": true, "model": "llama3.1:8b", "text": "…" },
+  "degradedEvidence": [] }
+```
+
+If an evidence reference no longer resolves, the finding is returned with
+`"confidence": null` and appears in `degradedEvidence` — it is **not** silently
+dropped and its confidence is **not** left as if still supported.
+
+---
+
+## 14. Administration
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/orgs` `/v1/orgs/{id}` | GET / POST / PATCH | `admin` | |
+| `/v1/orgs/{id}/members` | GET / POST / PATCH / DELETE | `admin` | Role changes audited |
+| `/v1/orgs/{id}/workspaces` | GET / POST | `admin` | |
+| `/v1/projects` `/v1/projects/{id}` | GET / POST / PATCH / DELETE | `read` / `admin` | Create returns the seeded default environment |
+| `/v1/projects/{id}/environments` | GET / POST | `read` / `admin` | |
+| `/v1/keys` | GET / POST | `admin` | POST returns the secret **once** |
+| `/v1/keys/{id}` | DELETE | `admin` | Revoke (soft) |
+| `/v1/keys/{id}/rotate` | POST | `admin` | Creates a replacement, optionally schedules revoke |
+| `/v1/audit` | GET | `admin` | Filters: `actor`, `action`, `resource`, `from`, `to` |
+| `/v1/retention` | GET / PUT | `admin` | Per-resource policies |
+| `/v1/deployments` | GET / POST | `read` / `deploy:write` | CI posts deployments here |
+| `/v1/provider-configs` | GET / POST / PATCH / DELETE | `admin` | `secret_ref` only, never a value |
+
+```json
+POST /v1/keys
+{ "name": "ci-gate", "projectId": "prj_…", "scopes": ["gate:read","run:create"],
+  "expiresAt": "2027-03-01T00:00:00Z" }
+
+HTTP/1.1 201 Created
+{ "id": "key_…", "prefix": "tl_live_01JGF3",
+  "secret": "tl_live_01JGF3ZK8Q9V2M4T6B8N0P1R2S.A7f…",   // shown once, never retrievable
+  "scopes": ["gate:read","run:create"], "createdAt": "…" }
+```
+
+---
+
+## 15. Operational endpoints
+
+| Endpoint | Method | Auth | Purpose |
+| --- | --- | --- | --- |
+| `/healthz` | GET | none | Liveness: process up (no DB) |
+| `/readyz` | GET | none | Readiness: DB reachable, migrations at head |
+| `/version` | GET | none | Build sha, version, schema revision |
+| `/metrics` | GET | optional bearer | Prometheus exposition (disabled by default) |
+| `/v1/meta/capabilities` | GET | `read` | Semantic conventions, limits, price-book version, evaluator catalogue |
+
+`/readyz` deliberately fails when the schema revision differs from the code's
+expected head — a half-migrated API serving traffic produces wrong answers rather
+than errors, which is worse.
+
+---
+
+## 16. Webhooks (outbound)
+
+| Event | Payload summary |
+| --- | --- |
+| `alert.fired` / `alert.resolved` | rule, value, threshold, window, evidence refs |
+| `run.completed` | run id, summary, verdict, gate report URL |
+| `diagnosis.completed` | diagnosis id, verdict, top finding |
+| `retention.completed` | project, rows deleted, window |
+
+Deliveries are signed: `X-Tracelab-Signature: t=<unix>,v1=<hex hmac-sha256>` over
+`<t>.<body>` with a per-endpoint secret, 5-minute tolerance, 3 retries with
+exponential backoff, and a `webhook_deliver` job per attempt. Target URLs must be
+public http(s); private ranges are rejected at save time (`SSRF`, SECURITY_MODEL §9).
+
+---
+
+## 17. Compatibility with the v0.1.0 TypeScript API
+
+| Existing endpoint | New endpoint | Breaking change |
+| --- | --- | --- |
+| `POST /v1/ingest` | `POST /v1/ingest/traces` | Path change; response gains `rejected[]`/`dropped` |
+| `GET /v1/traces` | same | Response is `{items,nextCursor}` (was an array) |
+| `GET /v1/traces/:id` | same | Adds `degraded`, `promptVersion`, `modelCall` |
+| `GET /v1/stats` | `GET /v1/metrics/summary` | Renamed; adds `coverage` |
+| `POST /v1/scores` | same | `evaluatorId` → `evaluatorVersionId` |
+| `POST/GET /v1/eval-runs` | `/v1/eval/runs` | Path and envelope change |
+
+The TypeScript SDK and dashboard move together in the same release; the old API
+stays published as a reference implementation until the Python port reaches
+parity (ROADMAP §3). No third party depends on the v0.1 contract, so no
+compatibility shim is built — recorded as ADR-0018.
+
+---
+
+## 18. Contract tooling
+
+| Concern | Tool | Gate |
+| --- | --- | --- |
+| Schema generation | FastAPI → `openapi.json`, committed | CI diff fails on drift |
+| TS client | `openapi-typescript` → `apps/web/lib/api-types.ts` | Regenerated in the same PR |
+| Python client | `openapi-python-client` (optional, later) | — |
+| Contract tests | `schemathesis` against integration stack | Property-based: no 5xx for valid shapes |
+| Mock server | `prism` from `openapi.json` | Frontend work unblocked before backend |
+| Docs | Scalar/Redoc page generated from the spec | Published with each release |

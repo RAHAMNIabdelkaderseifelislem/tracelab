@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Technical architecture for the mandated stack: `ARCHITECTURE.md`,
+  `DATABASE_SCHEMA.md` (40 tables with constraints, indexes and retention),
+  `API_DESIGN.md`, `SECURITY_MODEL.md`, a rewritten `ROADMAP.md`, 24 ADRs in
+  `docs/adr/`, and `docs/ARCHITECTURE_REVIEW.md` recording six conflicts found
+  against the approved specification and eighteen open decisions.
+  Documentation only — no application code.
 - Opt-in live PostgreSQL suite (`npm run test:live`, 8 tests) that verifies
   `PostgresStore` against a real database: nested spans, project scoping,
   search/tag filters, cursor pagination, score range handling, eval-run
