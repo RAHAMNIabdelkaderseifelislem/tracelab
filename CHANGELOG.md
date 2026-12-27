@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Retrieval context precision and recall helpers, plus a citation-aware groundedness judge preset.
+
 ### Planned
 - Python SDK
 - Server-side dataset and baseline storage

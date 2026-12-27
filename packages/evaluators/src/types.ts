@@ -14,7 +14,11 @@ export interface EvalContext {
   expected?: unknown;
   /** What the system under test produced. */
   output: unknown;
-  /** Arbitrary per-case context (retrieved docs, model name, tags...). */
+  /**
+   * Arbitrary per-case context. For groundedness, `retrievedContexts` is a
+   * nonempty array of source text strings, including citation labels if used.
+   * The precision and recall helpers take arrays of string IDs directly.
+   */
   metadata?: Record<string, unknown>;
   /** Measured latency for the case, when available. */
   latencyMs?: number;
