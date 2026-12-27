@@ -1,0 +1,33 @@
+{
+  "name": "@tracelab/evaluators",
+  "version": "0.1.0",
+  "description": "Deterministic and LLM-as-judge evaluators, eval runner and regression gates",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@tracelab/core": "0.1.0",
+    "ajv": "^8.17.1"
+  },
+  "keywords": ["llm", "evaluation", "evals", "regression", "tracelab"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RAHAMNIabdelkaderseifelislem/tracelab.git",
+    "directory": "packages/evaluators"
+  }
+}
