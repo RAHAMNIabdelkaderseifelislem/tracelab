@@ -8,7 +8,7 @@ quality regressions before they reach users — self-hosted, MIT licensed.
 
 [![CI](https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/actions/workflows/ci.yml/badge.svg)](https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![Status: alpha](https://img.shields.io/badge/status-0.1.0%20alpha-orange.svg)](./CHANGELOG.md)
+[![Status: alpha](https://img.shields.io/badge/status-0.1.1%20alpha-orange.svg)](./CHANGELOG.md)
 
 ---
 
@@ -175,7 +175,7 @@ designed-but-absent features, command by command.
 
 ## Status
 
-`0.1.0` — the observe → evaluate → gate loop works end to end in TypeScript and
+`0.1.1` — the observe → evaluate → gate loop works end to end in TypeScript and
 is covered by tests. Verified on this tree: build, typecheck and lint clean, **142
 hermetic tests**, **8 live-PostgreSQL tests**, **zero dependency advisories** — the
 full record is in [docs/BASELINE.md](./docs/BASELINE.md).
