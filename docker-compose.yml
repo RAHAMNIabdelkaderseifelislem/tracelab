@@ -1,0 +1,57 @@
+# Self-hosted TraceLab: Postgres + API + dashboard.
+#
+#   cp .env.example .env && edit TRACELAB_API_KEY
+#   docker compose up --build
+#
+# API      -> http://localhost:8787
+# Dashboard-> http://localhost:3000
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tracelab
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tracelab-local-only}
+      POSTGRES_DB: tracelab
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U tracelab -d tracelab']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports:
+      - '5432:5432'
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    environment:
+      PORT: '8787'
+      TRACELAB_STORE: postgres
+      DATABASE_URL: postgres://tracelab:${POSTGRES_PASSWORD:-tracelab-local-only}@postgres:5432/tracelab
+      TRACELAB_API_KEY: ${TRACELAB_API_KEY:?set TRACELAB_API_KEY in your .env}
+      TRACELAB_CORS_ORIGIN: ${TRACELAB_CORS_ORIGIN:-http://localhost:3000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '8787:8787'
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    environment:
+      TRACELAB_API_URL: http://api:8787
+      TRACELAB_API_KEY: ${TRACELAB_API_KEY}
+      TRACELAB_PROJECT_ID: ${TRACELAB_PROJECT_ID:-demo}
+    depends_on:
+      - api
+    ports:
+      - '3000:3000'
+
+volumes:
+  postgres-data:
