@@ -2,6 +2,13 @@
 
 Three supported shapes, in increasing order of effort.
 
+> **About the v0.2.0 Python backend.** The shapes below describe the **v0.1.0
+> TypeScript** stack (Fastify API + Next.js dashboard). The Python backend is not
+> in the Compose stack yet: it runs with `pip install -e .`, `alembic upgrade
+> head`, `python -m tracelab.cli bootstrap`, `python -m tracelab.api` against any
+> PostgreSQL 14+ — see [../backend/README.md](../backend/README.md). Wiring it
+> into Compose is v0.3.0 work ([../ROADMAP.md](../ROADMAP.md)).
+
 ## 1. Local development (no infrastructure)
 
 ```bash

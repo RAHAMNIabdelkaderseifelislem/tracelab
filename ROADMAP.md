@@ -1,6 +1,7 @@
 # Roadmap
 
-**Status:** Accepted · **Version:** 2.0.0 · **Date:** 2026-12-27
+**Status:** Accepted · **Version:** 2.1.0 · **Date:** 2026-12-27
+**Amended:** v0.2.0 was delivered evaluation-first; see [ADR-0025](docs/adr/0025-evaluation-first-release-order.md) and the v0.2.0 section below.
 **Authoritative requirements:** [docs/PRODUCT_SPECIFICATION.md](docs/PRODUCT_SPECIFICATION.md) — this file is the delivery plan for it.
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Decisions:** [docs/adr/](docs/adr/README.md)
 
@@ -29,43 +30,70 @@ production backend. It remains runnable and published as the reference prototype
 
 ---
 
-## v0.2.0 — Python core, schema, and a dashboard that matches the stack
+## v0.2.0 — Evaluation-first Python backend ✅ *shipped*
 
-**Theme:** the mandated architecture exists end to end, with parity proven rather
-than asserted.
+**Theme:** the Python backend exists, and it does the part of the product the
+v1.0.0 goal is actually judged on — evaluate a dataset against a real endpoint
+and explain the failures with evidence.
+
+> **Scope change, recorded honestly.** ROADMAP 2.0.0 planned this release as
+> ingress + Python SDK + trace read path + Tailwind. During implementation the
+> order was reversed: evaluation ships first, instrumentation moves to v0.3.0.
+> The reasoning is in [ADR-0025](docs/adr/0025-evaluation-first-release-order.md);
+> the consequences are the three unmet exit criteria below, marked unmet rather
+> than redefined.
 
 | Area | Delivered |
 | --- | --- |
-| Backend | FastAPI app skeleton, Pydantic contracts, OpenAPI generation, error envelope, correlation ids, structured JSON logs, `/healthz` `/readyz` `/version` |
-| Database | SQLAlchemy 2.0 models + Alembic baseline for the full v1 schema (40 tables), naming conventions, composite tenancy FKs, immutability triggers |
-| Ingestion | `POST /v1/ingest/traces`, `/events`, `/scores`; idempotent upsert; price-book costing; partial-success contract |
-| SDK | Python SDK (`tracelab`): `trace/span/generation/score`, contextvars propagation, batching, redaction, never-throw, `InMemoryExporter` for testing |
-| Read path | `GET /v1/traces`, `/{id}`, `/v1/metrics/summary` with `coverage` |
-| Frontend | Tailwind + shadcn/ui foundation, generated TS client, server-component trace list and waterfall, explicit unknown/`degraded` states |
-| Ops | Compose runs api + worker + postgres; migrations on boot behind an advisory lock; Vercel dashboard against the new API |
-| Quality | Store-parity contract tests (memory vs Postgres), migration up/down tests, authz matrix, redaction corpus, `make test` green |
+| Backend | FastAPI app, Pydantic contracts, generated `openapi.json` with a declared bearer scheme, unified error envelope, `x-request-id` correlation, structured JSON logs, `/healthz` `/readyz` `/version` `/v1/meta/capabilities` |
+| Database | SQLAlchemy 2.0 models + Alembic baseline for **16 of the 40 tables**: tenancy, targets, datasets, runs, audit. Composite tenancy FKs, immutability triggers, `(value IS NULL) = (unavailable_reason IS NOT NULL)` |
+| Targets | Registration, probe, credential-by-env-var-name only, error classification (timeout, transport, auth, rate limit, 4xx, 5xx, invalid JSON, empty, target error) and observability-level detection (L0/L1) |
+| Datasets | Immutable versions, content-addressed `sha256:` hashes, dedupe on reorder, per-item split and metadata |
+| Evaluation | 10 metrics with declared level requirements, per-case `pass`/`fail`/`error`/**`unknown`**, coverage, caveats, mean over measured cases only |
+| Diagnosis | Ranked, evidence-linked findings from a pure function: deterministic, level-bounded, `inconclusive` with a reason when no rule fires |
+| CLI | `python -m tracelab.cli bootstrap` (one key, shown once), `doctor` |
+| Quality | 94 tests against a throwaway PostgreSQL and a real HTTP target; ruff, `ruff format`, `mypy --strict`; 91% coverage with an 85% CI gate; `scripts/check_migrations.py` proves up → down -1 → up |
 
-**Exit criteria**
-1. UJ-01 (install → first trace visible in the dashboard) in ≤ 5 minutes on a clean machine, recorded.
-2. Python ↔ TypeScript SDK parity fixture passes on a shared golden corpus.
-3. Response shapes match `API_DESIGN.md`; `openapi.json` regenerates with no diff in CI.
-4. Unknown cost/model renders as *unknown* everywhere — asserted in a UI test, not just an API test.
-5. Alembic `upgrade head` from empty and `downgrade -1` both pass in CI; single head enforced.
-6. Coverage ≥ 85% on `core`, `telemetry`, `evaluation`.
+**Exit criteria — met / not met**
 
-**Not in this release:** datasets, runs, gates, alerts, diagnosis, multi-user.
+| # | Criterion | Verdict |
+| --- | --- | --- |
+| 1 | UJ-01: install → first trace in the dashboard in ≤ 5 min | ❌ **Not met.** There is no trace ingest in this release and the dashboard still runs on the v0.1 TypeScript API. The evaluation analogue is met: `bootstrap` → target → dataset → run → ranked faults in five commands (see README). |
+| 2 | Python ↔ TypeScript SDK parity fixture | ❌ **Not met.** There is no Python SDK yet; parity is meaningless before the SDK exists. Moved to v0.3.0. |
+| 3 | Response shapes match `API_DESIGN.md`; `openapi.json` regenerates with no diff in CI | ⚠️ **Partly met.** The contract is generated, and a test asserts every route's auth requirement, but `/v1` deviates from `API_DESIGN.md` (evaluation resources precede ingest) and there is no committed-snapshot diff gate in CI yet. |
+| 4 | Unknown cost/model renders as *unknown*; asserted in a UI test | ⚠️ **Partly met.** Unknown is never a zero or a pass — enforced in `MetricOutcome`, a DB CHECK, a test and the run caveats — but there is no UI change in this release, so the *UI* half is unmet. |
+| 5 | Alembic `upgrade head` from empty and `downgrade -1` in CI; single head | ✅ **Met.** `scripts/check_migrations.py`, run in the `backend` CI job. |
+| 6 | Coverage ≥ 85% on `core`, `telemetry`, `evaluation` | ✅ **Met for the equivalent modules.** `telemetry` and `evaluation` do not exist as packages yet; the new package (`core`, `catalog`, `runs`) is at 91% with `--cov-fail-under=85` in CI. |
+
+**Not in this release:** trace ingestion, Python SDK, trace read path, dashboard
+on the new API, worker, gates/alerts, multi-user auth, the remaining 24 tables.
 
 ---
 
-## v0.3.0 — Evaluation depth: datasets, runs, gates
+## v0.3.0 — Instrumentation, then evaluation depth
 
-**Theme:** the product's actual promise — reproducible evaluation and a CI gate.
+**Theme:** the deferred half of v0.2.0 (ingestion + Python SDK + read path +
+dashboard) lands, then evaluation grows the pieces that make it a gate.
+
+**Absorbed from v0.2.0 (ADR-0025):** `POST /v1/ingest/{traces,events,scores}`,
+the Python SDK with contextvars propagation and redaction, `GET /v1/traces` and
+the metrics summary, Tailwind + shadcn/ui with generated TS client, and the
+remaining 24 tables. The SDK's span payload must satisfy the metric catalog and
+the level rules written in v0.2.0 (ADR-0026, ADR-0027) — that is the order of
+authority.
+
+**Already shipped in v0.2.0, no longer planned here:** immutable dataset
+versions with content hashes, the deterministic evaluator suite, run lifecycle
+rows and per-case results, per-evaluator coverage, evidence-linked diagnosis.
 
 | Area | Delivered |
 | --- | --- |
-| Datasets | Immutable versions with content hashes, item CRUD, diff between versions, trace→dataset promotion |
-| Evaluators | Deterministic suite in Python, judge via `LLMProvider` (openai-compatible, Ollama), evaluator versions, calibration endpoint |
-| Runs | `evaluation_runs` lifecycle in the worker, incremental result persistence, cancellation, retry-as-new-run, per-evaluator coverage |
+| Ingest | `POST /v1/ingest/{traces,events,scores}`, idempotent upsert, price-book costing, partial-success contract |
+| SDK | Python SDK: `trace/span/generation/score`, contextvars propagation, batching, redaction, never-throw, `InMemoryExporter` |
+| Read path | `GET /v1/traces`, `/{id}`, `/v1/metrics/summary` with coverage; dashboard on the new API |
+| Datasets | Item diff between versions, trace→dataset promotion (versions and hashes shipped in v0.2.0) |
+| Evaluators | LLM judge via `LLMProvider` (openai-compatible, Ollama), evaluator versions, calibration endpoint |
+| Runs | Job queue + worker (ADR-0006, ADR-0028 exit route), incremental persistence, cancellation, retry-as-new-run |
 | Gate | Three-valued verdict (pass / regression / inconclusive), baselines with frozen snapshots, versioned report schema, exit codes 0/1/2 |
 | CLI | `tracelab gate run --report` for CI; offline baseline cache |
 | Frontend | Run detail, per-case results, run-to-run diff, gate verdict panel |
@@ -148,13 +176,17 @@ SAML/SCIM, live tail, mobile glance view, plugin sandbox for third-party evaluat
 
 ## The stack transition (explicit, dated, reversible)
 
-| Step | Gate | Reversible? |
+| Step | Gate | State at v0.2.0 |
 | --- | --- | --- |
-| 1. Build Python API alongside the TS API in the same repo | — | yes |
-| 2. Prove parity: same fixtures through both, identical read models | v0.2.0 exit criteria 2–3 | yes |
-| 3. Point the dashboard at the Python API | v0.2.0 exit criterion 1 | yes (env var) |
-| 4. Delete `apps/api/` and `packages/evaluators/` | v0.3.0 exit criteria met | via git history |
+| 1. Build Python API alongside the TS API in the same repo | — | ✅ done |
+| 2. Prove parity: same fixtures through both, identical read models | v0.2.0 exit criteria 2–3 | ❌ not started (no Python SDK, no ingest) |
+| 3. Point the dashboard at the Python API | v0.2.0 exit criterion 1 | ❌ blocked on step 2 |
+| 4. Delete `apps/api/` and `packages/evaluators/` | v0.3.0 exit criteria met | not started |
 | 5. Keep the TS SDK, rebuilt on `sdks/ts/` | parity fixture | n/a |
+
+The ordering is not incidental: step 3 cannot happen before the Python API can
+serve traces, which is the work v0.3.0 opens with. The dashboard therefore still
+runs on the v0.1 API and is labelled as such.
 
 The TS implementation is not thrown away: it is the acceptance test for the port,
 and its published release stays available for anyone who pinned it.

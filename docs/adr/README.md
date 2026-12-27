@@ -38,6 +38,10 @@ a bug, or the record must be superseded by a new ADR (never by editing history).
 | [0022](0022-retention-batched-deletes.md) | Batched deletes; no partitioning initially | Accepted |
 | [0023](0023-alembic-only-schema.md) | Alembic is the only schema authority | Accepted |
 | [0024](0024-deterministic-evaluation-first.md) | Deterministic evaluation works with zero external AI | Accepted |
+| [0025](0025-evaluation-first-release-order.md) | Evaluation ships before instrumentation in the Python port | Accepted |
+| [0026](0026-target-observability-levels.md) | A run's level is the weakest level any case observed | Accepted |
+| [0027](0027-unavailable-metrics-carry-reasons.md) | A metric that cannot run reports a reason, never a zero | Accepted |
+| [0028](0028-inline-run-execution.md) | Runs execute inline before a worker exists | Accepted |
 
 ## Open decisions
 

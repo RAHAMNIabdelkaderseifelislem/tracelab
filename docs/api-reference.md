@@ -1,5 +1,11 @@
 # API reference
 
+> **Which API this documents.** The endpoints below are the **v0.1.0
+> TypeScript** API (`apps/api`). The v0.2.0 Python backend has its own
+> contract in `backend/` — generated OpenAPI at `/docs` and `/openapi.json`
+> when it runs, described in `../API_DESIGN.md`. Both exist until v0.3.0;
+> there is no compatibility shim between them (ADR-0018).
+
 Base URL: `http://localhost:8787` in development.
 
 All `/v1/*` write endpoints require a bearer token when `TRACELAB_API_KEY` is

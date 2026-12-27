@@ -59,6 +59,60 @@ jobs:
         env:
           NODE_ENV: test
 
+  backend:
+    name: backend (python 3.12)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # The schema uses JSONB, arrays, partial indexes and composite foreign
+        # keys, so the tests run against PostgreSQL itself, never SQLite.
+        image: postgres:18
+        env:
+          POSTGRES_USER: tracelab
+          POSTGRES_PASSWORD: tracelab
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tracelab"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      TRACELAB_TEST_DATABASE_URL: postgresql+psycopg://tracelab:tracelab@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e '.[dev]'
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Format check
+        run: ruff format --check .
+
+      - name: Typecheck
+        run: mypy
+
+      - name: Migrations round-trip (up -> down -1 -> up, single head)
+        run: python scripts/check_migrations.py
+
+      - name: Tests
+        run: pytest --cov=tracelab --cov-report=term-missing --cov-fail-under=85
+
   audit:
     name: dependency audit
     runs-on: ubuntu-latest

@@ -19,7 +19,7 @@
 | 4 | Every API endpoint in the design has an owning module and a scope | ✅ API_DESIGN §4–§16 |
 | 5 | Every mutation is audited; every read is tenancy-scoped | ✅ invariants 4–5, authz matrix, composite FKs |
 | 6 | Cross-document references resolve | ✅ checked by script (§5) |
-| 7 | ADRs cover every non-obvious decision | ✅ 24 ADRs; gaps tracked in §4 |
+| 7 | ADRs cover every non-obvious decision | ✅ 28 ADRs; gaps tracked in §4 |
 | 8 | Architecture matches the **approved spec** | ⚠️ 6 conflicts, §2 |
 | 9 | Architecture matches the **mandated stack** | ⚠️ 1 conflict (already-shipped code), §2 |
 | 10 | Architecture matches the **existing repository** | ⚠️ 4 conflicts, §2 |

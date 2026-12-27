@@ -8,7 +8,7 @@ quality regressions before they reach users — self-hosted, MIT licensed.
 
 [![CI](https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/actions/workflows/ci.yml/badge.svg)](https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![Status: alpha](https://img.shields.io/badge/status-0.1.0%20alpha-orange.svg)](./CHANGELOG.md)
+[![Status: alpha](https://img.shields.io/badge/status-0.2.0%20alpha-orange.svg)](./CHANGELOG.md)
 
 ---
 
@@ -43,7 +43,51 @@ Postgres you can inspect with `psql`.
 | **Dashboard** | Trace explorer with waterfall, quality signals, eval history. |
 | **Self-hosted** | `docker compose up` or deploy to Vercel with any Postgres. No telemetry leaves your infrastructure. |
 
-## Quickstart
+## Two implementations, one product
+
+| | What it is | State |
+| --- | --- | --- |
+| **v0.2.0 — Python backend** (`backend/`) | Evaluation-first API: register a target, upload a golden dataset, run it, read ranked evidence-linked findings. | **New.** Does not ingest traces yet. |
+| **v0.1.0 — TypeScript reference** (`apps/`, `packages/`) | Tracing loop: SDK, evaluators, regression gate, Fastify API, Next.js dashboard. | Running, published, and the acceptance test for the port. |
+
+They do not talk to each other: there is no compatibility shim (ADR-0018). The
+dashboard still runs on the v0.1 API. [ROADMAP.md](./ROADMAP.md) says exactly
+which exit criteria v0.2.0 met and which it did not.
+
+## Quickstart — evaluate an agent (v0.2.0, Python)
+
+Requires Python 3.11+ and a PostgreSQL 14+ you can reach. Five commands:
+
+```bash
+cd backend && pip install -e '.[dev]'                       # 1. install
+export TRACELAB_DATABASE_URL=postgresql+psycopg://you@127.0.0.1:5432/tracelab
+alembic upgrade head                                        # 2. create the schema
+python -m tracelab.cli bootstrap                            # 3. one API key, printed once
+python -m tracelab.api                                      # 4. http://localhost:8787/docs
+```
+
+Then register a target, a dataset and a run (5):
+
+```bash
+export K=tl_live_...                                        # the key from step 3
+curl -s localhost:8787/v1/targets -H "authorization: Bearer $K" \
+  -H 'content-type: application/json' \
+  -d '{"name":"my-agent","endpointUrl":"https://my-agent.test/run"}'
+# POST /v1/targets/{id}/probe  -> observes L0 or L1 (a declaration is never trusted)
+# POST /v1/datasets, POST /v1/datasets/{id}/versions  -> an immutable golden set
+# POST /v1/runs                -> runs it inline and returns the report
+```
+
+What comes back is the point of the release: per case `pass` / `fail` / `error` /
+**`unknown`**, a metric coverage table, caveats that name what could not be
+measured and why, and up to three ranked hypotheses per failing case, each tied
+to recorded evidence. A metric that needs metadata the target did not return is
+`null` with a reason — never `0`, never a pass.
+
+The target contract is one HTTP POST: `{"caseId", "input", "metadata"}` in,
+`{"output"}` (plus optional `usage` / `toolCalls` / `steps` for L1) out.
+
+## Quickstart — trace an LLM application (v0.1.0, TypeScript)
 
 Requires Node.js 20+.
 
@@ -143,6 +187,7 @@ console.log(formatRegressionReport(report));
 ## Repository layout
 
 ```
+backend/             Python API (v0.2.0): FastAPI, SQLAlchemy, Alembic, evaluation
 packages/core        Domain model, zod schemas, redaction, pricing, statistics
 packages/sdk         Instrumentation SDK (TypeScript)
 packages/evaluators  Evaluators, eval runner, regression gate
@@ -165,19 +210,29 @@ docs/                Concepts, API reference, self-hosting
 - [Database schema](./DATABASE_SCHEMA.md) — 40 tables, constraints, indexes, retention
 - [API design](./API_DESIGN.md) — endpoint contracts, error taxonomy, pagination
 - [Security model](./SECURITY_MODEL.md) — authn/authz, secrets, tenancy isolation, threat model
-- [Architecture decision records](./docs/adr/README.md) — 24 decisions with rationale and trade-offs
+- [Architecture decision records](./docs/adr/README.md) — 28 decisions with rationale and trade-offs
 - [Architecture review](./docs/ARCHITECTURE_REVIEW.md) — consistency findings and open decisions
-- [Roadmap](./ROADMAP.md) — what lands before v1.0.0
+- [Roadmap](./ROADMAP.md) — what lands before v1.0.0, with v0.2.0's met and unmet exit criteria
+- [Backend development](./backend/README.md) — running the Python API, tests and migrations
 
 ## Status
 
-`0.1.0` — the core loop works end to end and is covered by tests. The shipped
-implementation is a TypeScript prototype; the target backend is Python/FastAPI,
-specified in [ARCHITECTURE.md](./ARCHITECTURE.md) and planned in
-[ROADMAP.md](./ROADMAP.md) §3. The public API
-may still change before `1.0.0`; see the [roadmap](./ROADMAP.md) for the
-remaining work. The Python SDK, notification alerts and a hosted playground are
-planned.
+`0.2.0` — an **evaluation-first Python backend** exists and is tested: tenancy,
+targets, datasets, runs, a 10-metric catalog, observability levels, and ranked
+evidence-linked diagnosis, behind a FastAPI API with a generated contract.
+
+What is deliberately missing in this release, and stated in
+`GET /v1/meta/capabilities` rather than in a footnote:
+
+- trace ingestion and the Python SDK (v0.3.0) — the v0.1 TypeScript SDK still
+  does that job;
+- a background worker: runs execute inline and are capped at 500 cases
+  ([ADR-0028](./docs/adr/0028-inline-run-execution.md));
+- the dashboard on the new API, gates, alerts and multi-user auth.
+
+The v0.1.0 TypeScript implementation remains the running tracing product and the
+oracle the Python port is measured against. Both are pre-1.0 and their APIs may
+change; see the [roadmap](./ROADMAP.md).
 
 ## Contributing
 
