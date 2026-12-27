@@ -5,13 +5,14 @@
 | | |
 | --- | --- |
 | **Document** | PRODUCT_SPECIFICATION.md |
-| **Version** | 1.0.0 (planning baseline) |
+| **Version** | 1.1.0 (planning baseline; adds M19 and the milestone re-basing) |
 | **Status** | Approved for planning — implementation tracked per milestone |
 | **Date** | 2026-12-27 |
 | **Owner** | Principal Product Architect, TraceLab |
 | **Audience** | Maintainers, contributors, design partners, technical evaluators |
-| **Supersedes** | ROADMAP.md (kept as the short public summary; this document is authoritative) |
+| **Supersedes** | ROADMAP.md for **requirement content**; the milestone **schedule and exit criteria** are authoritative in [ROADMAP.md](../ROADMAP.md), which mirrors §14. A conflict between the two is a bug in the newer file |
 | **Change control** | Any behavioural change to a shipped requirement requires an amendment here first, then a CHANGELOG entry. Requirement IDs are stable forever; retired requirements are marked `[WITHDRAWN]`, never renumbered. |
+| **1.1.0 changes** | Adds **M19 Target Evaluation** (target registry, connectors, black-box and instrumented runs, architecture map, fault localisation, metric catalog); re-bases every `Rel` value onto the milestone schedule 0.2 → 1.0; moves the MVP to v0.3.0 (ADR-0026); makes the organisation the tenancy root (ADR-0025); makes Python the canonical SDK (ADR-0027); defers alerts and incidents beyond 1.0 (ADR-0029) |
 
 ---
 
@@ -24,7 +25,7 @@
 5. [Scope: what TraceLab is and is not](#5-scope-what-tracelab-is-and-is-not)
 6. [Canonical domain model](#6-canonical-domain-model)
 7. [Verification method taxonomy](#7-verification-method-taxonomy)
-8. [Module specifications (M01–M18)](#8-module-specifications-m01m18)
+8. [Module specifications (M01–M19)](#8-module-specifications-m01m19)
 9. [Non-functional requirements](#9-non-functional-requirements)
 10. [User journeys](#10-user-journeys)
 11. [MVP boundaries](#11-mvp-boundaries)
@@ -271,6 +272,7 @@ wrong for them).
 | M16 Auth/workspaces/keys | ○ | ● | ● | ○ | ● |
 | M17 Audit logs | | ○ | | ○ | ● |
 | M18 Deployment/health | ● | ● | ● | ● | ● |
+| M19 Target evaluation | ● | ● | ● | ● | ● |
 
 ● primary need ○ secondary/power use
 
@@ -339,8 +341,9 @@ Workspace ─┬─ Project ─┬─ Trace ── Span ── (Generation | Ret
 
 | Entity | Identity | Key invariants |
 | --- | --- | --- |
-| **Workspace** | `ws_*` | Owns billing-free tenancy boundary; every other row is reachable from exactly one workspace |
-| **Project** | `prj_*` | Tenancy + isolation unit. Every trace, score, dataset, experiment and alert belongs to exactly one project. Queries never cross projects |
+| **Organisation** | `org_*` | **The tenancy root** (ADR-0025). Owns workspaces, members, API keys and the audit log. Every resource row carries `org_id`, taken from the credential and never from a request body |
+| **Workspace** | `wsp_*` | A grouping inside one organisation; may not span orgs. Not a security boundary |
+| **Project** | `prj_*` | Isolation unit inside one workspace: traces, scores, datasets, runs, targets and prompts belong to exactly one project. Queries never cross projects |
 | **Trace** | `trc_*` | Immutable identity; `timestamp` = earliest span start; belongs to one project; `status` derived (error if any span error or trace-level error) |
 | **Span** | `spn_*` | Belongs to one trace; `parentId` null ⇒ root; no cycles; `endTime ≥ startTime`; `durationMs` computed, never negative |
 | **Generation** | span of type `llm` | Carries `model`, `provider`, `usage`; `costUsd` computed from a price-book version or `null` |
@@ -364,6 +367,13 @@ Workspace ─┬─ Project ─┬─ Trace ── Span ── (Generation | Ret
 | **ApiKey** | `key_*` | Stored as a hash; plaintext shown once; scoped to workspace + optional project; carries role and expiry |
 | **AuditEvent** | `aud_*` | Append-only, immutable, never editable or deletable through the API |
 | **DeploymentHealthSample** | `dhs_*` | Periodic self-health record (ingest rate, queue depth, DB latency, version) |
+| **Target** | `tgt_*` | A system under test (agent, chain, endpoint). Versioned: changing the connector or the declared architecture creates a new version; runs pin a version |
+| **TargetProbe** | `tpb_*` | One reachability/level observation of a target. Records the **observed** level; a declared level is never trusted for gating |
+| **ArchitectureMap** | part of the target version | Declared components and edges. A component is `declared` until evidence confirms it; `observed` requires L1/L2 evidence |
+| **EvalRun** | `run_*` | One target version × one dataset version × one metric set. Carries the run's observability level = the **weakest** level any case observed |
+| **CaseResult** | `csr_*` | Per case: input, expected, output, error class, latency, per-metric outcome. A metric that could not run carries `value = null` **and** a reason |
+| **Finding** | `fnd_*` | A ranked fault-localisation hypothesis bound to ≥1 resolvable evidence reference; `inconclusive` is an explicit outcome |
+| **MetricDefinition** | catalog row, versioned | Metric id, `requiresLevel`, `requiresExpected`, determinism class, default threshold |
 
 ### 6.2 Score scale (normative)
 
@@ -411,7 +421,7 @@ release checklist.
 
 ---
 
-## 8. Module specifications (M01–M18)
+## 8. Module specifications (M01–M19)
 
 Conventions for every module table:
 
@@ -441,19 +451,19 @@ the embedded runner).
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M01-01 | `pip install tracelab` with no mandatory third-party dependencies beyond the standard library and one HTTP client | M | Fresh venv, `pip install tracelab`, import succeeds with no provider SDK installed | `E` | v0.2 |
-| PR-M01-02 | Fluent API: `tracelab.trace()`, `span()`, `generation()`, `score()`, usable as context manager **and** decorator | M | Context-manager and decorator forms produce identical span trees for the same call sequence | `U` | v0.2 |
-| PR-M01-03 | Async support with `asyncio` and `contextvars`; correct nesting under concurrency | M | 200 concurrent tasks → 200 distinct traces, each span's `parentId` correct, no cross-talk | `F` | v0.2 |
-| PR-M01-04 | Redaction parity with the TypeScript SDK over a shared corpus | M | Shared credential corpus produces identical redacted output in both SDKs | `C` | v0.2 |
-| PR-M01-05 | Non-blocking hot path: instrumentation never performs network I/O inline | M | Benchmark: added p95 per span ≤ 1 ms for metadata-only capture on a 3-span trace | `P` | v0.2 |
-| PR-M01-06 | Never raise into the host application | M | Forced exporter failure, DNS failure, 500s, malformed response → host code path unaffected, failure reported via `on_error` | `F` | v0.2 |
-| PR-M01-07 | Bounded buffering with explicit overflow policy and counters | M | Queue overflow drops oldest and increments a `dropped_spans` counter exposed via `tracelab.stats()` | `U` | v0.2 |
-| PR-M01-08 | Explicit flush/shutdown; atexit-safe | M | `tracelab.shutdown()` flushes remaining buffer; process exit without explicit shutdown loses ≤ flush-interval of data and logs a warning | `E` | v0.2 |
-| PR-M01-09 | Capture levels: `metadata`, `summary`, `full` | M | Trace stored at `full` is ≥10× the payload size of `metadata` for the same fixture, and both validate against the wire schema | `I` | v0.2 |
-| PR-M01-10 | Streaming generation support with time-to-first-token | M | Streamed response records `ttftMs` and full duration separately | `U` | v0.2 |
-| PR-M01-11 | Optional adapters as extras: `tracelab[openai]`, `[anthropic]`, `[langchain]`, `[llamaindex]` | S | Installing an extra instruments that library with zero code change beyond client construction, and the base install remains importable without it | `E` | v0.3 |
-| PR-M01-12 | Parity test suite shared with the TypeScript SDK | M | Both SDKs emit payloads that validate against the same schema fixtures and produce equal canonical JSON for a scripted scenario | `C` | v0.2 |
-| PR-M01-13 | Environment-driven configuration (`TRACELAB_API_KEY`, `TRACELAB_BASE_URL`, `TRACELAB_DISABLED`, `TRACELAB_SAMPLE_RATE`) | M | With `TRACELAB_DISABLED=1` no socket is opened (verified by socket-patch spy) | `U` | v0.2 |
+| PR-M01-01 | `pip install tracelab` with no mandatory third-party dependencies beyond the standard library and one HTTP client | M | Fresh venv, `pip install tracelab`, import succeeds with no provider SDK installed | `E` | v0.4 |
+| PR-M01-02 | Fluent API: `tracelab.trace()`, `span()`, `generation()`, `score()`, usable as context manager **and** decorator | M | Context-manager and decorator forms produce identical span trees for the same call sequence | `U` | v0.4 |
+| PR-M01-03 | Async support with `asyncio` and `contextvars`; correct nesting under concurrency | M | 200 concurrent tasks → 200 distinct traces, each span's `parentId` correct, no cross-talk | `F` | v0.4 |
+| PR-M01-04 | Redaction parity with the TypeScript SDK over a shared corpus | M | Shared credential corpus produces identical redacted output in both SDKs | `C` | v0.4 |
+| PR-M01-05 | Non-blocking hot path: instrumentation never performs network I/O inline | M | Benchmark: added p95 per span ≤ 1 ms for metadata-only capture on a 3-span trace | `P` | v0.4 |
+| PR-M01-06 | Never raise into the host application | M | Forced exporter failure, DNS failure, 500s, malformed response → host code path unaffected, failure reported via `on_error` | `F` | v0.4 |
+| PR-M01-07 | Bounded buffering with explicit overflow policy and counters | M | Queue overflow drops oldest and increments a `dropped_spans` counter exposed via `tracelab.stats()` | `U` | v0.4 |
+| PR-M01-08 | Explicit flush/shutdown; atexit-safe | M | `tracelab.shutdown()` flushes remaining buffer; process exit without explicit shutdown loses ≤ flush-interval of data and logs a warning | `E` | v0.4 |
+| PR-M01-09 | Capture levels: `metadata`, `summary`, `full` | M | Trace stored at `full` is ≥10× the payload size of `metadata` for the same fixture, and both validate against the wire schema | `I` | v0.4 |
+| PR-M01-10 | Streaming generation support with time-to-first-token | M | Streamed response records `ttftMs` and full duration separately | `U` | v0.4 |
+| PR-M01-11 | Optional adapters as extras: `tracelab[openai]`, `[anthropic]`, `[langchain]`, `[llamaindex]` | S | Installing an extra instruments that library with zero code change beyond client construction, and the base install remains importable without it | `E` | v0.4 |
+| PR-M01-12 | Parity test suite shared with the TypeScript SDK | M | Both SDKs emit payloads that validate against the same schema fixtures and produce equal canonical JSON for a scripted scenario | `C` | v0.4 |
+| PR-M01-13 | Environment-driven configuration (`TRACELAB_API_KEY`, `TRACELAB_BASE_URL`, `TRACELAB_DISABLED`, `TRACELAB_SAMPLE_RATE`) | M | With `TRACELAB_DISABLED=1` no socket is opened (verified by socket-patch spy) | `U` | v0.4 |
 
 **Failure modes and required reporting.**
 Exporter unreachable → retry with exponential backoff, then buffer, then drop
@@ -480,17 +490,17 @@ redaction application points.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M02-01 | Standard event vocabulary: `generation.start/first_token/end`, `tool.call/result/error`, `retrieval.query/result`, `agent.step`, `guardrail.trigger`, `retry`, `human.feedback` | M | Each vocabulary event maps to exactly one span type or span attribute; fixtures exist for all seven | `C` | v0.2 |
-| PR-M02-02 | Retries and fallbacks are visible, not collapsed | M | A request retried twice stores 3 generation attempts with a shared `attemptOf` linkage and correct per-attempt cost | `I` | v0.2 |
-| PR-M02-03 | Multimodal content captured as typed parts (`text`, `image`, `audio`, `pdf`, `video`) with MIME type and byte size | M | Image part stores `{type, mime, bytes, ref}`; raw bytes are never stored by default; oversized parts keep metadata and a truncation marker | `U` | v0.3 |
-| PR-M02-04 | MCP tool calls record server identity, tool name, protocol version | M | MCP call fixture produces a `tool` span carrying `mcp.server`, `mcp.tool`, `mcp.protocolVersion` | `C` | v0.3 |
-| PR-M02-05 | Capture levels enforced at the SDK boundary | M | `metadata` capture stores no prompt/completion text; verified by asserting stored payload contains no input/output fields | `I` | v0.2 |
-| PR-M02-06 | Configurable truncation with explicit markers | M | Payload over the limit is truncated with `…[truncated N chars]` and a `truncated: true` attribute; no silent loss | `U` | v0.2 |
-| PR-M02-07 | Sampling policies: head-based rate, error-biased (keep 100% of errors), and tail-based by latency/cost thresholds | S | With error-biased sampling at 1% base rate, every erroring trace in a 10k fixture is retained while non-error ingest drops to ≈1% | `I` | v0.3 |
-| PR-M02-08 | Redaction applied at capture, before serialisation | M | A secret placed in a tool argument never appears in the serialised payload (asserted at the exporter boundary) | `U` | v0.2 |
-| PR-M02-09 | Session/thread and user identifiers propagated for grouping | M | Multi-turn chat fixture groups 5 traces under one `sessionId` and one `userId` | `I` | v0.2 |
-| PR-M02-10 | Attribute namespacing to prevent collisions (`tracelab.*`, `gen_ai.*`, user attributes rejected if reserved) | M | Attempting to set a reserved attribute is rejected with a clear error and does not overwrite platform fields | `U` | v0.2 |
-| PR-M02-11 | OpenTelemetry GenAI semantic-convention ingestion path | S | An OTLP/JSON payload with `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.*` maps to TraceLab spans per a documented table | `C` | v0.3 |
+| PR-M02-01 | Standard event vocabulary: `generation.start/first_token/end`, `tool.call/result/error`, `retrieval.query/result`, `agent.step`, `guardrail.trigger`, `retry`, `human.feedback` | M | Each vocabulary event maps to exactly one span type or span attribute; fixtures exist for all seven | `C` | v0.4 |
+| PR-M02-02 | Retries and fallbacks are visible, not collapsed | M | A request retried twice stores 3 generation attempts with a shared `attemptOf` linkage and correct per-attempt cost | `I` | v0.4 |
+| PR-M02-03 | Multimodal content captured as typed parts (`text`, `image`, `audio`, `pdf`, `video`) with MIME type and byte size | M | Image part stores `{type, mime, bytes, ref}`; raw bytes are never stored by default; oversized parts keep metadata and a truncation marker | `U` | v0.4 |
+| PR-M02-04 | MCP tool calls record server identity, tool name, protocol version | M | MCP call fixture produces a `tool` span carrying `mcp.server`, `mcp.tool`, `mcp.protocolVersion` | `C` | v0.4 |
+| PR-M02-05 | Capture levels enforced at the SDK boundary | M | `metadata` capture stores no prompt/completion text; verified by asserting stored payload contains no input/output fields | `I` | v0.4 |
+| PR-M02-06 | Configurable truncation with explicit markers | M | Payload over the limit is truncated with `…[truncated N chars]` and a `truncated: true` attribute; no silent loss | `U` | v0.4 |
+| PR-M02-07 | Sampling policies: head-based rate, error-biased (keep 100% of errors), and tail-based by latency/cost thresholds | S | With error-biased sampling at 1% base rate, every erroring trace in a 10k fixture is retained while non-error ingest drops to ≈1% | `I` | v0.4 |
+| PR-M02-08 | Redaction applied at capture, before serialisation | M | A secret placed in a tool argument never appears in the serialised payload (asserted at the exporter boundary) | `U` | v0.4 |
+| PR-M02-09 | Session/thread and user identifiers propagated for grouping | M | Multi-turn chat fixture groups 5 traces under one `sessionId` and one `userId` | `I` | v0.4 |
+| PR-M02-10 | Attribute namespacing to prevent collisions (`tracelab.*`, `gen_ai.*`, user attributes rejected if reserved) | M | Attempting to set a reserved attribute is rejected with a clear error and does not overwrite platform fields | `U` | v0.4 |
+| PR-M02-11 | OpenTelemetry GenAI semantic-convention ingestion path | S | An OTLP/JSON payload with `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.*` maps to TraceLab spans per a documented table | `C` | v0.4 |
 
 **Failure modes.** Unknown event types are preserved as generic spans rather than
 rejected; attribute collisions are rejected with the offending key named;
@@ -513,14 +523,14 @@ the only way data enters TraceLab and therefore the main reliability surface.
 | PR-M03-02 | Idempotent by id: replay merges spans, never duplicates | M | The same batch delivered 3× yields one trace with unchanged span count and identical totals | `I` | v0.1 ✅ |
 | PR-M03-03 | Invalid payloads rejected with machine-readable issue paths | M | Missing `timestamp` → 400 with `issues[0].path = "traces.0.timestamp"` | `I` | v0.1 ✅ |
 | PR-M03-04 | Bearer auth on all writes; constant-time comparison | M | Wrong key → 401; timing comparison does not short-circuit on prefix mismatch | `I`,`R` | v0.1 ✅ |
-| PR-M03-05 | Backpressure signalling: 429 with `Retry-After` when over quota | M | Exceeding per-key rate limit returns 429 + header, and the SDK backs off accordingly | `I` | v0.3 |
-| PR-M03-06 | Ingest p95 ≤ 150 ms for a 50-trace batch, per node | M | Benchmark in CI meets the budget at 500 req/s sustained for 60 s on the reference container | `P` | v0.3 |
-| PR-M03-07 | No data loss across a 60 s API outage | M | With the API stopped for 60 s inside a 5-minute trace run, all traces eventually persist | `E` | v0.3 |
-| PR-M03-08 | Compression accepted (`gzip`) and request size capped | S | Gzip payload ingests correctly; uncompressed body > 8 MB → 413 | `I` | v0.3 |
-| PR-M03-09 | OTLP bridge endpoint `POST /v1/otlp/v1/traces` | S | OTel fixture ingests and appears as TraceLab spans with `attributes.otel` preserving unmappable fields | `C` | v0.3 |
-| PR-M03-10 | Dead-letter record for permanently rejected batches (with reason, redacted payload digest) | S | A schema-invalid batch produces a dead-letter row queryable via the API with a stable reason code | `I` | v0.4 |
-| PR-M03-11 | Unknown/extra JSON fields are preserved under `attributes.unmapped`, not dropped | C | Forward-compatible client sending a new field does not lose it | `I` | v0.3 |
-| PR-M03-12 | Ingestion is authenticated per project; a key cannot write to another project | M | Project A key writing `projectId: B` → 403 with `code: project_mismatch` | `I` | v0.4 |
+| PR-M03-05 | Backpressure signalling: 429 with `Retry-After` when over quota | M | Exceeding per-key rate limit returns 429 + header, and the SDK backs off accordingly | `I` | v0.4 |
+| PR-M03-06 | Ingest p95 ≤ 150 ms for a 50-trace batch, per node | M | Benchmark in CI meets the budget at 500 req/s sustained for 60 s on the reference container | `P` | v0.4 |
+| PR-M03-07 | No data loss across a 60 s API outage | M | With the API stopped for 60 s inside a 5-minute trace run, all traces eventually persist | `E` | v0.4 |
+| PR-M03-08 | Compression accepted (`gzip`) and request size capped | S | Gzip payload ingests correctly; uncompressed body > 8 MB → 413 | `I` | v0.4 |
+| PR-M03-09 | OTLP bridge endpoint `POST /v1/otlp/v1/traces` | S | OTel fixture ingests and appears as TraceLab spans with `attributes.otel` preserving unmappable fields | `C` | v0.4 |
+| PR-M03-10 | Dead-letter record for permanently rejected batches (with reason, redacted payload digest) | S | A schema-invalid batch produces a dead-letter row queryable via the API with a stable reason code | `I` | v0.9 |
+| PR-M03-11 | Unknown/extra JSON fields are preserved under `attributes.unmapped`, not dropped | C | Forward-compatible client sending a new field does not lose it | `I` | v0.4 |
+| PR-M03-12 | Ingestion is authenticated per project; a key cannot write to another project | M | Project A key writing `projectId: B` → 403 with `code: project_mismatch` | `I` | v0.9 |
 
 **Failure modes.** Store unavailable → 503 with `Retry-After` and no partial
 writes (transaction per batch); validation error → 400 with paths, no partial
@@ -541,17 +551,17 @@ right and stable.
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
 | PR-M04-01 | Deterministic tree reconstruction from `parentId` regardless of arrival order | M | Shuffling the same span set 100× yields an identical ordered tree | `F` | v0.1 ✅ |
-| PR-M04-02 | Cycle and orphan handling: cycles rejected, orphans attached to root with a marker | M | A span whose parent chain loops is rejected with `code: cyclic_parent`; a span with an unknown parent renders at root labelled `orphan` | `U` | v0.2 |
-| PR-M04-03 | Depth limit of 64, enforced at ingest | M | Depth-65 payload → 400 with `code: max_depth_exceeded` | `I` | v0.2 |
+| PR-M04-02 | Cycle and orphan handling: cycles rejected, orphans attached to root with a marker | M | A span whose parent chain loops is rejected with `code: cyclic_parent`; a span with an unknown parent renders at root labelled `orphan` | `U` | v0.4 |
+| PR-M04-03 | Depth limit of 64, enforced at ingest | M | Depth-65 payload → 400 with `code: max_depth_exceeded` | `I` | v0.4 |
 | PR-M04-04 | Derived trace status: `error` if any span errored or trace-level error set | M | Fixtures for span error, trace error, and healthy trace produce the expected status | `U` | v0.1 ✅ |
-| PR-M04-05 | Rollups: trace duration = last end − first start; trace cost = Σ known span costs, with unknown count reported | M | Rollup matches independent computation; a trace with 1 unknown-cost span reports `costUsd` plus `unknownCostSpans: 1` | `U` | v0.2 |
-| PR-M04-06 | Session/thread grouping across traces | M | 5 traces sharing `sessionId` return in one session view ordered by time | `I` | v0.3 |
+| PR-M04-05 | Rollups: trace duration = last end − first start; trace cost = Σ known span costs, with unknown count reported | M | Rollup matches independent computation; a trace with 1 unknown-cost span reports `costUsd` plus `unknownCostSpans: 1` | `U` | v0.4 |
+| PR-M04-06 | Session/thread grouping across traces | M | 5 traces sharing `sessionId` return in one session view ordered by time | `I` | v0.4 |
 | PR-M04-07 | Late-arriving spans merge into an existing trace without duplication | M | Ingesting root first, child 30 s later → one trace, 2 spans | `I` | v0.1 ✅ |
-| PR-M04-08 | Immutable identity: a trace's project and id can never change | M | Attempted re-ingest with a different `projectId` for an existing id → 409 with `code: identity_conflict` | `I` | v0.3 |
-| PR-M04-09 | Span-level annotations do not mutate the span | M | Adding a score to a span leaves the span record byte-identical | `I` | v0.2 |
-| PR-M04-10 | Trace search/filter: name, id, status, tags, model, session, user, prompt version, cost range, latency range, time range | M | Each filter has a test proving it includes the right rows and excludes the wrong ones | `I` | v0.3 |
-| PR-M04-11 | Cursor pagination stable under concurrent inserts | M | Inserting rows mid-pagination never repeats or skips a row already returned | `F` | v0.2 |
-| PR-M04-12 | Trace deletion (single and by policy) with cascading spans/scores | M | Deletion removes spans and scores; an audit event records who deleted what | `I` | v0.4 |
+| PR-M04-08 | Immutable identity: a trace's project and id can never change | M | Attempted re-ingest with a different `projectId` for an existing id → 409 with `code: identity_conflict` | `I` | v0.4 |
+| PR-M04-09 | Span-level annotations do not mutate the span | M | Adding a score to a span leaves the span record byte-identical | `I` | v0.4 |
+| PR-M04-10 | Trace search/filter: name, id, status, tags, model, session, user, prompt version, cost range, latency range, time range | M | Each filter has a test proving it includes the right rows and excludes the wrong ones | `I` | v0.4 |
+| PR-M04-11 | Cursor pagination stable under concurrent inserts | M | Inserting rows mid-pagination never repeats or skips a row already returned | `F` | v0.4 |
+| PR-M04-12 | Trace deletion (single and by policy) with cascading spans/scores | M | Deletion removes spans and scores; an audit event records who deleted what | `I` | v0.9 |
 
 **Failure modes.** Malformed timestamps → rejected at ingest, never coerced;
 negative durations → clamped to 0 and flagged with an attribute; duplicate span
@@ -567,15 +577,15 @@ the codebase.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M05-01 | Registry is data, not code: models described by records (provider, id, aliases, context window, modalities, status, deprecation date) | M | Adding a new model requires no code change; verified by inserting a record and computing its cost in a test | `I` | v0.2 |
-| PR-M05-02 | Versioned price book; each computed cost records the price-book version used | M | Historical cost stays identical after a price update; the stored record shows the older version | `U` | v0.2 |
+| PR-M05-01 | Registry is data, not code: models described by records (provider, id, aliases, context window, modalities, status, deprecation date) | M | Adding a new model requires no code change; verified by inserting a record and computing its cost in a test | `I` | v0.4 |
+| PR-M05-02 | Versioned price book; each computed cost records the price-book version used | M | Historical cost stays identical after a price update; the stored record shows the older version | `U` | v0.4 |
 | PR-M05-03 | Unknown model → cost `null` and registry state `unregistered` | M | Ingesting `model: "mystery-1"` yields `costUsd: null`, `registryStatus: unregistered`, and a UI prompt to register | `I` | v0.1 ✅ |
 | PR-M05-04 | Alias and date-suffix resolution with longest-prefix matching | M | `openai/gpt-4o-mini-2024-07-18` resolves to `gpt-4o-mini`, not `gpt-4o` | `U` | v0.1 ✅ |
-| PR-M05-05 | Cache-read/write and reasoning-token pricing fields | M | A model with separate cache pricing produces the documented total for a fixture | `U` | v0.2 |
-| PR-M05-06 | Deprecation status surfaced on traces using a deprecated model | S | Traces with a model marked `deprecated` carry a badge and can be filtered | `I` | v0.3 |
-| PR-M05-07 | Custom/private model registration via API and UI (e.g. self-hosted vLLM, fine-tune) | M | Registering `my-finetune` with input/output prices yields non-null computed cost for subsequent traces | `I` | v0.3 |
-| PR-M05-08 | Registry snapshot recorded per experiment run | M | Two runs before/after a price change record different price-book versions yet remain comparable | `I` | v0.3 |
-| PR-M05-09 | Provider-agnostic normalisation of usage fields (input/output/cache/reasoning) | M | OpenAI, Anthropic, Gemini and Bedrock fixtures normalise to the same usage shape | `C` | v0.3 |
+| PR-M05-05 | Cache-read/write and reasoning-token pricing fields | M | A model with separate cache pricing produces the documented total for a fixture | `U` | v0.4 |
+| PR-M05-06 | Deprecation status surfaced on traces using a deprecated model | S | Traces with a model marked `deprecated` carry a badge and can be filtered | `I` | v0.5 |
+| PR-M05-07 | Custom/private model registration via API and UI (e.g. self-hosted vLLM, fine-tune) | M | Registering `my-finetune` with input/output prices yields non-null computed cost for subsequent traces | `I` | v0.5 |
+| PR-M05-08 | Registry snapshot recorded per experiment run | M | Two runs before/after a price change record different price-book versions yet remain comparable | `I` | v0.5 |
+| PR-M05-09 | Provider-agnostic normalisation of usage fields (input/output/cache/reasoning) | M | OpenAI, Anthropic, Gemini and Bedrock fixtures normalise to the same usage shape | `C` | v0.5 |
 
 **Failure modes.** Missing price → `null` + `unregistered`, never 0; negative or
 absurd usage values (>1e9 tokens) → accepted but flagged `suspect_usage` for
@@ -591,13 +601,13 @@ latency distribution, token composition — under the metrics truth rules (§3.1
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
 | PR-M06-01 | Token accounting per span: input, output, cache read, cache write, reasoning, total (derived when absent) | M | Fixtures cover all five shapes; `total` derived as documented when only input/output are supplied | `U` | v0.1 ✅ |
-| PR-M06-02 | Cost computed per span, per trace, per session, per experiment, per window | M | Every level's total equals the sum of its parts; unknown costs excluded and counted separately | `U`,`F` | v0.2 |
-| PR-M06-03 | Latency decomposition: queue time (if reported), TTFT, generation time, total, plus span-type breakdown | M | Breakdown components sum to total within 1 ms for 1,000 synthetic spans | `F` | v0.3 |
-| PR-M06-04 | Percentiles p50/p95/p99 computed with a documented method and reported with sample counts | M | Percentile implementation matches reference values on 3 fixed distributions; response never omits `sampleCount` | `U` | v0.2 |
-| PR-M06-05 | Aggregation windows: 1h, 24h, 7d, 30d, custom range | M | Window boundaries are inclusive/exclusive as documented, verified with edge timestamps | `I` | v0.2 |
-| PR-M06-06 | Cost attribution dimensions: model, provider, span type, project, session, user, prompt version, release | M | Each dimension's breakdown sums to the window total within float tolerance | `F` | v0.3 |
-| PR-M06-07 | Unknown-value rendering | M | A window with 40% unknown-cost spans returns `totalCostUsd` for the known 60% plus `unknownCostSpans` and `coverage: 0.6`; UI shows *unknown* not 0 | `U`,`E` | v0.2 |
-| PR-M06-08 | Suspect-value flagging (negative durations, implausible token counts) | S | Flagged values remain queryable but are excluded from aggregates and counted in `excludedSuspect` | `U` | v0.4 |
+| PR-M06-02 | Cost computed per span, per trace, per session, per experiment, per window | M | Every level's total equals the sum of its parts; unknown costs excluded and counted separately | `U`,`F` | v0.5 |
+| PR-M06-03 | Latency decomposition: queue time (if reported), TTFT, generation time, total, plus span-type breakdown | M | Breakdown components sum to total within 1 ms for 1,000 synthetic spans | `F` | v0.5 |
+| PR-M06-04 | Percentiles p50/p95/p99 computed with a documented method and reported with sample counts | M | Percentile implementation matches reference values on 3 fixed distributions; response never omits `sampleCount` | `U` | v0.5 |
+| PR-M06-05 | Aggregation windows: 1h, 24h, 7d, 30d, custom range | M | Window boundaries are inclusive/exclusive as documented, verified with edge timestamps | `I` | v0.5 |
+| PR-M06-06 | Cost attribution dimensions: model, provider, span type, project, session, user, prompt version, release | M | Each dimension's breakdown sums to the window total within float tolerance | `F` | v0.5 |
+| PR-M06-07 | Unknown-value rendering | M | A window with 40% unknown-cost spans returns `totalCostUsd` for the known 60% plus `unknownCostSpans` and `coverage: 0.6`; UI shows *unknown* not 0 | `U`,`E` | v0.5 |
+| PR-M06-08 | Suspect-value flagging (negative durations, implausible token counts) | S | Flagged values remain queryable but are excluded from aggregates and counted in `excludedSuspect` | `U` | v0.9 |
 | PR-M06-09 | No fabricated derived metric | M | Static check: no code path returns a numeric default for a missing measurement; enforced by a lint rule/allow-list test on the metrics module | `S`,`R` | v1.0 |
 
 **Failure modes.** Unknown model → excluded from cost totals with count; missing
@@ -614,18 +624,18 @@ judgement.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M07-01 | Evaluator registry with stable id + semantic version; a version is immutable once used by a run | M | Attempting to re-publish `exact-match@1.2.0` with different logic → 409 `code: evaluator_version_immutable` | `I` | v0.2 |
+| PR-M07-01 | Evaluator registry with stable id + semantic version; a version is immutable once used by a run | M | Attempting to re-publish `exact-match@1.2.0` with different logic → 409 `code: evaluator_version_immutable` | `I` | v0.3 |
 | PR-M07-02 | Deterministic evaluator suite: exact-match, contains, regex, JSON-schema, numeric-range, latency-budget, cost-budget | M | Golden tests: same input → byte-identical output and reason string across 100 repetitions | `C`,`F` | v0.1 ✅ |
-| PR-M07-03 | Retrieval evaluators: context precision, context recall, groundedness (judge-based) | M | Deterministic ones pass reference-value tests on hand-labelled fixtures | `U` | v0.2 |
-| PR-M07-04 | Model-graded evaluator ("judge") records model id, prompt version, temperature/params, and parsing rules | M | Stored judge score carries all four; two judges with different rubrics are distinguishable in reports | `I` | v0.1 ✅ (partial) / v0.3 (full) |
-| PR-M07-05 | Judge calibration harness: agreement with a fixed human-labelled corpus, reported as κ or accuracy with sample size | M | Harness runs in CI; a judge drifting below the agreed threshold (κ < 0.60) fails a nightly job and is labelled *uncalibrated* in the UI | `Q` | v0.4 |
+| PR-M07-03 | Retrieval evaluators: context precision, context recall, groundedness (judge-based) | M | Deterministic ones pass reference-value tests on hand-labelled fixtures | `U` | v0.3 |
+| PR-M07-04 | Model-graded evaluator ("judge") records model id, prompt version, temperature/params, and parsing rules | M | Stored judge score carries all four; two judges with different rubrics are distinguishable in reports | `I` | v0.1 ✅ (partial) / v0.4 (full) |
+| PR-M07-05 | Judge calibration harness: agreement with a fixed human-labelled corpus, reported as κ or accuracy with sample size | M | Harness runs in CI; a judge drifting below the agreed threshold (κ < 0.60) fails a nightly job and is labelled *uncalibrated* in the UI | `Q` | v0.7 |
 | PR-M07-06 | Evaluator failure is recorded, never fatal | M | A throwing evaluator yields a failed score with `reason: evaluator error …`; run completes | `U` | v0.1 ✅ |
-| PR-M07-07 | Deterministic-only runs execute with zero model credentials present | M | In an environment with no API keys, a deterministic run completes successfully | `E` | v0.2 |
-| PR-M07-08 | Online evaluation of live traces (continuous scoring), separate from offline dataset runs | M | A rule "score N% of live traces with evaluator X" produces scores linked to real trace ids | `I` | v0.4 |
-| PR-M07-09 | Custom evaluator plugin interface (in-process, versioned, sandboxed to no network by default) | S | A user-supplied evaluator runs from a file path without modifying TraceLab source | `I` | v0.4 |
+| PR-M07-07 | Deterministic-only runs execute with zero model credentials present | M | In an environment with no API keys, a deterministic run completes successfully | `E` | v0.3 |
+| PR-M07-08 | Online evaluation of live traces (continuous scoring), separate from offline dataset runs | M | A rule "score N% of live traces with evaluator X" produces scores linked to real trace ids | `I` | v0.7 |
+| PR-M07-09 | Custom evaluator plugin interface (in-process, versioned, sandboxed to no network by default) | S | A user-supplied evaluator runs from a file path without modifying TraceLab source | `I` | v0.7 |
 | PR-M07-10 | Per-case pass criteria: case passes when the configured aggregation of its evaluator scores ≥ threshold | M | Threshold and aggregation are stored on the run and re-derivable after the fact | `U` | v0.1 ✅ |
-| PR-M07-11 | Evaluator provenance in every score: `evaluatorId`, `version`, `kind` | M | Querying scores returns provenance for 100% of rows (schema-level NOT NULL constraint) | `S` | v0.3 |
-| PR-M07-12 | Human annotation produces `source: human` scores with reviewer identity | M | An annotation is distinguishable from an evaluator score in every aggregation and report | `I` | v0.4 |
+| PR-M07-11 | Evaluator provenance in every score: `evaluatorId`, `version`, `kind` | M | Querying scores returns provenance for 100% of rows (schema-level NOT NULL constraint) | `S` | v0.5 |
+| PR-M07-12 | Human annotation produces `source: human` scores with reviewer identity | M | An annotation is distinguishable from an evaluator score in every aggregation and report | `I` | v0.7 |
 
 **Failure modes.** Judge transport error → score recorded as failed with reason,
 case marked failed (not skipped silently); unparseable judge reply → score 0 with
@@ -643,10 +653,10 @@ immutable, importable, auditable.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M08-01 | Dataset CRUD with items carrying `input`, optional `expected`, `metadata`, stable item id | M | Creating, listing, updating head, deleting a dataset all have integration tests | `I` | v0.2 |
-| PR-M08-02 | Immutable versions with content digest; head edits create a new version | M | Editing an itemproduces v2 with a different digest; v1 remains queryable and unchanged | `I` | v0.2 |
-| PR-M08-03 | Experiments and runs reference a `DatasetVersion`, never a head pointer | M | API rejects a run creation that passes a dataset head instead of a version | `S`,`I` | v0.2 |
-| PR-M08-04 | JSONL and CSV import/export with schema validation and row-level error reporting | M | Round-trip export→import produces a byte-identical version digest | `E` | v0.2 |
+| PR-M08-01 | Dataset CRUD with items carrying `input`, optional `expected`, `metadata`, stable item id | M | Creating, listing, updating head, deleting a dataset all have integration tests | `I` | v0.3 |
+| PR-M08-02 | Immutable versions with content digest; head edits create a new version | M | Editing an itemproduces v2 with a different digest; v1 remains queryable and unchanged | `I` | v0.3 |
+| PR-M08-03 | Experiments and runs reference a `DatasetVersion`, never a head pointer | M | API rejects a run creation that passes a dataset head instead of a version | `S`,`I` | v0.3 |
+| PR-M08-04 | JSONL and CSV import/export with schema validation and row-level error reporting | M | Round-trip export→import produces a byte-identical version digest | `E` | v0.3 |
 | PR-M08-05 | Import scale: 100,000 items within 5 minutes on the reference container | S | Benchmark meets budget with row errors reported per line | `P` | v0.3 |
 | PR-M08-06 | Splits (e.g. `dev`, `holdout`) defined on a version, deterministic assignment by seed | M | Re-creating a split with the same seed assigns identical item ids | `F` | v0.3 |
 | PR-M08-07 | Promote a production trace into a dataset item with provenance link | S | Promoted item stores `sourceTraceId` and the resulting version digest changes | `I` | v0.3 |
@@ -670,9 +680,9 @@ different configurations, every variable recorded.
 | PR-M09-01 | Experiment groups runs sharing a dataset version and metric set; runs differ only along declared axes (prompt version, config version, model) | M | Creating a run with an undeclared differing axis is rejected or explicitly marked `exploratory` | `I` | v0.3 |
 | PR-M09-02 | Every run records: prompt version, config version, model registry snapshot, evaluator versions, seed, code revision, operator | M | All seven fields non-null on a completed run (schema constraint) | `S` | v0.3 |
 | PR-M09-03 | Replay produces identical scores for deterministic evaluators | M | Replaying a stored run reproduces per-case scores exactly (byte-identical after canonicalisation) | `Q` | v0.3 |
-| PR-M09-04 | Non-replayable runs are marked with a reason (e.g. judge model deprecated, content unavailable) | M | A run whose judge model is retired shows `replayable: false, reason: model_unavailable` | `I` | v0.4 |
+| PR-M09-04 | Non-replayable runs are marked with a reason (e.g. judge model deprecated, content unavailable) | M | A run whose judge model is retired shows `replayable: false, reason: model_unavailable` | `I` | v0.7 |
 | PR-M09-05 | Concurrency control with a documented default and per-run override | M | 200-case run at concurrency 8 finishes within the budget without duplicate case ids | `P` | v0.3 |
-| PR-M09-06 | Cost estimate before execution, and a hard cost cap that stops the run | M | A run exceeding its cap stops with `status: capped`, remaining cases unexecuted and counted | `I` | v0.4 |
+| PR-M09-06 | Cost estimate before execution, and a hard cost cap that stops the run | M | A run exceeding its cap stops with `status: capped`, remaining cases unexecuted and counted | `I` | v0.7 |
 | PR-M09-07 | Cancellation leaves a coherent, explicitly partial run | M | Cancelling mid-run marks `status: cancelled`, `executedCases: N/Total`; no case is half-written | `I` | v0.3 |
 | PR-M09-08 | Comparison matrix across ≥2 runs at case granularity | M | Matrix cells show per-evaluator score deltas; missing cases render `absent`, not 0 | `I` | v0.3 |
 | PR-M09-09 | Export of run results as JSONL/CSV for external analysis | M | Export round-trips into a dataframe-shaped JSONL with all scores and metadata | `E` | v0.3 |
@@ -692,13 +702,13 @@ immutable artifacts.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M10-01 | Prompts as versioned artifacts: name, template with typed variables, content digest | M | Publishing twice with identical content yields the same digest and no new version | `U` | v0.3 |
-| PR-M10-02 | Immutable versions; edits create a new version | M | Updating content creates v+1; historical version renders unchanged | `I` | v0.3 |
-| PR-M10-03 | Line-level diff between any two versions | S | Diff output is deterministic and matches a golden fixture | `U` | v0.3 |
-| PR-M10-04 | ConfigSets version non-prompt parameters (temperature, max tokens, model choice, retrieval settings) | M | A run referencing a config version records its digest and values | `I` | v0.4 |
-| PR-M10-05 | Traces can be tagged with the prompt/config version that served them; dashboard filters and aggregates by version | M | Live traces tagged `promptVersion: support-agent@7` aggregate separately from `@8` | `I` | v0.4 |
-| PR-M10-06 | Runs referencing a prompt version keep resolving after that prompt is archived | M | Archiving a prompt does not break historical run rendering | `I` | v0.3 |
-| PR-M10-07 | Variable-schema validation: missing/extra variables in a run are rejected with the variable named | M | A template variable absent from the dataset item fails fast with `code: missing_variable` | `I` | v0.4 |
+| PR-M10-01 | Prompts as versioned artifacts: name, template with typed variables, content digest | M | Publishing twice with identical content yields the same digest and no new version | `U` | v0.7 |
+| PR-M10-02 | Immutable versions; edits create a new version | M | Updating content creates v+1; historical version renders unchanged | `I` | v0.7 |
+| PR-M10-03 | Line-level diff between any two versions | S | Diff output is deterministic and matches a golden fixture | `U` | v0.7 |
+| PR-M10-04 | ConfigSets version non-prompt parameters (temperature, max tokens, model choice, retrieval settings) | M | A run referencing a config version records its digest and values | `I` | v0.7 |
+| PR-M10-05 | Traces can be tagged with the prompt/config version that served them; dashboard filters and aggregates by version | M | Live traces tagged `promptVersion: support-agent@7` aggregate separately from `@8` | `I` | v0.7 |
+| PR-M10-06 | Runs referencing a prompt version keep resolving after that prompt is archived | M | Archiving a prompt does not break historical run rendering | `I` | v0.7 |
+| PR-M10-07 | Variable-schema validation: missing/extra variables in a run are rejected with the variable named | M | A template variable absent from the dataset item fails fast with `code: missing_variable` | `I` | v0.7 |
 
 **Excluded.** Rendering prompts at request time as a hosted service (TraceLab
 stores and versions them; your app still renders them); prompt optimisation.
@@ -712,16 +722,16 @@ act on and humans can audit — including an honest *inconclusive*.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M11-01 | Baseline concept: a run (or aggregate) per dataset × metric set, stored server-side | M | Setting a baseline is an explicit, audited action; fetching it requires no local files | `I` | v0.2 |
-| PR-M11-02 | Deltas computed for pass rate, mean score, per-evaluator mean, cost, and latency percentiles | M | All five deltas reported with denominators and sample counts | `U` | v0.2 |
+| PR-M11-01 | Baseline concept: a run (or aggregate) per dataset × metric set, stored server-side | M | Setting a baseline is an explicit, audited action; fetching it requires no local files | `I` | v0.7 |
+| PR-M11-02 | Deltas computed for pass rate, mean score, per-evaluator mean, cost, and latency percentiles | M | All five deltas reported with denominators and sample counts | `U` | v0.7 |
 | PR-M11-03 | Per-case regression list (passed → failed) and fixed list (failed → passed) | M | Fixtures prove both lists are exact, stable-sorted by case id | `U` | v0.1 ✅ |
 | PR-M11-04 | Per-evaluator drift detection independent of run average | M | One metric degrading while the average holds → gate fails and names the evaluator | `U` | v0.1 ✅ |
 | PR-M11-05 | Configurable budgets: allowed pass-rate drop, allowed score drop, allowed per-evaluator drop | M | Each budget independently provable by fixture | `U` | v0.1 ✅ |
 | PR-M11-06 | Asymmetric verdict: improvements never fail a gate | M | A run strictly better on every metric → `ok: true` | `U` | v0.1 ✅ |
-| PR-M11-07 | Statistical guard: below a minimum sample size the verdict is `inconclusive`, not `pass` | M | A 3-case run yields `inconclusive` with the minimum named | `U` | v0.3 |
-| PR-M11-08 | Flaky-case detection: cases that flip across repeated executions are flagged and excluded, with their count reported | S | With a deliberately flaky target, the gate reports `flakyCases: [ids]` and does not fail on them alone | `I` | v0.4 |
-| PR-M11-09 | Verdict is deterministic given identical inputs and recorded config | M | Running the gate twice on the same stored runs yields identical verdict and identical report bytes | `F` | v0.3 |
-| PR-M11-10 | Machine-readable report (JSON) with a documented schema | M | Schema validated in CI; consumers can rely on field stability | `S` | v0.2 |
+| PR-M11-07 | Statistical guard: below a minimum sample size the verdict is `inconclusive`, not `pass` | M | A 3-case run yields `inconclusive` with the minimum named | `U` | v0.7 |
+| PR-M11-08 | Flaky-case detection: cases that flip across repeated executions are flagged and excluded, with their count reported | S | With a deliberately flaky target, the gate reports `flakyCases: [ids]` and does not fail on them alone | `I` | v0.7 |
+| PR-M11-09 | Verdict is deterministic given identical inputs and recorded config | M | Running the gate twice on the same stored runs yields identical verdict and identical report bytes | `F` | v0.7 |
+| PR-M11-10 | Machine-readable report (JSON) with a documented schema | M | Schema validated in CI; consumers can rely on field stability | `S` | v0.7 |
 | PR-M11-11 | Human-readable report naming regressed cases, evaluators and budgets violated | M | Text report contains all regressed ids and the numeric distance to the budget | `U` | v0.1 ✅ |
 
 **Excluded.** Automatic rollback of deployments (TraceLab reports, your pipeline
@@ -737,15 +747,15 @@ dashboard, and page with evidence rather than a number.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M12-01 | Declarative rules over: error rate, p95 latency, cost per window, ingest absence, score average, score coverage, evaluator failure rate | M | Each rule type has a fixture that fires and a fixture that does not | `I` | v0.4 |
-| PR-M12-02 | Evaluation windows with explicit semantics (tumbling, e.g. 5m/1h/24h) and minimum sample guards | M | Window boundary tests prove no double-counting; insufficient samples suppress firing with a logged reason | `I` | v0.4 |
-| PR-M12-03 | Deduplication and cooldown: at most one notification per rule per window; suppression recorded | M | A sustained incident produces exactly one notification per window and a suppression count | `I` | v0.4 |
-| PR-M12-04 | Destinations: generic webhook (HMAC-signed) and email; delivery retried with backoff | M | Webhook receiver verifies signature and rejects replays by timestamp+nonce; 5xx retried up to N times | `I`,`R` | v0.4 |
-| PR-M12-05 | Every alert event links to ≥1 evidence artifact (query, trace set, run, or report) | M | Alert payload validation rejects an event without evidence references | `U` | v0.4 |
-| PR-M12-06 | Test-fire from UI/API without creating a real incident | S | Test fire returns delivery result and is marked `test: true` | `I` | v0.4 |
-| PR-M12-07 | Silence/hush with expiry, recorded (not deleted) | S | Silenced rule produces no delivery but a persisted `suppressed` record | `I` | v0.4 |
-| PR-M12-08 | Rule versioning and audit trail for changes | S | Editing a rule creates a version and an audit event naming the actor | `I` | v0.5 |
-| PR-M12-09 | Alerting is optional: a deployment with no rules makes no outbound calls | M | With zero rules configured, no egress attempted (network spy test) | `U` | v0.4 |
+| PR-M12-01 | Declarative rules over: error rate, p95 latency, cost per window, ingest absence, score average, score coverage, evaluator failure rate | M | Each rule type has a fixture that fires and a fixture that does not | `I` | post-1.0 |
+| PR-M12-02 | Evaluation windows with explicit semantics (tumbling, e.g. 5m/1h/24h) and minimum sample guards | M | Window boundary tests prove no double-counting; insufficient samples suppress firing with a logged reason | `I` | post-1.0 |
+| PR-M12-03 | Deduplication and cooldown: at most one notification per rule per window; suppression recorded | M | A sustained incident produces exactly one notification per window and a suppression count | `I` | post-1.0 |
+| PR-M12-04 | Destinations: generic webhook (HMAC-signed) and email; delivery retried with backoff | M | Webhook receiver verifies signature and rejects replays by timestamp+nonce; 5xx retried up to N times | `I`,`R` | post-1.0 |
+| PR-M12-05 | Every alert event links to ≥1 evidence artifact (query, trace set, run, or report) | M | Alert payload validation rejects an event without evidence references | `U` | post-1.0 |
+| PR-M12-06 | Test-fire from UI/API without creating a real incident | S | Test fire returns delivery result and is marked `test: true` | `I` | post-1.0 |
+| PR-M12-07 | Silence/hush with expiry, recorded (not deleted) | S | Silenced rule produces no delivery but a persisted `suppressed` record | `I` | post-1.0 |
+| PR-M12-08 | Rule versioning and audit trail for changes | S | Editing a rule creates a version and an audit event naming the actor | `I` | post-1.0 |
+| PR-M12-09 | Alerting is optional: a deployment with no rules makes no outbound calls | M | With zero rules configured, no egress attempted (network spy test) | `U` | post-1.0 |
 
 **Excluded.** On-call schedules, escalation policies, SMS/voice paging (integrate
 with your existing pager via webhook).
@@ -759,14 +769,14 @@ broke, when, in which component, and here are the artifacts that prove it".
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M13-01 | Deterministic analysers: error clustering, cost outlier, latency outlier, quality-drop attribution, retrieval miss, tool-failure concentration, prompt-version correlation | M | Each analyser has a seeded fixture where it must find the known injected cause and a control where it must stay silent | `I` | v0.5 |
-| PR-M13-02 | Every finding carries ≥1 `EvidenceRef` that resolves to a stored artifact | M | Validator rejects a diagnosis containing an unresolvable reference; 100% of findings in fixtures resolve | `U` | v0.4 |
-| PR-M13-03 | Findings are ranked by strength of evidence, with the metric that justifies the rank exposed | M | Rank order matches expected order in fixtures; rank reason is human-readable | `U` | v0.5 |
-| PR-M13-04 | Insufficient-evidence path returns `inconclusive` with what is missing, never a plausible guess | M | With <minimum samples, analyzers return `inconclusive` and enumerate the missing measurements | `U` | v0.5 |
-| PR-M13-05 | Optional AI narrative that may only cite stored artifact ids; validator rejects invented ids | S | A model reply containing a fabricated trace id is rejected and the deterministic findings are shown alone | `I` | v0.5 |
-| PR-M13-06 | Diagnosis is reproducible for a fixed window and input set | M | Re-running on the same window yields the same findings, ordering and evidence ids | `F` | v0.5 |
-| PR-M13-07 | Diagnosis export as a shareable report (markdown/JSON) with immutable evidence links | S | Exported report links resolve for as long as retention holds; export is recorded in audit | `E` | v0.5 |
-| PR-M13-08 | Explicit disclaimer when AI assistance was used, and it never alters measured values | M | Report shows an `ai_assisted: true` marker; numeric fields are byte-identical to the deterministic run | `U` | v0.5 |
+| PR-M13-01 | Deterministic analysers: error clustering, cost outlier, latency outlier, quality-drop attribution, retrieval miss, tool-failure concentration, prompt-version correlation | M | Each analyser has a seeded fixture where it must find the known injected cause and a control where it must stay silent | `I` | v0.6 |
+| PR-M13-02 | Every finding carries ≥1 `EvidenceRef` that resolves to a stored artifact | M | Validator rejects a diagnosis containing an unresolvable reference; 100% of findings in fixtures resolve | `U` | v0.6 |
+| PR-M13-03 | Findings are ranked by strength of evidence, with the metric that justifies the rank exposed | M | Rank order matches expected order in fixtures; rank reason is human-readable | `U` | v0.6 |
+| PR-M13-04 | Insufficient-evidence path returns `inconclusive` with what is missing, never a plausible guess | M | With <minimum samples, analyzers return `inconclusive` and enumerate the missing measurements | `U` | v0.6 |
+| PR-M13-05 | Optional AI narrative that may only cite stored artifact ids; validator rejects invented ids | S | A model reply containing a fabricated trace id is rejected and the deterministic findings are shown alone | `I` | v0.6 |
+| PR-M13-06 | Diagnosis is reproducible for a fixed window and input set | M | Re-running on the same window yields the same findings, ordering and evidence ids | `F` | v0.6 |
+| PR-M13-07 | Diagnosis export as a shareable report (markdown/JSON) with immutable evidence links | S | Exported report links resolve for as long as retention holds; export is recorded in audit | `E` | v0.6 |
+| PR-M13-08 | Explicit disclaimer when AI assistance was used, and it never alters measured values | M | Report shows an `ai_assisted: true` marker; numeric fields are byte-identical to the deterministic run | `U` | v0.6 |
 
 **Excluded.** Automatic remediation; root-cause claims beyond correlational
 evidence (the product states correlation, never causality, without an
@@ -780,14 +790,14 @@ intervention experiment).
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M14-01 | CLI: `tracelab eval run`, `tracelab gate`, `tracelab dataset pull`, `tracelab report` | M | All four verbs documented with `--help` and covered by CLI integration tests | `I` | v0.2 |
-| PR-M14-02 | Exit codes: `0` pass, `1` regression, `2` error/inconclusive-by-policy — documented and stable | M | Fixture runs produce each code; codes are asserted in tests | `U` | v0.2 |
-| PR-M14-03 | Baseline fetched from the server (or an explicit local cache) with offline fallback | M | With network blocked but cache present, the gate runs and states `baseline: cached@<digest>` | `E` | v0.3 |
-| PR-M14-04 | Machine-readable report written to a path for artifact upload | M | Report validates against the published JSON schema | `S` | v0.2 |
-| PR-M14-05 | GitHub Actions template that posts a PR comment naming regressed cases, evaluators and evidence links | S | Template workflow runs in this repository and produces the comment on a seeded regression | `E` | v0.3 |
-| PR-M14-06 | Cost and duration caps for CI runs to prevent runaway spend | M | Exceeding either cap stops the run with `status: capped` and exit code 2 | `I` | v0.4 |
-| PR-M14-07 | Determinism check: same commit + same dataset version + deterministic evaluators → identical verdict | M | Two consecutive CI runs on the same commit produce identical reports | `Q` | v0.3 |
-| PR-M14-08 | Works with any CI provider (plain CLI + exit codes; no CI-specific requirement) | M | A shell script with only `tracelab gate` gates correctly outside GitHub Actions | `E` | v0.3 |
+| PR-M14-01 | CLI: `tracelab eval run`, `tracelab gate`, `tracelab dataset pull`, `tracelab report` | M | All four verbs documented with `--help` and covered by CLI integration tests | `I` | v0.7 |
+| PR-M14-02 | Exit codes: `0` pass, `1` regression, `2` error/inconclusive-by-policy — documented and stable | M | Fixture runs produce each code; codes are asserted in tests | `U` | v0.7 |
+| PR-M14-03 | Baseline fetched from the server (or an explicit local cache) with offline fallback | M | With network blocked but cache present, the gate runs and states `baseline: cached@<digest>` | `E` | v0.7 |
+| PR-M14-04 | Machine-readable report written to a path for artifact upload | M | Report validates against the published JSON schema | `S` | v0.7 |
+| PR-M14-05 | GitHub Actions template that posts a PR comment naming regressed cases, evaluators and evidence links | S | Template workflow runs in this repository and produces the comment on a seeded regression | `E` | v0.7 |
+| PR-M14-06 | Cost and duration caps for CI runs to prevent runaway spend | M | Exceeding either cap stops the run with `status: capped` and exit code 2 | `I` | v0.7 |
+| PR-M14-07 | Determinism check: same commit + same dataset version + deterministic evaluators → identical verdict | M | Two consecutive CI runs on the same commit produce identical reports | `Q` | v0.7 |
+| PR-M14-08 | Works with any CI provider (plain CLI + exit codes; no CI-specific requirement) | M | A shell script with only `tracelab gate` gates correctly outside GitHub Actions | `E` | v0.7 |
 
 ---
 
@@ -798,16 +808,16 @@ versions, and see what changed — with honest rendering of unknowns.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M15-01 | Overview: traffic, error rate, latency percentiles, spend, quality signals — each with denominator and coverage | M | Every card exposes `sampleCount`; a card with unknown-only data renders *unknown* with a reason | `E` | v0.1 ✅ (partial) → v0.3 |
-| PR-M15-02 | Trace list with filters (search, status, model, tags, session, user, prompt version, cost/latency ranges) and shareable URL state | M | Filter state round-trips through the URL; reloading restores the identical view | `E` | v0.3 |
+| PR-M15-01 | Overview: traffic, error rate, latency percentiles, spend, quality signals — each with denominator and coverage | M | Every card exposes `sampleCount`; a card with unknown-only data renders *unknown* with a reason | `E` | v0.1 ✅ (partial) → v0.4 |
+| PR-M15-02 | Trace list with filters (search, status, model, tags, session, user, prompt version, cost/latency ranges) and shareable URL state | M | Filter state round-trips through the URL; reloading restores the identical view | `E` | v0.4 |
 | PR-M15-03 | Trace detail: span tree/waterfall with correct nesting, per-span cost/tokens/latency, error surfacing | M | Depth-64 fixture renders with correct indentation and ordering; error spans visually distinct | `I`,`M` | v0.1 ✅ |
-| PR-M15-04 | Payload viewer with redaction indicators and truncation markers | M | Redacted fields render as `[REDACTED]` with an explanatory affordance; truncated payloads show the marker | `E` | v0.2 |
-| PR-M15-05 | Session and user views aggregating cost, latency and scores | M | Session view matches the sum of its traces | `I` | v0.3 |
-| PR-M15-06 | Experiment comparison view with per-case matrix and drift highlights | M | Matrix renders absent cases as *absent*, never 0 | `E` | v0.3 |
-| PR-M15-07 | Dataset, prompt, config and alert management screens | M | Full CRUD parity with the API for each resource, proven by Playwright flows | `E` | v0.2–v0.4 |
+| PR-M15-04 | Payload viewer with redaction indicators and truncation markers | M | Redacted fields render as `[REDACTED]` with an explanatory affordance; truncated payloads show the marker | `E` | v0.3 |
+| PR-M15-05 | Session and user views aggregating cost, latency and scores | M | Session view matches the sum of its traces | `I` | v0.4 |
+| PR-M15-06 | Experiment comparison view with per-case matrix and drift highlights | M | Matrix renders absent cases as *absent*, never 0 | `E` | v0.4 |
+| PR-M15-07 | Dataset, prompt, config and alert management screens | M | Full CRUD parity with the API for each resource, proven by Playwright flows | `E` | v0.3–v0.8 |
 | PR-M15-08 | Accessibility: WCAG 2.2 AA for core flows | M | Automated axe scan clean on core pages; keyboard-only traversal of trace detail documented | `M`,`E` | v1.0 |
 | PR-M15-09 | Performance: any trace reachable by id in < 2 s p95 on the reference dataset (1M spans) | M | Benchmark against a seeded 1M-span database meets the budget | `P` | v1.0 |
-| PR-M15-10 | Explicit empty, error and partial states on every view | M | Snapshot tests for empty, error, degraded-mode and demo states; no view renders a misleading zero | `E` | v0.3 |
+| PR-M15-10 | Explicit empty, error and partial states on every view | M | Snapshot tests for empty, error, degraded-mode and demo states; no view renders a misleading zero | `E` | v0.4 |
 | PR-M15-11 | Demo mode with clearly labelled sample data when no API is configured | M | Demo banner present in every demo-mode view; data never presented as real | `E` | v0.1 ✅ |
 
 ---
@@ -820,13 +830,13 @@ IAM suite.
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
 | PR-M16-01 | Zero-config single-user local mode for self-hosting | M | Fresh `docker compose up` is usable without creating an account | `E` | v0.1 ✅ |
-| PR-M16-02 | Workspace → project hierarchy with hard isolation in the data layer | M | Cross-project read/write attempts return 404/403 across every endpoint (matrix test over all routes) | `I`,`R` | v0.4 |
-| PR-M16-03 | Roles: `owner`, `admin`, `member`, `viewer` with a published permission matrix | M | Every route × role cell asserted; no route is unprotected or over-permissive | `I`,`S` | v0.4 |
-| PR-M16-04 | API keys: hashed at rest, prefix-identifiable, project-scoped, expiring, last-used timestamp | M | Database inspection shows no plaintext key; a revoked key fails immediately | `R`,`I` | v0.4 |
-| PR-M16-05 | Key rotation without downtime (overlapping validity window) | S | Rotating issues a new key and lets the old one expire within a configured window | `I` | v0.5 |
-| PR-M16-06 | Session auth for the dashboard with CSRF protection and secure cookie flags | M | Cookie flags asserted; CSRF token required on mutations | `R`,`I` | v0.4 |
-| PR-M16-07 | Optional OIDC login for self-hosters who want SSO | C | Configuration-only OIDC integration tested against a local identity provider | `E` | v0.5 |
-| PR-M16-08 | Every authenticated request is attributable to a principal for audit | M | All mutating endpoints record principal id in the audit log | `I` | v0.4 |
+| PR-M16-02 | Workspace → project hierarchy with hard isolation in the data layer | M | Cross-project read/write attempts return 404/403 across every endpoint (matrix test over all routes) | `I`,`R` | v0.8 |
+| PR-M16-03 | Roles: `owner`, `admin`, `member`, `viewer` with a published permission matrix | M | Every route × role cell asserted; no route is unprotected or over-permissive | `I`,`S` | v0.8 |
+| PR-M16-04 | API keys: hashed at rest, prefix-identifiable, project-scoped, expiring, last-used timestamp | M | Database inspection shows no plaintext key; a revoked key fails immediately | `R`,`I` | v0.8 |
+| PR-M16-05 | Key rotation without downtime (overlapping validity window) | S | Rotating issues a new key and lets the old one expire within a configured window | `I` | v0.8 |
+| PR-M16-06 | Session auth for the dashboard with CSRF protection and secure cookie flags | M | Cookie flags asserted; CSRF token required on mutations | `R`,`I` | v0.8 |
+| PR-M16-07 | Optional OIDC login for self-hosters who want SSO | C | Configuration-only OIDC integration tested against a local identity provider | `E` | v0.8 |
+| PR-M16-08 | Every authenticated request is attributable to a principal for audit | M | All mutating endpoints record principal id in the audit log | `I` | v0.8 |
 
 **Excluded (per "avoid enterprise complexity"):** SCIM provisioning, per-field
 permissions, approval workflows, multi-region tenancy, SAML until post-1.0.
@@ -840,12 +850,12 @@ integrity and auditors.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M17-01 | Append-only audit events for: auth, key lifecycle, dataset/prompt/config mutations, runs, baselines, gate verdicts, alert rule changes, data export/deletion | M | Each listed action type has a test proving exactly one event with actor, target, before/after digest | `I` | v0.4 |
-| PR-M17-02 | Audit writes are atomic with the mutation they describe | M | Induced audit failure rolls back the mutation (transaction test) | `I` | v0.4 |
-| PR-M17-03 | No API surface can modify or delete an audit event | M | All mutating methods on audit routes return 405; DB permissions deny UPDATE/DELETE | `R`,`I` | v0.4 |
-| PR-M17-04 | Queryable by actor, target, action, time window | S | Filter tests for each dimension | `I` | v0.4 |
-| PR-M17-05 | Exportable as JSONL for external retention | S | Export produces a valid, complete file with a checksum | `E` | v0.5 |
-| PR-M17-06 | Secrets are never written to audit payloads | M | Redaction corpus run over audit payloads; zero credential matches | `Q` | v0.4 |
+| PR-M17-01 | Append-only audit events for: auth, key lifecycle, dataset/prompt/config mutations, runs, baselines, gate verdicts, alert rule changes, data export/deletion | M | Each listed action type has a test proving exactly one event with actor, target, before/after digest | `I` | v0.2 |
+| PR-M17-02 | Audit writes are atomic with the mutation they describe | M | Induced audit failure rolls back the mutation (transaction test) | `I` | v0.2 |
+| PR-M17-03 | No API surface can modify or delete an audit event | M | All mutating methods on audit routes return 405; DB permissions deny UPDATE/DELETE | `R`,`I` | v0.2 |
+| PR-M17-04 | Queryable by actor, target, action, time window | S | Filter tests for each dimension | `I` | v0.2 |
+| PR-M17-05 | Exportable as JSONL for external retention | S | Export produces a valid, complete file with a checksum | `E` | v0.8 |
+| PR-M17-06 | Secrets are never written to audit payloads | M | Redaction corpus run over audit payloads; zero credential matches | `Q` | v0.2 |
 
 ---
 
@@ -858,12 +868,95 @@ healthy, degraded, and on which version.
 | --- | --- | --- | --- | --- | --- |
 | PR-M18-01 | `/health` (liveness) and `/ready` (dependency readiness) with documented semantics | M | `/ready` returns 503 when the database is unreachable while `/health` stays 200 | `I` | v0.2 |
 | PR-M18-02 | Version and build metadata endpoint (version, commit, migration level, store kind) | M | Fields match the running build; committed sha asserted in a release test | `I` | v0.2 |
-| PR-M18-03 | Self-metrics: ingest rate, reject reasons, queue depth, store latency, query latency | S | Metrics exposed in Prometheus format and asserted in an integration test | `I` | v0.4 |
-| PR-M18-04 | Degraded-mode signalling in the UI when the API is unreachable or slow | M | UI shows an explicit degraded banner and does not cache stale values as if live | `E` | v0.3 |
-| PR-M18-05 | Migration safety: forward-only, idempotent, checked at boot | M | Running migrations twice is a no-op; boot fails loudly on a schema newer than the binary | `I` | v0.3 |
-| PR-M18-06 | Backup and restore drill documented and rehearsed | M | Restore into a fresh database reproduces all traces, scores and audit events; drill result attached to release | `D` | v0.5 |
-| PR-M18-07 | Storage-growth visibility and retention tooling | S | Dashboard reports bytes/day and projected growth; retention job with dry-run verified | `I` | v0.5 |
+| PR-M18-03 | Self-metrics: ingest rate, reject reasons, queue depth, store latency, query latency | S | Metrics exposed in Prometheus format and asserted in an integration test | `I` | v0.9 |
+| PR-M18-04 | Degraded-mode signalling in the UI when the API is unreachable or slow | M | UI shows an explicit degraded banner and does not cache stale values as if live | `E` | v0.9 |
+| PR-M18-05 | Migration safety: forward-only, idempotent, checked at boot | M | Running migrations twice is a no-op; boot fails loudly on a schema newer than the binary | `I` | v0.9 |
+| PR-M18-06 | Backup and restore drill documented and rehearsed | M | Restore into a fresh database reproduces all traces, scores and audit events; drill result attached to release | `D` | v0.9 |
+| PR-M18-07 | Storage-growth visibility and retention tooling | S | Dashboard reports bytes/day and projected growth; retention job with dry-run verified | `I` | v0.9 |
 | PR-M18-08 | Air-gapped operation: no outbound network required for any core flow | M | With egress blocked, ingest, query, evaluate and gate all succeed | `D` | v1.0 |
+
+---
+
+### M19 — Target evaluation
+
+**Purpose.** Evaluate a **system under test** — an agent, a chain, a tool-using
+assistant, a whole HTTP service — rather than only the traces it happens to
+export. The target is the unit of evaluation. TraceLab measures what the target
+actually reveals, states the observability level that evidence supports, and
+refuses to claim more.
+
+This module is the product's spine: without a target registry and a metric
+catalog, "evaluate" means "evaluate whatever instrumentation you already have".
+With them, a team can point TraceLab at a running system and get an honest report
+before any instrumentation exists.
+
+**Responsibilities.**
+
+1. **Target registry** — identity, versions, declared architecture, probes.
+2. **Connectors** — the documented ways to call a target (generic HTTP,
+   OpenAI-compatible chat, Python callable through the SDK).
+3. **Black-box and instrumented runs** — one execution model that degrades
+   gracefully from L0 to L2 instead of failing.
+4. **Architecture map** — declared components, and the subset actually observed.
+5. **Metric catalog** — versioned definitions that declare what they need.
+6. **Fault localisation** — ranked, evidence-linked hypotheses, bounded by level.
+
+**Non-responsibilities.** Hosting or proxying the target (that would make
+TraceLab a gateway, §12.1); storing the target's provider keys (only *references*
+to environment variables); judging the target's business value; auto-remediating
+anything.
+
+**Related modules.** M02/M03/M04 supply L1/L2 evidence; M07 supplies evaluation
+semantics; M08 supplies the golden datasets; M13 owns the general diagnosis
+engine that M19 feeds with target-specific signals; M11/M14 consume the results
+for the regression gate.
+
+| ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
+| --- | --- | --- | --- | --- | --- |
+| PR-M19-01 | Register a target with name, connector kind, endpoint/config, credential **reference** and declared architecture | M | Create/read/update round-trip; the stored row contains no secret value, only an env-var name; a target without a credential reference works for unauthenticated endpoints | `S`,`I` | v0.3 |
+| PR-M19-02 | Targets are versioned; runs pin a target version | M | Editing the connector or declared architecture creates version *n+1*; an existing run still resolves version *n* and reports it | `I` | v0.3 |
+| PR-M19-03 | Probe a target without creating a run | M | Probe of an unreachable endpoint records `transport_error` and returns 200 with a failed probe; a declared level is never trusted over the observed one | `U`,`I` | v0.3 |
+| PR-M19-04 | Connector contract is documented and validated | M | A response missing the documented envelope produces a case error with a named class, never an exception; a conforming fixture round-trips | `C` | v0.3 |
+| PR-M19-05 | Generic HTTP JSON connector: method, path, headers, body template, response path mapping | M | Two targets with different request shapes evaluate the same dataset; the template is validated before the first call, not during the run | `I` | v0.3 |
+| PR-M19-06 | OpenAI-compatible connector usable against any gateway (chat completions) | S | The same dataset runs against a mock provider and a live-compatible gateway fixture without code change | `C` | v0.4 |
+| PR-M19-07 | Connector credentials resolve by reference at call time | M | A named-but-unset secret fails loudly, names the variable, and never sends an unauthenticated request | `U` | v0.3 |
+| PR-M19-08 | Connector timeouts, bounded concurrency and retry only on idempotent failures | M | A 20-case run against a 3 s-per-case target completes within the configured budget; a timeout is recorded as a case error, not a run failure | `P`,`I` | v0.3 |
+| PR-M19-09 | Black-box run: dataset version × target version × metric set | M | Per-case output, latency, status and configured metrics are persisted and readable; the report claims L0 only | `E` | v0.3 |
+| PR-M19-10 | Instrumented run: metadata and spans raise the observable level | M | A target returning `toolCalls`/`usage`/`steps`, or emitting OTel spans, unlocks the metrics that declare L1/L2; the run level is the **weakest** case level | `I` | v0.4 |
+| PR-M19-11 | No claim beyond the evidence: unavailable metrics carry a reason | M | For every metric that cannot run, the stored score has `value = NULL` plus a non-empty reason; no path returns `0` or a pass for an unmeasured metric; enforced by a database constraint and a test on real run output | `U`,`E` | v0.3 |
+| PR-M19-12 | Deterministic re-run | M | The same dataset version, target version, metric set and configuration reproduce byte-identical deterministic scores and the same case order | `F` | v0.3 |
+| PR-M19-13 | Case-level evidence is self-contained | M | Input, expected, output, error class, latency and per-metric outcome are all returned in one case read; no second request is needed to judge a failure | `I` | v0.3 |
+| PR-M19-14 | Declared architecture map: components and edges, versioned with the target | M | Declaring planner→retriever→generator renders as a graph with stable ids; a target version keeps its map after edits | `I` | v0.4 |
+| PR-M19-15 | Observed versus declared is rendered explicitly | M | A declared component with no evidence renders as *declared, unverified*; a component with span or tool-call evidence renders as *observed*; never silently upgraded | `U`,`E` | v0.4 |
+| PR-M19-16 | Map-to-metric linkage | M | Each component lists the metrics it unlocks at each level; a metric requiring an unobserved component is unavailable with that reason, and the UI/API says which component would unlock it | `I` | v0.5 |
+| PR-M19-17 | Metric catalog is versioned data, not code constants | M | Each metric declares `requiresLevel`, `requiresExpected`, determinism class and default threshold; the catalog version is stored on every run | `S`,`U` | v0.5 |
+| PR-M19-18 | Deterministic metric suite covers status, output, structure, budget and behaviour | M | `status_ok`, error-class, exact/contains/regex, JSON validity, numeric range, latency budget, token budget, expected-tool-called and step-count metrics all pass their fixtures | `U` | v0.5 |
+| PR-M19-19 | Coverage reporting per metric | M | Every run reports measured / passed / failed / unavailable counts per metric plus the distinct reasons, and the mean score is computed over measured cases only | `E` | v0.5 |
+| PR-M19-20 | Judge metrics carry provenance and are never mixed into deterministic scores | M | A judge score records model id, prompt version, parameters and parsing rules; a report labels it `model_graded`, and deleting the judge leaves deterministic results unchanged | `I` | v0.7 |
+| PR-M19-21 | Findings are ranked hypotheses with resolvable evidence | M | Each finding carries ≥1 evidence reference that resolves to a stored artifact; an unresolvable reference is rejected at write time | `U`,`I` | v0.6 |
+| PR-M19-22 | Localisation is bounded by the observability level | M | At L0 only endpoint, credentials, contract and visible behaviour may be named; naming an internal component requires L1/L2 evidence, proven by a negative fixture | `U` | v0.6 |
+| PR-M19-23 | `inconclusive` is a first-class outcome | M | With no matching rule a case yields `inconclusive` plus the reason, never a guess; identical inputs produce identical findings and ordering | `F`,`U` | v0.6 |
+| PR-M19-24 | Fault-injection benchmark proves localisation | M | Seeded defects (omitted tool call, wrong retrieval, refusal, latency regression, truncated output) are localised to the correct component or reported `inconclusive`; the control run produces no finding | `I`,`Q` | v0.7 |
+| PR-M19-25 | Cross-run localisation states systematic versus case-specific | M | A metric failing on every measured case is attributed to target behaviour; failing on one while others pass is attributed to that case's input or expectation; the wording and the component differ in the report | `I` | v0.7 |
+| PR-M19-26 | Multi-turn target contract | M | A connector receives an ordered conversation and the run evaluates per turn and per conversation; a single-turn dataset evaluates unchanged | `I` | v0.8 |
+
+**Failure modes and required reporting.**
+
+| Failure | Required behaviour |
+| --- | --- |
+| Target unreachable | Case error `transport_error`; run completes; no metric is scored 0 for connectivity, and the report names the class |
+| Target returns 5xx | Case error `server_error`, evidence keeps status and body preview (redacted); findings point at the target, not the dataset |
+| Credential rejected (401/403) | Case error `auth_failed`; finding is `target.auth`, explicitly *not* a quality signal; the run is not counted as a regression |
+| Non-JSON or empty body | Case error `invalid_json` / `empty_response`; a body preview is retained for evidence |
+| Response lacks the envelope | Case error `contract_mismatch` at L0; the run says which field was missing |
+| Only some cases expose metadata | Run level = weakest case level; the metric that needed more is unavailable **for those cases only**, with per-case counts |
+| Metric needs a missing expectation | Metric unavailable with "this case has no expectation", never a pass |
+| Target too slow | `latency_budget` fails on measured latency; timeout is a separate class and never scored as a quality failure |
+
+**Explicitly excluded.** Proxying or holding the target's provider keys; running
+the target's own unit tests; auto-instrumenting arbitrary libraries without
+opt-in; claiming L2 when only HTTP responses were seen; correcting the target's
+architecture map from guesses.
 
 ---
 
@@ -1109,56 +1202,59 @@ show truncation markers; MCP identity is on the span; error text is preserved.
 
 ## 11. MVP boundaries
 
-**MVP definition: `v0.2.0`** — the smallest release that lets a new user complete
-the observe → evaluate → gate loop on real traffic with reproducible results.
-(`v0.1.0` was the bootstrap alpha: TypeScript-only, no dataset versioning, no
-server-side baselines, no Python.)
+**MVP definition: `v0.3.0`** (ADR-0026) — the smallest release in which a new user
+can point TraceLab at a **system under test**, upload a **golden dataset**, run it
+and read an honest, reproducible report. `v0.2.0` is the Python foundation that
+makes that possible and is **not** the MVP; `v0.1.0` was the bootstrap alpha
+(TypeScript-only, no dataset versioning, no server-side baselines, no Python).
 
 ### 11.1 In the MVP
 
 | Module | Included in MVP | Deliberately deferred |
 | --- | --- | --- |
-| M01 Python SDK | Core API, async, redaction parity, batching, capture levels | Framework extras, OTel bridge |
-| M02 Instrumentation | Span lifecycle, retries, capture levels, truncation, redaction, sessions | Multimodal parts, MCP identity, sampling policies |
-| M03 Ingestion | Ingest, auth, idempotency, validation, scoring endpoint, pagination | Rate limiting, gzip, OTLP, dead-letter, per-project keys |
-| M04 Trace engine | Trees, status, rollups, late spans, search/filter, pagination | Session views, identity conflicts, deletion policy |
-| M05 Model registry | Data-driven registry, price-book versioning, unknown-model handling, custom models | Deprecation surfacing, provider normalisation breadth |
-| M06 Metrics | Tokens, cost, latency, p50/p95, coverage reporting | p99, decomposition, suspect flagging |
-| M07 Evaluation | Deterministic suite, judge with provenance, runner, thresholds | Calibration harness, online evaluation, plugins |
-| M08 Datasets | CRUD, immutable versions, JSONL/CSV, digests | Splits, dedupe, lineage, import scale targets |
-| M09 Experiments | Runs with full config capture, replay, comparison, export | Cost caps, cancellation polish, flaky detection |
-| M10 Prompt versioning | — (deferred) | Entire module |
-| M11 Regression | Baselines, deltas, per-case/per-evaluator drift, budgets, JSON report | Statistical guard, flaky detection |
-| M12 Alerting | — (deferred) | Entire module |
-| M13 Diagnosis | — (deferred) | Entire module |
-| M14 CI | CLI `eval run` + `gate`, exit codes, JSON report | Baseline caching offline, PR comment template |
-| M15 Dashboard | Overview, trace list + detail, datasets, experiments comparison | Alerts/prompts screens, a11y audit, 1M-span perf target |
-| M16 Auth | Single-user local mode, single workspace key | Users, roles, project-scoped keys |
-| M17 Audit | — (deferred) | Entire module |
-| M18 Deployment | Health/ready, version endpoint, Compose stack | Self-metrics, retention tooling, backup drill |
+| M01 Python SDK | Nothing required for the MVP — black-box targets need no SDK | Whole module moves to v0.4.0 with telemetry |
+| M02 Instrumentation | — | Entire module (v0.4.0) |
+| M03 Ingestion | — (targets are called, not instrumented, at L0) | Entire module (v0.4.0) |
+| M04 Trace engine | — | Entire module (v0.4.0) |
+| M06 Metrics | Target-side latency per case | Percentiles, spend attribution |
+| M07 Evaluation | Deterministic suite, thresholds, runner, provenance markers | Judge calibration harness, online evaluation, plugins |
+| M08 Datasets | CRUD, immutable versions, JSONL import, digests | Splits, dedupe, trace→dataset promotion |
+| M09 Experiments | Runs pinned to dataset + target versions | Grouping, replay matrix, flaky detection |
+| M11 Regression | Baseline storage and the report model | Statistical guard, scheduled gate (v0.7.0) |
+| M12 Alerting | — | Entire module, **after 1.0** (ADR-0029) |
+| M13 Diagnosis | — | Entire module (v0.6.0) |
+| M14 CI | — | Whole CLI and exit codes (v0.7.0) |
+| M15 Dashboard | Run detail and case detail with explicit unknown states | Comparison, sessions, alerts screens |
+| M16 Auth | Single-user local mode, one organisation, one key | Users, roles, project-scoped keys (v0.8.0) |
+| M17 Audit | Mutation audit record from v0.2.0 | Export, retention policy |
+| M18 Deployment | Health/ready/version, Compose stack, migrations | Self-metrics, retention tooling, backup drill |
+| M19 Target evaluation | Target registry and versions, probe, generic HTTP connector, black-box runs (L0), deterministic metric catalog, coverage, unavailable-with-reason, deterministic re-run, self-contained case evidence | Instrumented runs and L1/L2 (v0.4.0), architecture map (v0.4.0), map-to-metric linkage (v0.5.0), fault localisation (v0.6.0), fault-injection benchmark (v0.7.0), multi-turn (v0.8.0) |
 
 ### 11.2 MVP definition of done
 
 The MVP ships only when **all** of the following are true:
 
-1. A new user completes UJ-01 on a clean machine in ≤ 5 minutes (recorded run).
-2. Python and TypeScript SDKs emit schema-identical payloads for the shared
-   parity fixture (`C`).
-3. A stored run replays to identical deterministic scores (`Q`).
-4. `tracelab gate` returns correct exit codes for pass, regression and
-   inconclusive-by-policy fixtures (`U`).
+1. A new user registers a target and completes the first evaluation in ≤ 5
+   minutes on a clean machine, recorded (`M`).
+2. A stored run re-runs to identical deterministic scores and identical case
+   order (`F`).
+3. Dataset version immutability holds: editing creates a new digest, an old run
+   still resolves its version (`I`).
+4. Every metric that could not run is stored as `value = NULL` **with** a reason;
+   no path returns `0` or a pass for an unmeasured metric (`U`,`E`).
 5. Cross-project isolation is proven by a route matrix test (`I`).
-6. The metrics truth rules (§3.1) are enforced: unknown renders as unknown in
-   API and UI (`U`,`E`).
-7. CI is green on Node 20/22 and Python 3.9–3.13; coverage ≥ 85% on core and
-   evaluators (`S`).
-8. Deployment to Vercel (dashboard) and a container host (API + Postgres) is
-   documented and exercised (`D`).
+6. `openapi.json` regenerates with no diff and matches API_DESIGN for the shipped
+   routes (`S`).
+7. CI is green on Node 20/22 and Python 3.9–3.13; coverage ≥ 85% on the shipped
+   backend modules (`S`).
+8. Deployment to a container host (API + Postgres) is documented and exercised
+   (`D`).
 
 ### 11.3 MVP non-goals (explicit)
 
-Multi-tenant collaboration, alerting, AI-assisted diagnosis, prompt management,
-SSO, audit export, sampling policies, OTLP ingestion, online evaluation.
+Instrumented runs and spans, the architecture map, fault localisation,
+multi-turn, alerting, incidents, AI-assisted narration, prompt management, SSO,
+audit export, sampling policies, OTLP ingestion, online evaluation.
 
 ---
 
@@ -1179,6 +1275,7 @@ SSO, audit export, sampling policies, OTLP ingestion, online evaluation.
 
 | Deferred | Rationale |
 | --- | --- |
+| **Alerts, alert events and incidents (M12)** | Moved after 1.0 by ADR-0029: thresholds must be measured against the v0.7.0 fault-injection benchmark before they are allowed to page a human. The interim path is a scheduled `tracelab gate` run plus documented Prometheus rules the operator owns |
 | SAML/SCIM, approval workflows, per-field permissions | Enterprise complexity explicitly excluded from the initial release |
 | On-call scheduling, paging, escalation | Integrate with existing pager via webhook |
 | Statistical significance testing beyond min-sample and flakiness guards | Needs a defensible design; refuses to approximate |
@@ -1237,202 +1334,94 @@ problem well.
 
 ## 14. Milestones v0.1.0 → v1.0.0
 
-Each milestone has a theme, a module scope, measurable exit criteria, and the
-principal risk. Dates are intentionally absent: TraceLab ships when exit criteria
-are met, not on a calendar.
+The **schedule and exit criteria are authoritative in [ROADMAP.md](../ROADMAP.md)**;
+this section is the requirements-side summary and must agree with it. Each
+milestone names the modules it advances, so a requirement's `Rel` value in §8 can
+be traced to exactly one release.
 
-### v0.1.0 — Bootstrap alpha ✅ **shipped 2026-12-27**
+| Milestone | Theme | Modules advanced | Exit criteria |
+| --- | --- | --- | --- |
+| **v0.1.0** ✅ | Bootstrap alpha: the loop exists in one stack | M02–M07, M11, M15, M18 (partial) | met — verified in [BASELINE.md](BASELINE.md) §1 |
+| **v0.2.0** | Python core: a deployable, migrated, tested service | M17, M18, M16 (local mode only) | 8 items — foundation, **not** the MVP |
+| **v0.3.0** | Targets and golden datasets — **the MVP** | **M19**, M08, M07, M09, M11, M15 | 8 items |
+| **v0.4.0** | Deep tracing and the architecture map | M01, M02, M03, M04, M19, M08, M15 | 7 items |
+| **v0.5.0** | The metric catalog | M19, M06, M05, M07 | 6 items |
+| **v0.6.0** | Errors and fault localisation | M13, M19 | 6 items |
+| **v0.7.0** | Fault-injection benchmark and regression gate | M19, M11, M14, M07, M10, M09 | 7 items |
+| **v0.8.0** | Multi-turn, safety and access control | M19, M16, M17, M15 | 6 items |
+| **v0.9.0** | Hardening: nothing new, everything proven | non-functional §9, M18 | 7 items |
+| **v1.0.0** | Release: the contract is frozen | all except M12 | 6 items |
+| **post-1.0** | Alerts and incidents (M12), then Deferred §12.2 | M12 | see ADR-0029 |
 
-**Theme.** Prove the loop exists end to end in one language stack.
+Two consequences worth stating plainly:
 
-**Delivered.** Core domain model and wire schemas; secret redaction; price book
-with `null` for unknown models; deterministic evaluators and judge; eval runner;
-per-evaluator regression gate; ingestion + query API with constant-time bearer
-auth; memory and Postgres stores; dashboard with trace waterfall; CI, CodeQL,
-release workflow; Compose stack; live Vercel deployment.
-
-**Exit criteria (met).** 137 tests green; clean-clone lint/typecheck/test pass;
-release `v0.1.0` published by workflow; dashboard serving.
-
-**Known gaps carried forward.** TypeScript-only SDK; no dataset versioning; no
-server-side baselines; `PostgresStore` unexercised against a live database;
-containers unbuilt in CI.
-
----
-
-### v0.2.0 — MVP: the usable loop
-
-**Theme.** A new user can instrument, evaluate and gate in under an hour, in
-Python or TypeScript, with reproducible numbers.
-
-**Scope.** M01 (core), M02 (core), M03 (core), M04 (search/filter, rollups), M05
-(registry + versioned price book), M06 (coverage reporting), M07 (retrieval
-evaluators, provenance), M08 (versioned datasets), M09 (runs + replay), M11
-(baselines + JSON report), M14 (CLI + exit codes), M15 (comparison view), M16
-(local mode), M18 (health/ready).
-
-**Exit criteria.**
-1. UJ-01 completed in ≤ 5 min on a clean machine, recorded.
-2. Python ↔ TypeScript parity fixture passes (`C`).
-3. Replay determinism proven for deterministic evaluators (`Q`).
-4. `tracelab gate` exit codes 0/1/2 proven by fixtures (`U`).
-5. Dataset version immutability proven (edits create new digests) (`I`).
-6. Coverage ≥ 85% on core + evaluators; CI green on Node 20/22 and Python 3.9–3.13.
-7. Deployment guide exercised for dashboard (Vercel) and API + Postgres.
-
-**Principal risk.** Python SDK scope creep into framework adapters before parity
-and determinism are proven. *Mitigation:* adapters are a separate milestone;
-parity fixture is a blocking gate.
-
----
-
-### v0.3.0 — Instruments worth trusting
-
-**Theme.** Coverage of real-world application shapes and the operational
-hygiene that makes long-running deployments viable.
-
-**Scope.** M01 (framework extras), M02 (multimodal parts, MCP identity, sampling
-policies, OTel bridge), M03 (rate limits, gzip, OTLP endpoint, no-loss-on-outage,
-perf budgets), M04 (session views, identity conflicts, prompt-version filters),
-M05 (deprecation, provider normalisation), M06 (latency decomposition, attribution
-dimensions), M07 (evaluator provenance enforcement), M08 (splits, trace promotion,
-import scale), M09 (cancellation, comparison matrix), M10 (prompt/config
-versioning), M11 (statistical guard, deterministic verdict), M14 (offline baseline
-cache, GH Actions template), M15 (filters, sessions, experiments UI, explicit
-states), M18 (migrations, degraded mode).
-
-**Exit criteria.**
-1. All seven application shapes in §5.3 demonstrated by a runnable example and an
-   automated test.
-2. Ingest p95 ≤ 150 ms and ≥ 5,000 spans/s measured in CI benchmark.
-3. Zero data loss across a simulated 60 s API outage (`E`).
-4. OTLP GenAI fixture ingests and maps per the published table (`C`).
-5. `inconclusive` verdict proven for undersized samples (`U`).
-6. Prompt/config versions resolve historically after archival (`I`).
-
-**Principal risk.** Multimodal/MCP payload handling turns storage into a blob
-store. *Mitigation:* references and metadata only by default; hard caps with
-truncation markers.
-
----
-
-### v0.4.0 — Operate it for real
-
-**Theme.** Alerting, diagnosis inputs, governance and multi-user safety.
-
-**Scope.** M07 (calibration harness, online evaluation, plugins, human
-annotation), M09 (cost caps, non-replayable marking), M10 (config sets,
-version-tagged traffic), M11 (flaky detection), M12 (full alerting), M13
-(deterministic analysers, evidence validation), M16 (workspaces, roles,
-project-scoped hashed keys), M17 (audit log), M18 (self-metrics).
-
-**Exit criteria.**
-1. Alert fires once per window with ≥1 resolvable evidence ref; webhook signature
-   verified; no egress with zero rules (`I`).
-2. Judge calibration harness runs in CI and fails below κ < 0.60 (`Q`).
-3. Every diagnosis finding in the fixture suite resolves to a stored artifact; an
-   unresolvable ref is rejected (`U`).
-4. Route × role permission matrix fully asserted; cross-project access denied on
-   100% of routes (`I`,`R`).
-5. Every mutating endpoint emits exactly one audit event, atomically (`I`).
-6. No plaintext API key at rest (`R`).
-
-**Principal risk.** Alert fatigue and false positives destroy trust faster than
-missing alerts. *Mitigation:* min-sample guards, cooldowns, mandatory evidence,
-and a published false-positive metric (§16).
-
----
-
-### v0.5.0 — Diagnose and explain
-
-**Theme.** The differentiator matures: ranked, evidence-linked diagnosis with
-honest uncertainty, plus operator-grade durability.
-
-**Scope.** M13 (ranking, inconclusive paths, optional AI narrative with
-validation, export), M16 (key rotation, optional OIDC), M17 (audit export),
-M18 (backup/restore drill, retention tooling, growth visibility).
-
-**Exit criteria.**
-1. Each analyser finds the injected cause and stays silent on the control
-   fixture (`I`).
-2. Fabricated-artifact rejection proven: an AI narrative citing a non-existent id
-   is discarded and deterministic findings render alone (`I`).
-3. Re-running a diagnosis over a fixed window yields identical findings and
-   ordering (`F`).
-4. Backup→restore drill reproduces traces, scores, experiments, audit and keys (`D`).
-5. Retention job with dry-run removes exactly the expected rows and audits it (`I`).
-
-**Principal risk.** AI narration diluting the evidence standard. *Mitigation:*
-validation gate, `ai_assisted` marker, numeric fields byte-identical to the
-deterministic run.
-
----
-
-### v0.9.0 — Release candidate: stability freeze
-
-**Theme.** Nothing new; everything proven.
-
-**Scope.** Hardening only. No new requirements accepted. Bug fixes, performance
-work, accessibility remediation, documentation completeness, migration polish.
-
-**Exit criteria.**
-1. All `M` and `D` verification items from v0.2–v0.5 executed with recorded results.
-2. Trace detail p95 ≤ 2 s on a seeded 1M-span database (`P`).
-3. axe clean on all core flows; keyboard-only traversal documented (`M`).
-4. Air-gapped installation completes the full loop (`D`).
-5. Zero open critical/high security findings; dependency SLA met (`S`).
-6. Every public API and CLI verb documented with a runnable example (`S`).
-7. Upgrade path from v0.4/v0.5 exercised against a real backup (`D`).
-
----
-
-### v1.0.0 — Stable
-
-**Theme.** The public contract is frozen and supported.
-
-**Scope.** No new functionality. The release is a promise.
-
-**Exit criteria.**
-1. Public API, wire format, report schema and CLI verbs frozen under §9.9
-   (path-versioned; ≥ 90-day deprecation policy).
-2. Packages published: `@tracelab/*` on npm, `tracelab` on PyPI, with provenance.
-3. All modules M01–M18 at or above their v1.0 requirement set.
-4. Security review completed: authz model, redaction corpus, dependency policy (`R`).
-5. Operator documentation: sizing, backup/restore, upgrades, scaling, failure modes.
-6. Sustained-load drill: 10M spans/day for 24 h with retention running, no data
-   loss, query budgets met (`D`,`P`).
-7. Migration guide from every 0.x release.
-
-**Post-1.0 candidates (not commitments):** statistical significance module,
-hosted offering, SAML/SCIM, live tail, mobile glance view.
+1. **The product's centre of gravity moved.** v0.1.0 proved a tracing loop; the
+   line to 1.0 is built around **target evaluation** (M19) — evaluating a system
+   under test at whatever observability level it supports — with tracing as the
+   detail layer that raises the level.
+2. **Nothing was deleted to make room.** Requirements for alerts and incidents
+   keep their IDs and their acceptance criteria; only their `Rel` became
+   `post-1.0` (ADR-0029).
 
 ---
 
 ## 15. Requirements traceability
 
-Requirement counts per module and current status against the shipped `v0.1.0`.
+Requirement counts per module, the release span each module covers, and status
+against the shipped `v0.1.0`. Status is a claim about the repository at that tag,
+not about intent.
+
+**Counting rules**, so the totals can be re-derived:
+
+- *Requirements* is the number of `PR-Mxx-yy` rows in §8 (the tables are the only
+  source; a row added there without a row here is a bug).
+- *Target release* is the span of that module's `Rel` values, `v0.1 ✅` meaning
+  "already observed at v0.1.0".
+- Module status is 🟢 when every shipped requirement of the module is met and
+  nothing in the module's own acceptance criteria is known broken, 🟡 when some
+  behaviour exists but the module's goals are not met, ⛔ when nothing exists.
 
 | Module | Requirements | Target release | Status at v0.1.0 |
 | --- | --- | --- | --- |
-| M01 Python SDK | 13 | v0.2 → v0.3 | ⛔ Not started |
-| M02 Instrumentation | 11 | v0.2 → v0.3 | 🟡 Partial (span lifecycle, redaction, sessions) |
-| M03 Ingestion API | 12 | v0.1 → v0.4 | 🟢 Core shipped (auth, idempotency, validation) |
-| M04 Trace engine | 12 | v0.1 → v0.4 | 🟡 Partial (trees, status, rollups, pagination) |
-| M05 Model registry | 9 | v0.1 → v0.3 | 🟡 Partial (price book, unknown handling, aliases) |
-| M06 Metrics | 9 | v0.1 → v0.4 | 🟡 Partial (tokens, cost, percentiles) |
-| M07 Evaluation | 12 | v0.1 → v0.4 | 🟡 Partial (deterministic suite, judge, runner) |
-| M08 Datasets | 10 | v0.2 → v0.4 | ⛔ Not started (in-code cases only) |
-| M09 Experiments | 10 | v0.3 → v0.4 | 🟡 Partial (runner produces runs; no grouping/replay) |
-| M10 Prompt/config versions | 7 | v0.3 → v0.4 | ⛔ Not started |
-| M11 Regression | 11 | v0.1 → v0.4 | 🟢 Core shipped (budgets, per-evaluator drift, report) |
-| M12 Alerting | 9 | v0.4 → v0.5 | ⛔ Not started |
-| M13 Diagnosis | 8 | v0.4 → v0.5 | ⛔ Not started |
-| M14 CI integration | 8 | v0.2 → v0.4 | 🟡 Partial (library API; no CLI) |
+| M01 Python SDK | 13 | v0.4 | ⛔ Not started |
+| M02 Instrumentation | 11 | v0.4 | 🟡 Partial (span lifecycle, redaction, sessions) |
+| M03 Ingestion API | 12 | v0.1 → v0.9 | 🟢 Core shipped (auth, idempotency, validation) |
+| M04 Trace engine | 12 | v0.1 → v0.9 | 🟡 Partial (trees, status, rollups, pagination) |
+| M05 Model registry | 9 | v0.1 → v0.5 | 🟡 Partial (price book, unknown handling, aliases) |
+| M06 Metrics | 9 | v0.1 → v1.0 | 🟡 Partial (tokens, cost, percentiles) |
+| M07 Evaluation | 12 | v0.1 → v0.7 | 🟡 Partial (deterministic suite, judge, runner) |
+| M08 Datasets | 10 | v0.3 → v0.4 | ⛔ Not started (in-code cases only) |
+| M09 Experiments | 10 | v0.3 → v0.7 | 🟡 Partial (runner produces runs; no grouping/replay) |
+| M10 Prompt/config versions | 7 | v0.7 | ⛔ Not started |
+| M11 Regression | 11 | v0.1 → v0.7 | 🟢 Core shipped (budgets, per-evaluator drift, report) |
+| M12 Alerting | 9 | **post-1.0** | ⛔ Deferred by ADR-0029 |
+| M13 Diagnosis | 8 | v0.6 | ⛔ Not started |
+| M14 CI integration | 8 | v0.7 | 🟡 Partial (library API; no CLI) |
 | M15 Dashboard | 11 | v0.1 → v1.0 | 🟡 Partial (overview, trace list/detail, eval history) |
-| M16 Auth/workspaces/keys | 8 | v0.1 → v0.5 | 🟡 Partial (single shared key, local mode) |
-| M17 Audit logs | 6 | v0.4 → v0.5 | ⛔ Not started |
+| M16 Auth/workspaces/keys | 8 | v0.1 → v0.8 | 🟡 Partial (single shared key, local mode) |
+| M17 Audit logs | 6 | v0.2 → v0.8 | ⛔ Not started |
 | M18 Deployment/health | 8 | v0.2 → v1.0 | 🟡 Partial (health endpoint, Compose stack) |
-| **Total** | **174** | | **≈ 28% shipped, 30% partial, 42% planned** |
+| **M19 Target evaluation** | **26** | **v0.3 → v0.8** | ⛔ Not started — the MVP module |
+| **Total** | **200** | | **2 core-shipped, 10 partial, 7 not started — 23 of 200 requirements (11.5%) at least partly met** |
+
+The 23 are the requirements whose `Rel` is `v0.1 ✅` (21) or `v0.1 ✅ (partial)`
+(2); the other 177 name a later milestone. A module can be 🟡 while its shipped
+requirements are met, because the module's *goals* are not: `M15 Dashboard` shows
+traces correctly but has no target, map or diagnosis surface.
+
+### 15.1 Milestone mapping from the 1.0.0 schedule
+
+The 1.0.0 specification numbered releases v0.2–v0.5; the schedule in
+[ROADMAP.md](../ROADMAP.md) has nine milestones. The mapping used to re-base every
+`Rel` value above is fixed here so a reader can follow an old thread:
+
+| 1.0.0 value | 1.1.0 value | Why |
+| --- | --- | --- |
+| `v0.2` | `v0.3` | the MVP moved one release later (ADR-0026) |
+| `v0.3` | per module: `v0.4` (SDK/instrumentation), `v0.5` (metrics), `v0.3` (datasets/experiments), `v0.7` (gate/CI/prompts) | the new schedule splits instrumentation, metrics and gating into separate milestones |
+| `v0.4` | per module: `v0.6` (diagnosis), `v0.8` (auth/audit), `v0.9` (hardening), `v0.7` (benchmark) | previously one "operate it" release; now split by theme |
+| `v0.5` | per module: `v0.6`, `v0.8`, `v0.9` | same |
+| `v0.4`–`v0.5` in **M12** | `post-1.0` | ADR-0029 |
 
 ---
 
@@ -1475,7 +1464,7 @@ loop closing, not vanity traffic.
 
 | ID | Risk | Likelihood | Impact | Mitigation | Signal to watch |
 | --- | --- | --- | --- | --- | --- |
-| R1 | Scope creep: 18 modules overwhelm a small team | High | High | Milestone exit criteria are the only scope authority; MVP deliberately excludes 5 modules entirely | Milestone slippage without criteria change |
+| R1 | Scope creep: 19 modules overwhelm a small team | High | High | Milestone exit criteria are the only scope authority; the MVP (v0.3.0) touches 7 of 19 modules and excludes M01–M04 entirely | Milestone slippage without criteria change |
 | R2 | Python ↔ TypeScript divergence | High | High | Shared schema, shared redaction corpus, blocking parity test in CI | Parity fixture failures |
 | R3 | Judge unreliability poisons gate trust | Medium | High | Calibration harness + `uncalibrated` labelling + deterministic-first defaults | κ drops below 0.60 |
 | R4 | Storage cost explosion from full payload capture | Medium | Medium | Metadata-safe default, capture levels, retention, truncation caps | Bytes/day per 1k traces |

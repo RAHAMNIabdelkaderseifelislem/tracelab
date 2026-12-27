@@ -156,28 +156,43 @@ docs/                Concepts, API reference, self-hosting
 
 ## Documentation
 
+Start here if you want to know what actually runs today:
+[**docs/BASELINE.md**](./docs/BASELINE.md) separates verified behaviour from
+designed-but-absent features, command by command.
+
 - [Concepts](./docs/concepts.md) — traces, spans, scores and how they compose
 - [Evaluators](./docs/evaluators.md) — every built-in evaluator and when to use it
 - [API reference](./docs/api-reference.md) — endpoints, payloads, auth
 - [Self-hosting](./docs/self-hosting.md) — Docker, Vercel, Postgres, secrets
-- [Product specification](./docs/PRODUCT_SPECIFICATION.md) — the authoritative requirements baseline (18 modules, acceptance criteria, milestones)
+- [Product specification](./docs/PRODUCT_SPECIFICATION.md) — the authoritative requirements baseline (19 modules incl. **target evaluation**, acceptance criteria, verification method)
 - [Architecture](./ARCHITECTURE.md) — how the pieces fit (modular monolith, module boundaries, lifecycles, deployment)
-- [Database schema](./DATABASE_SCHEMA.md) — 40 tables, constraints, indexes, retention
+- [Database schema](./DATABASE_SCHEMA.md) — the 43-table design target, delivered per release (ADR-0028)
 - [API design](./API_DESIGN.md) — endpoint contracts, error taxonomy, pagination
 - [Security model](./SECURITY_MODEL.md) — authn/authz, secrets, tenancy isolation, threat model
-- [Architecture decision records](./docs/adr/README.md) — 24 decisions with rationale and trade-offs
-- [Architecture review](./docs/ARCHITECTURE_REVIEW.md) — consistency findings and open decisions
-- [Roadmap](./ROADMAP.md) — what lands before v1.0.0
+- [Architecture decision records](./docs/adr/README.md) — 29 decisions with rationale and trade-offs
+- [Architecture review](./docs/ARCHITECTURE_REVIEW.md) — consistency findings, now closed; D-04…D-18 remain open
+- [Roadmap](./ROADMAP.md) — the milestone plan with testable exit criteria (0.2 → 1.0)
 
 ## Status
 
-`0.1.0` — the core loop works end to end and is covered by tests. The shipped
-implementation is a TypeScript prototype; the target backend is Python/FastAPI,
-specified in [ARCHITECTURE.md](./ARCHITECTURE.md) and planned in
-[ROADMAP.md](./ROADMAP.md) §3. The public API
-may still change before `1.0.0`; see the [roadmap](./ROADMAP.md) for the
-remaining work. The Python SDK, notification alerts and a hosted playground are
-planned.
+`0.1.0` — the observe → evaluate → gate loop works end to end in TypeScript and
+is covered by tests. Verified on this tree: build, typecheck and lint clean, **142
+hermetic tests**, **8 live-PostgreSQL tests**, **zero dependency advisories** — the
+full record is in [docs/BASELINE.md](./docs/BASELINE.md).
+
+The shipped implementation is a TypeScript prototype. The product backend is
+Python/FastAPI, specified in [ARCHITECTURE.md](./ARCHITECTURE.md) and scheduled in
+[ROADMAP.md](./ROADMAP.md), which reorders the work around **target evaluation**:
+evaluate a running system as a black box first (v0.3.0, the MVP), then raise the
+observability level with tracing (v0.4.0), then the metric catalog (v0.5.0),
+fault localisation (v0.6.0) and the fault-injection benchmark plus regression gate
+(v0.7.0).
+
+Deliberately **not** in the 0.x line: alerting and incidents, which move after
+1.0 so their thresholds can be calibrated against that benchmark
+([ADR-0029](./docs/adr/0029-alerts-and-incidents-after-1-0.md)). The Python SDK,
+the architecture map and multi-turn evaluation are planned as described in the
+roadmap. The public API may still change before `1.0.0`.
 
 ## Contributing
 

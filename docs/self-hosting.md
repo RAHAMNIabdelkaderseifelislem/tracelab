@@ -2,6 +2,12 @@
 
 Three supported shapes, in increasing order of effort.
 
+> **Scope of this page.** It documents the **v0.1.0 TypeScript** stack, which is
+> what actually runs today (see [BASELINE.md](BASELINE.md)). The Python service
+> arrives at v0.2.0 and the Compose stack is rewritten for it at v0.4.0
+> ([ROADMAP.md](../ROADMAP.md)); alerting is post-1.0, so there are no alert
+> webhooks to configure yet.
+
 ## 1. Local development (no infrastructure)
 
 ```bash
@@ -13,6 +19,21 @@ npm run dev:web      # dashboard, port 3000
 
 The memory store loses everything on restart. That is intentional: it keeps the
 first-run experience honest and fast.
+
+### Connecting to PostgreSQL without TLS
+
+`PostgresStore` reads `sslmode` from the connection string, the way `psql` does.
+A managed provider (Supabase, RDS, Neon) needs TLS, which is the default; a
+local or self-hosted server usually has none, and forcing it produces
+`The server does not support SSL connections`. Opt out explicitly:
+
+```bash
+DATABASE_URL="postgresql://user:pass@127.0.0.1:5432/tracelab?sslmode=disable"
+```
+
+Accepted values: `disable`/`allow`/`prefer` (no TLS), `require`/`no-verify` (TLS
+without CA verification, the managed default), `verify-ca`/`verify-full` (TLS with
+verification).
 
 ## 2. Docker Compose (Postgres, API, dashboard)
 

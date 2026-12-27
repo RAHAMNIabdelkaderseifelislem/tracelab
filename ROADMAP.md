@@ -1,163 +1,382 @@
 # Roadmap
 
-**Status:** Accepted · **Version:** 2.0.0 · **Date:** 2026-12-27
-**Authoritative requirements:** [docs/PRODUCT_SPECIFICATION.md](docs/PRODUCT_SPECIFICATION.md) — this file is the delivery plan for it.
-**Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Decisions:** [docs/adr/](docs/adr/README.md)
+**Status:** Accepted · **Version:** 3.0.0 · **Date:** 2026-12-27
+**Authoritative for:** the milestone schedule and its exit criteria. Requirement
+content lives in [docs/PRODUCT_SPECIFICATION.md](docs/PRODUCT_SPECIFICATION.md)
+(§14 of that file mirrors this one; a disagreement is a bug in the newer file).
+**Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Decisions:** [docs/adr/](docs/adr/README.md) · **Where we are now:** [docs/BASELINE.md](docs/BASELINE.md)
 
 TraceLab ships when its exit criteria are met, not on a date. Slipping a date is
 disappointing; shipping a regression gate that lies is fatal.
 
 ---
 
-## v0.1.0 — Foundation alpha ✅ *shipped 2026-12-27*
+## What changed in this roadmap, and why
 
-**What exists:** a complete TypeScript implementation of the observe → evaluate →
-gate loop: domain model and zod schemas, redaction, price book, deterministic
-evaluators and LLM judge, eval runner, per-evaluator regression gate, Fastify
-ingestion/query API with bearer auth, memory and PostgreSQL stores, a Next.js
-dashboard on Vercel, CI + CodeQL + release workflow, Docker Compose, 137 tests
-and 8 live-database tests.
+The previous (2.0.0) roadmap ordered the product as *instrumentation → evaluation
+→ operations*, and put alerting inside the 0.x line. Three observations from the
+v0.1.0 baseline ([docs/BASELINE.md](docs/BASELINE.md)) reordered it:
 
-**Why it matters now:** it is a working **oracle**. Its behaviour, fixtures and
-bugs discovered (the `COUNT(model)` span-count divergence, the `created_at` NULL
-default) are the specification the Python port must match.
+1. **The product's centre is the target, not the trace.** The question users ask
+   is "is my agent any good, and where is it wrong?" — a system under test can be
+   evaluated as a black box before anyone instruments it. Tracing is what raises
+   the observability level, not the entry fee.
+2. **Metrics decide what telemetry matters.** The span payload is defined by the
+   metrics that read it, so the metric catalog and the levels have to exist
+   before the SDK does. Building spans first means guessing the payload.
+3. **Alerts are worthless without measured thresholds.** Paging a human needs a
+   benchmark to calibrate against, so alerts move after 1.0 (ADR-0029).
 
-**Status against the target stack:** ⚠️ **does not satisfy the mandated
-architecture** (Python/FastAPI/SQLAlchemy/Alembic is required; the dashboard has
-no Tailwind or shadcn/ui). ADR-0001 supersedes this implementation as the
-production backend. It remains runnable and published as the reference prototype.
+Recorded decisions: [ADR-0025](docs/adr/0025-organisation-is-the-tenancy-root.md)
+(organisation is the tenancy root), [ADR-0026](docs/adr/0026-mvp-is-v0-3-0.md)
+(MVP is v0.3.0), [ADR-0027](docs/adr/0027-python-is-the-canonical-sdk.md) (Python
+is the canonical SDK), [ADR-0028](docs/adr/0028-tables-arrive-per-release-through-alembic.md)
+(tables arrive per release), [ADR-0029](docs/adr/0029-alerts-and-incidents-after-1-0.md)
+(alerts and incidents after 1.0).
 
 ---
 
-## v0.2.0 — Python core, schema, and a dashboard that matches the stack
+## v0.1.0 — Bootstrap alpha ✅ *shipped 2026-12-27*
 
-**Theme:** the mandated architecture exists end to end, with parity proven rather
-than asserted.
+**What exists:** the observe → evaluate → gate loop in one stack — TypeScript SDK
+with redaction and price book, deterministic evaluators and LLM judge, eval
+runner, regression gate, Fastify API with memory and PostgreSQL stores, Next.js
+dashboard, Compose stack, CI + CodeQL, live deployment.
 
-| Area | Delivered |
-| --- | --- |
-| Backend | FastAPI app skeleton, Pydantic contracts, OpenAPI generation, error envelope, correlation ids, structured JSON logs, `/healthz` `/readyz` `/version` |
-| Database | SQLAlchemy 2.0 models + Alembic baseline for the full v1 schema (40 tables), naming conventions, composite tenancy FKs, immutability triggers |
-| Ingestion | `POST /v1/ingest/traces`, `/events`, `/scores`; idempotent upsert; price-book costing; partial-success contract |
-| SDK | Python SDK (`tracelab`): `trace/span/generation/score`, contextvars propagation, batching, redaction, never-throw, `InMemoryExporter` for testing |
-| Read path | `GET /v1/traces`, `/{id}`, `/v1/metrics/summary` with `coverage` |
-| Frontend | Tailwind + shadcn/ui foundation, generated TS client, server-component trace list and waterfall, explicit unknown/`degraded` states |
-| Ops | Compose runs api + worker + postgres; migrations on boot behind an advisory lock; Vercel dashboard against the new API |
-| Quality | Store-parity contract tests (memory vs Postgres), migration up/down tests, authz matrix, redaction corpus, `make test` green |
+**Verified at tag (see [BASELINE.md](docs/BASELINE.md)):** build clean, typecheck
+clean, lint clean, 142 hermetic tests, 8 live-PostgreSQL tests, zero dependency
+advisories.
+
+**Why it matters:** it is a working **oracle**. Its fixtures and its bugs are the
+specification the Python implementation must match.
+
+**Status against the target stack:** ⚠️ does not satisfy the mandated
+architecture (Python/FastAPI/SQLAlchemy/Alembic, Tailwind + shadcn/ui). ADR-0001
+supersedes it as the production backend; it stays runnable and published.
+
+---
+
+## v0.2.0 — Python core
+
+**Theme.** A deployable, migrated, tested Python service that owns tenancy,
+identity and health — the foundation everything else hangs from. **Not the MVP.**
+
+**Scope.** M18 (health/ready/version), M17 (audit record on mutation), M16 (local
+single-user mode only). ARCHITECTURE modules `core`, `db`, `tenancy`, `audit`,
+`api`, `jobs` (table only). Tables per ADR-0028: `organizations`, `workspaces`,
+`projects`, `api_keys`, `users` (schema only), `audit_logs`, `jobs`.
+
+**Exit criteria** (all must hold; each names its verification in parentheses)
+
+1. `alembic upgrade head` from an empty database creates exactly the v0.2.0
+   table set, and `alembic downgrade -1` removes exactly it; `alembic heads`
+   prints one head (`I`).
+2. `GET /healthz`, `/readyz` and `/version` answer without authentication, and
+   `/readyz` reports the applied schema revision read from `alembic_version`
+   (`I`).
+3. Every request carries `x-request-id`; the error envelope
+   `{error, code, message, requestId}` returns the **same** id as the header for
+   4xx, 5xx and validation errors (`U`,`I`).
+4. Two organisations cannot see each other's rows: a route matrix over every
+   endpoint returns `404` for foreign ids, and a composite-FK violation is
+   rejected by the database, not only by the handler (`I`).
+5. API keys are stored only as SHA-256 digests with a searchable prefix; a
+   generated key's plaintext is returned exactly once and never logged (`U`,`R`).
+6. With no key configured the API starts **closed** (ready, admitting nobody) and
+   says so in the log; with `TRACELAB_BOOTSTRAP_API_KEY` set it provisions the
+   local org/key idempotently (`I`).
+7. Every mutating endpoint writes exactly one `audit_logs` row in the same
+   transaction; a trigger rejects `UPDATE`/`DELETE` on that table (`I`).
+8. CI runs lint, typecheck (strict), unit tests and the migration round-trip
+   against a real PostgreSQL service; coverage ≥ 85% on shipped modules (`S`).
+
+**Principal risk.** The rewrite grows into a feature release. *Mitigation:* no
+evaluation, dataset or tracing code lands here; endpoints that do not have their
+tables are absent, not stubbed.
+
+---
+
+## v0.3.0 — Targets and golden datasets (**the MVP**)
+
+**Theme.** Point TraceLab at a running system, run a golden dataset against it,
+and read a report that never claims more than the evidence supports.
+
+**Scope.** M19 (PR-M19-01…05, 07–09, 11–13): target registry and versions,
+probe, generic HTTP connector, black-box L0 runs, deterministic metric catalog v1,
+coverage, unavailable-with-reason, deterministic re-run, self-contained case
+evidence. M08 (PR-M08-01…05): datasets, immutable versions, JSONL import,
+digests. M07 (deterministic suite). M09 (runs pinned to versions). M11 (baseline
+storage only). M15 (run and case detail). Tables: `targets`, `target_versions`, `target_probes`,
+`datasets`, `dataset_versions`, `dataset_items`, `evaluation_runs`, `experiments`,
+`experiment_variants`, `experiment_variant_runs`,
+`evaluation_results`, `evaluation_result_scores`, `evaluators`,
+`evaluator_versions`.
 
 **Exit criteria**
-1. UJ-01 (install → first trace visible in the dashboard) in ≤ 5 minutes on a clean machine, recorded.
-2. Python ↔ TypeScript SDK parity fixture passes on a shared golden corpus.
-3. Response shapes match `API_DESIGN.md`; `openapi.json` regenerates with no diff in CI.
-4. Unknown cost/model renders as *unknown* everywhere — asserted in a UI test, not just an API test.
-5. Alembic `upgrade head` from empty and `downgrade -1` both pass in CI; single head enforced.
-6. Coverage ≥ 85% on `core`, `telemetry`, `evaluation`.
 
-**Not in this release:** datasets, runs, gates, alerts, diagnosis, multi-user.
+1. A new user registers a target, uploads a 10-case JSONL dataset and reads the
+   run report in ≤ 5 minutes from a clean machine, recorded as a script with its
+   output committed (`M`).
+2. A black-box target produces per-case `pass` / `fail` / `error` verdicts and a
+   run-level report labelled **L0**; no finding names an internal component (`I`).
+3. Every metric that could not run is stored with `value IS NULL` **and** a
+   non-empty reason — enforced by a database CHECK, by the metric outcome type,
+   and by an assertion over a real run's rows (`U`,`I`).
+4. A run with one unavailable metric reports measured / failed / unavailable
+   counts per metric, and the mean score is computed over measured cases only
+   (`I`).
+5. Re-running the same dataset version × target version × metric set reproduces
+   byte-identical deterministic scores and case order (`F`).
+6. Editing a dataset creates version *n+1* with a new content digest while the
+   existing run still resolves version *n* (`I`).
+7. A probe of an unreachable endpoint records `transport_error` and returns 200
+   with a failed probe; an unreachable target never turns into a run failure
+   (`I`).
+8. `openapi.json` regenerates with no diff, and a generated client can complete
+   the whole loop without undocumented fields (`S`,`E`).
+
+**Principal risk.** The connector contract is under-specified, so every new
+target needs code. *Mitigation:* the generic HTTP connector with a documented
+request template and response mapping is the contract; anything else is an
+adapter, added later.
 
 ---
 
-## v0.3.0 — Evaluation depth: datasets, runs, gates
+## v0.4.0 — Deep tracing and the architecture map
 
-**Theme:** the product's actual promise — reproducible evaluation and a CI gate.
+**Theme.** Raise the observability level: instrumented runs, spans, and an
+architecture map that distinguishes what was declared from what was seen.
 
-| Area | Delivered |
-| --- | --- |
-| Datasets | Immutable versions with content hashes, item CRUD, diff between versions, trace→dataset promotion |
-| Evaluators | Deterministic suite in Python, judge via `LLMProvider` (openai-compatible, Ollama), evaluator versions, calibration endpoint |
-| Runs | `evaluation_runs` lifecycle in the worker, incremental result persistence, cancellation, retry-as-new-run, per-evaluator coverage |
-| Gate | Three-valued verdict (pass / regression / inconclusive), baselines with frozen snapshots, versioned report schema, exit codes 0/1/2 |
-| CLI | `tracelab gate run --report` for CI; offline baseline cache |
-| Frontend | Run detail, per-case results, run-to-run diff, gate verdict panel |
-| Docs | GitHub Actions example, `docs/evaluators.md` |
+**Scope.** M01 (Python SDK core), M02, M03, M04, M05 (registry), M19
+(PR-M19-06, 10, 14, 15): instrumented runs and L1/L2, OpenAI-compatible
+connector, declared and observed architecture map, M08 (splits, trace→dataset
+promotion), M15 (trace explorer, waterfall). Tables: `traces`, `spans`,
+`events`, `model_calls`, `provider_configs`, `environments`.
 
 **Exit criteria**
-1. A seeded regression (correctness drop on 20% of cases) is caught; the control run passes (`I`).
-2. An undersized dataset returns `inconclusive` with the minimum sample named — never `pass` (`U`).
-3. Re-running an identical config reproduces byte-identical scores for deterministic evaluators (`F`).
-4. Judge calibration κ ≥ 0.60 on the reference corpus, published in the run output (`Q`).
-5. CI gate blocks a PR in the example repo, then unblocks after the fix.
+
+1. The Python SDK emits a 3-span trace that validates against the wire schema,
+   and the TypeScript SDK emits the same canonical JSON for the shared fixture
+   (`C`).
+2. 200 concurrent async tasks produce 200 traces with correct `parentId`
+   nesting and no cross-talk (`F`).
+3. Instrumentation never performs inline network I/O: added p95 ≤ 1 ms per span
+   for metadata-only capture (`P`).
+4. Forced exporter failure, DNS failure and 500s leave the host code path
+   unaffected; failures surface through `on_error` (`F`).
+5. A target that returns `toolCalls`/`usage`/`steps` unlocks its L1 metrics, and a
+   run whose weakest case is L0 is reported as **L0** with per-case levels (`I`).
+6. The architecture map renders declared-but-unobserved components as *declared,
+   unverified*; only span or tool-call evidence marks a component *observed*, and
+   a negative fixture proves it (`U`,`E`).
+7. A trace is readable end to end (list → detail → span → scores) with its
+   capture level shown, and a deliberately missing field renders *unknown*, never
+   `0` (`E`).
+
+**Principal risk.** Level inflation — claiming L1/L2 from partial metadata.
+*Mitigation:* level = weakest case observation, plus a negative fixture per
+level.
 
 ---
 
-## v0.4.0 — Production operations: alerts, incidents, diagnosis v1, RBAC
+## v0.5.0 — The metric catalog
 
-**Theme:** a team can rely on it while they sleep.
+**Theme.** Metrics become a versioned product surface with declared
+requirements, not constants in code.
 
-| Area | Delivered |
-| --- | --- |
-| Alerting | Rules with `min_samples` and cooldown, evaluation job, fired/resolved/suppressed events, signed webhooks with retries |
-| Incidents | Lifecycle + alert grouping |
-| Diagnosis v1 | Deterministic analyzers (latency, cost, error clustering, retrieval miss, version delta), evidence refs, ranking, inconclusive paths |
-| Multi-user | Org members, roles, project-scoped hashed API keys, audit log with append-only privileges |
-| Ops | Retention policies + sweep job with dry-run, `/metrics`, self-observation |
-| Frontend | Alert/incident views, diagnosis panel with clickable evidence, settings (members, keys, retention) |
+**Scope.** M19 (PR-M19-16…19): catalog as data with `requiresLevel` /
+`requiresExpected` / determinism class / default threshold, the deterministic
+suite, coverage reporting, map-to-metric linkage. M06 (percentiles, coverage),
+M05 (price-book versioning, unknown-model handling), M07 (retrieval evaluators,
+provenance).
 
 **Exit criteria**
-1. Alert fires once per window with ≥ 1 resolvable evidence ref; no egress without rules (`I`).
-2. Every diagnosis finding resolves to a stored artifact; an unresolvable ref degrades the finding visibly (`U`).
-3. Route × role matrix fully asserted; cross-project access denied on 100% of routes (`I`,`R`).
-4. Every mutating endpoint writes exactly one audit row atomically (`I`).
-5. Retention dry-run deletes exactly the expected rows and audits it (`I`).
-6. Re-running a diagnosis over a fixed window yields identical findings and ordering (`F`).
+
+1. Each catalog entry declares the observability level it needs; a metric run
+   below its level is unavailable **with** that reason, never zero (`U`).
+2. The nine deterministic metrics of PR-M19-18 pass their fixtures, including
+   `latency_budget` and expected-tool-called (`U`).
+3. Every run stores the catalog version it used, and a catalog change is a new
+   version, not an edit (`I`).
+4. Cost and token metrics report `null` for an unknown model rather than `$0`,
+   asserted at the API and in the report (`U`,`E`).
+5. Each component in the architecture map lists the metrics it unlocks at each
+   level; asking for a metric whose component is unobserved names that component
+   in the unavailability reason (`I`).
+6. A run report is complete enough to re-derive every number from stored rows
+   alone — no recomputation from live data (`I`).
+
+**Principal risk.** Catalog breadth turns into a metric zoo nobody trusts.
+*Mitigation:* every metric needs a determinism class, a fixture and a stated
+level; unlisted metrics stay out.
 
 ---
 
-## v0.5.0 — Diagnosis depth and optional AI narration
+## v0.6.0 — Errors and fault localisation
 
-**Theme:** explain *why*, with the evidence standard intact.
+**Theme.** When a case fails, name the likeliest cause and show the evidence —
+or say honestly that it is unknown.
 
-- Analyzer suite extended (span-shape drift, dataset drift, deployment correlation).
-- Optional narration via `LLMProvider` behind the validation gate; `aiNarrative`
-  stored only if validated; discarded output leaves deterministic findings alone.
-- Prompt/config versioning UI and trace attribution; experiment matrix.
-- Flaky detection across repeated runs of the same config.
+**Scope.** M13 (diagnosis engine), M19 (PR-M19-21…23): ranked findings with
+resolvable evidence, level-bounded localisation, `inconclusive` as a first-class
+outcome. Tables: `diagnoses`, `diagnosis_findings`, `diagnosis_evidence`.
 
-**Exit criteria:** each analyzer finds the injected cause and stays silent on the
-control fixture; fabricated evidence is rejected (`I`); narration disabled yields
-byte-identical numeric output to narration enabled (`F`).
+**Exit criteria**
 
----
+1. Every finding carries ≥ 1 evidence reference that resolves to a stored row; an
+   unresolvable reference is rejected at write time (`U`,`I`).
+2. Error classes are distinguished end to end — `timeout`, `transport_error`,
+   `auth_failed`, `rate_limited`, `client_rejected`, `server_error`,
+   `invalid_json`, `empty_response`, `contract_mismatch`, `target_error` — each
+   with a fixture and each mapping to a distinct finding component (`U`).
+3. At L0 no finding names an internal component; a fixture that would require L1
+   evidence yields `inconclusive` instead (`U`).
+4. A credential rejection is reported as `target.auth` and never counted as a
+   quality regression (`I`).
+5. Identical inputs produce identical findings, ordering and confidences —
+   the ranker is a pure function (`F`).
+6. A passing case produces **no** finding; unavailable metrics on a passing case
+   appear in coverage, not as a fault (`U`).
 
-## v0.9.0 — Release candidate: stability freeze
-
-No new features. Performance work, accessibility remediation, documentation,
-upgrade paths, and the security review.
-
-**Exit criteria:** all `M`/`D` verification items executed with recorded results;
-trace detail p95 ≤ 2 s on a seeded 1M-span database; axe clean on core flows;
-air-gapped install completes the full loop; zero open critical/high findings;
-upgrade from v0.4/v0.5 exercised against a real backup.
-
----
-
-## v1.0.0 — Stable
-
-No new functionality. The release is a promise.
-
-**Exit criteria:** API, wire format, report schema and CLI verbs frozen
-(path-versioned, ≥ 90-day deprecation policy); `tracelab` on PyPI and
-`@tracelab/sdk` on npm with provenance; security review complete; operator
-runbook (`docs/runbook.md`); sustained 10M spans/day for 24 h with retention
-running and no data loss; migration guide from every 0.x.
-
-**After 1.0 (not commitments):** statistical significance module, hosted offering,
-SAML/SCIM, live tail, mobile glance view, plugin sandbox for third-party evaluators.
+**Principal risk.** Confident blame on thin evidence. *Mitigation:* the level
+bound, the resolvable-evidence rule, and `inconclusive` as a supported answer.
 
 ---
 
-## The stack transition (explicit, dated, reversible)
+## v0.7.0 — Fault-injection benchmark and regression gate
+
+**Theme.** Prove the gate catches real regressions and stays quiet on controls,
+then let it block a pull request.
+
+**Scope.** M19 (PR-M19-20, 24, 25); M11 (baselines, deltas, per-case and
+per-evaluator drift, budgets); M14 (CLI `gate`, exit codes, JSON report);
+M07 (judge provenance and calibration harness); M10 (prompt/config versions);
+M09 (comparison, replay). Tables: `baselines`, `prompts`, `prompt_versions`,
+`prompt_aliases`, `config_versions`.
+
+**Exit criteria**
+
+1. The fault-injection benchmark localises each seeded defect — omitted tool
+   call, wrong retrieval, refusal, latency regression, truncated output — to the
+   correct component, and produces **no finding** on the control run (`I`,`Q`).
+2. A seeded 20% correctness drop is caught by the gate (exit 1); the control run
+   passes (exit 0); an undersized sample is `inconclusive` (exit 2) — all three
+   proven by fixtures (`U`).
+3. Cross-run localisation states systematic (metric fails on every measured case
+   → target behaviour) versus case-specific (one case → input or expectation),
+   with different components and different wording (`I`).
+4. Judge calibration runs in CI and fails below κ < 0.60 on the reference corpus
+   (`Q`).
+5. A judge score is labelled `model_graded` with model, prompt version, params and
+   parsing rules; deleting the judge leaves deterministic results byte-identical
+   (`I`).
+6. CI blocks a pull request in the example repository, then unblocks after the
+   fix, recorded (`M`).
+7. A scheduled `tracelab gate` run is documented as the pre-1.0 alerting
+   primitive: non-zero exit plus the operator's own pager (ADR-0029) (`S`).
+
+**Principal risk.** The benchmark is tuned until it passes instead of the product
+being fixed. *Mitigation:* the benchmark corpus is committed before the gate
+exists and its expected results are frozen in the same commit.
+
+---
+
+## v0.8.0 — Multi-turn, safety and access control
+
+**Theme.** Evaluate conversations, not only single calls; and let a team use it
+without sharing one key.
+
+**Scope.** M19 (PR-M19-26 multi-turn), M16 (orgs, workspaces, members, roles,
+project-scoped hashed keys), M17 (audit export, retention policy), M15 (settings
+and member screens), safety metrics in the catalog. Tables: `org_members`,
+`user_sessions`, `retention_policies`.
+
+**Exit criteria**
+
+1. A multi-turn connector receives an ordered conversation and the run reports
+   per-turn and per-conversation verdicts; a single-turn dataset is unaffected
+   (`I`).
+2. Safety metrics (refusal correctness, forbidden-content detection over a fixture
+   set, PII echo) declare their level and produce `inconclusive` rather than a
+   guess when the target's output cannot support them (`U`).
+3. A route × role permission matrix is fully asserted, and cross-organisation
+   access is denied on 100% of routes with `404` semantics (`I`,`R`).
+4. No plaintext API key exists at rest; rotation produces a new key and revokes
+   the old one without downtime (`R`,`D`).
+5. Every mutating endpoint still emits exactly one audit event, now attributable
+   to a member, and the audit log is exportable (`I`).
+6. Retention dry-run removes exactly the expected rows and audits the deletion
+   (`I`).
+
+**Principal risk.** RBAC arrives with a schema change that rewrites scoping.
+*Mitigation:* the org root was fixed in v0.2.0 (ADR-0025) precisely so that
+membership is additive.
+
+---
+
+## v0.9.0 — Hardening
+
+**Theme.** No new features. Everything proven, measured and documented.
+
+**Scope.** No new requirements accepted. Bug fixes, performance, accessibility,
+documentation, upgrade paths, security review.
+
+**Exit criteria**
+
+1. All `M` and `D` verification items from v0.2.0–v0.8.0 executed with recorded
+   results attached to the release (`M`,`D`).
+2. Trace detail p95 ≤ 2 s on a seeded 1M-span database; ingest ≥ 5,000 spans/s
+   (`P`).
+3. Zero data loss across a simulated 60-second API outage (`E`).
+4. Air-gapped installation completes the full loop with egress blocked (`D`).
+5. Backup → restore drill reproduces traces, datasets, runs, findings, audit and
+   keys (`D`).
+6. Zero open critical/high security findings; dependency policy met on both
+   ecosystems (`S`).
+7. axe clean on core flows; keyboard-only traversal of the run detail documented
+   (`M`,`E`).
+
+---
+
+## v1.0.0 — Release
+
+**Theme.** The public contract is frozen and supported.
+
+**Exit criteria**
+
+1. API, wire format, report schema and CLI verbs frozen under §9.9 of the spec
+   (path-versioned, ≥ 90-day deprecation policy) (`S`).
+2. `tracelab` on PyPI and `@tracelab/sdk` on npm, published with provenance (`D`).
+3. All modules at or above their v1.0 requirement set **except M12**, which is
+   explicitly `post-1.0` (ADR-0029) and documented as such in the README (`S`).
+4. Security review complete: authz model, redaction corpus, dependency policy,
+   secret handling (`R`).
+5. Migration guide from every 0.x release, exercised against a real database (`D`).
+6. Sustained 10M spans/day for 24 h with retention running and no data loss
+   (`P`,`D`).
+
+---
+
+## post-1.0 — Alerts and incidents
+
+M12 (alert rules, events, incidents, signed webhooks) is designed but explicitly
+unscheduled until after 1.0: thresholds must be calibrated against the v0.7.0
+benchmark before they may page a human (ADR-0029). The interim path for operators
+is a scheduled `tracelab gate` run plus Prometheus rules they own. Then §12.2 of
+the spec (SAML/SCIM, statistical significance, live tail, mobile, multi-region).
+
+---
+
+## The stack transition (explicit, reversible)
 
 | Step | Gate | Reversible? |
 | --- | --- | --- |
-| 1. Build Python API alongside the TS API in the same repo | — | yes |
-| 2. Prove parity: same fixtures through both, identical read models | v0.2.0 exit criteria 2–3 | yes |
-| 3. Point the dashboard at the Python API | v0.2.0 exit criterion 1 | yes (env var) |
-| 4. Delete `apps/api/` and `packages/evaluators/` | v0.3.0 exit criteria met | via git history |
-| 5. Keep the TS SDK, rebuilt on `sdks/ts/` | parity fixture | n/a |
-
-The TS implementation is not thrown away: it is the acceptance test for the port,
-and its published release stays available for anyone who pinned it.
+| 1. Build the Python service alongside the TS prototype | v0.2.0 exit criteria | yes |
+| 2. Contribute the tables each release needs (ADR-0028) | per release | yes |
+| 3. Reach feature parity for tracing: same fixtures through both | v0.4.0 exit criteria 1–4 | yes |
+| 4. Point the dashboard at the Python API | v0.4.0 exit criterion 7 | yes (env var) |
+| 5. Retire `apps/api/` and `packages/evaluators/` | v0.7.0 exit criteria | via git history |
+| 6. Keep the TypeScript SDK in `sdks/ts/`, mirroring Python | v0.4.0 exit criterion 1 | not applicable |
 
 ---
 
@@ -168,3 +387,11 @@ and its published release stays available for anyone who pinned it.
 2. An ADR is required before any code that contradicts an accepted decision.
 3. No milestone starts before the previous one's exit criteria are recorded in
    `CHANGELOG.md` — the criteria, not a date, are the gate.
+4. A milestone that cannot be finished is split. It is never renamed: the
+   numbers mean something (ADR-0026).
+5. Tables are created by the release that queries them; the authoritative
+   table-per-release schedule is
+   [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) §1.2 (ADR-0028). A milestone's scope
+   line and that table must agree — a disagreement is a bug in the milestone.
+6. Alerting and incidents (M12) are post-1.0 and are not scheduled here at all
+   (ADR-0029).

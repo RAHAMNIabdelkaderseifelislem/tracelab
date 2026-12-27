@@ -1,7 +1,9 @@
 # Architecture consistency review
 
-**Status:** Complete — 3 decisions require your approval before implementation
-**Date:** 2026-12-27 · **Reviewer:** Principal architect
+**Status:** Complete — the three decisions below were approved on 2026-12-27
+(ADR-0025, ADR-0026, ADR-0027) and the review is closed
+**Date:** 2026-12-27 · **Updated:** 2026-12-27 (closures + milestone re-basing)
+**Reviewer:** Principal architect
 **Scope:** [PRODUCT_SPECIFICATION.md](PRODUCT_SPECIFICATION.md) (approved) against
 [ARCHITECTURE.md](../ARCHITECTURE.md), [DATABASE_SCHEMA.md](../DATABASE_SCHEMA.md),
 [API_DESIGN.md](../API_DESIGN.md), [SECURITY_MODEL.md](../SECURITY_MODEL.md),
@@ -13,13 +15,13 @@
 
 | # | Check | Result |
 | --- | --- | --- |
-| 1 | Every module M01–M18 has an architectural home | ✅ mapped in §5 of the coverage table below |
+| 1 | Every module M01–M19 has an architectural home | ✅ mapped in §5 of the coverage table below |
 | 2 | Every mandated technology appears with a rationale | ✅ §2 of ARCHITECTURE, plus ADR-0004/0006/0008/0019/0020 |
-| 3 | Every required DB entity has a table, and every table has a reason to exist | ✅ 22 required + 18 supporting, coverage table in DATABASE_SCHEMA §2 |
+| 3 | Every required DB entity has a table, and every table has a reason to exist | ✅ 36 required + 7 supporting (43 tables, including the M19 target tables), coverage table in DATABASE_SCHEMA §2 |
 | 4 | Every API endpoint in the design has an owning module and a scope | ✅ API_DESIGN §4–§16 |
 | 5 | Every mutation is audited; every read is tenancy-scoped | ✅ invariants 4–5, authz matrix, composite FKs |
 | 6 | Cross-document references resolve | ✅ checked by script (§5) |
-| 7 | ADRs cover every non-obvious decision | ✅ 24 ADRs; gaps tracked in §4 |
+| 7 | ADRs cover every non-obvious decision | ✅ 29 ADRs; gaps tracked in §4 |
 | 8 | Architecture matches the **approved spec** | ⚠️ 6 conflicts, §2 |
 | 9 | Architecture matches the **mandated stack** | ⚠️ 1 conflict (already-shipped code), §2 |
 | 10 | Architecture matches the **existing repository** | ⚠️ 4 conflicts, §2 |
@@ -41,7 +43,19 @@
 | **F5** | In-process rate limiting with N API replicas yields N× the configured limit. | **Accepted, documented.** Persistence of the limiter across replicas requires Redis, which is optional by principle. Limits are per-instance and documented as such; the budget assumes ≤ 3 replicas before Redis is required. |
 | **F6** | The `scores` table in v0.1 used `evaluator_id`; the new model requires `evaluator_version_id` for immutability, so scores become explainable only if versions are pinned. | **Resolved: breaking change**, listed in API_DESIGN §17 and ADR-0018. |
 
-### 2.2 Conflicts requiring your decision
+### 2.2 Conflicts that required your decision — **resolved 2026-12-27**
+
+All three were answered in favour of the architecture, and the specification was
+amended in the same change set (PRODUCT_SPECIFICATION v1.1.0):
+
+| ID | Decision | Recorded in |
+| --- | --- | --- |
+| C1 | Organisation is the tenancy root; workspace is a grouping inside it | [ADR-0025](adr/0025-organisation-is-the-tenancy-root.md) · spec §6.1 |
+| C2 | MVP is v0.3.0; v0.2.0 is the Python foundation and says so | [ADR-0026](adr/0026-mvp-is-v0-3-0.md) · spec §11 |
+| C3 | Python is canonical; TypeScript mirrors it, proven by a shared fixture corpus | [ADR-0027](adr/0027-python-is-the-canonical-sdk.md) · spec M01 |
+
+The original wording of each conflict is kept below so the reasoning stays
+readable.
 
 | ID | Conflict | Severity | Why I did not decide alone |
 | --- | --- | --- | --- |
@@ -53,10 +67,10 @@
 
 | ID | Reality at `main` | Target | When |
 | --- | --- | --- | --- |
-| R1 | `apps/api/` is Fastify + `pg` | Python API; TS API retained as parity oracle | Retire at v0.3.0 |
-| R2 | `apps/web/` has **no Tailwind, no shadcn/ui**, hands-written CSS | Tailwind + shadcn/ui | v0.2.0 |
+| R1 | `apps/api/` is Fastify + `pg` | Python API; TS API retained as parity oracle | Retire once the v0.7.0 gate criteria pass |
+| R2 | `apps/web/` has **no Tailwind, no shadcn/ui**, hands-written CSS | Tailwind + shadcn/ui | v0.4.0 (with the trace explorer) |
 | R3 | Schema lives in `db/migrations/0001_init.sql` | Alembic owns schema; SQL kept as a content-acceptance test | v0.2.0 |
-| R4 | CI jobs are `verify (node 20)`, `verify (node 22)` and are **required checks** for branch protection | New jobs (`backend`, `integration`, `frontend`, `security`); branch protection must be updated in the same PR | v0.2.0 (first backend PR) |
+| R4 | CI jobs are `verify (node 20)`, `verify (node 22)` and are **required checks** for branch protection | New jobs (`backend`, `integration`, `frontend`, `security`); branch protection must be updated in the same PR — adding a job does not make it required | v0.2.0 (first backend PR) |
 
 **Operational note:** R4 will silently block every PR if branch protection is not
 updated when the workflow changes. That is a self-inflicted outage waiting to
@@ -78,7 +92,7 @@ The 19 required design areas, and where each is answered.
 | 6 | Python SDK architecture | ARCHITECTURE §7 | ADR-0007, ADR-0013 |
 | 7 | Ingestion lifecycle | ARCHITECTURE §8, API §4 | DATABASE_SCHEMA §6 |
 | 8 | Evaluation lifecycle | ARCHITECTURE §9, API §9 | DATABASE_SCHEMA §8 |
-| 9 | Regression detection | ARCHITECTURE §10, API §10 | ADR-0012, DATABASE_SCHEMA §8.4 |
+| 9 | Regression detection | ARCHITECTURE §10, API §10 | ADR-0012, DATABASE_SCHEMA §8.5 |
 | 10 | Diagnosis engine | ARCHITECTURE §11, API §13 | ADR-0014, DATABASE_SCHEMA §10.4 |
 | 11 | Background jobs | ARCHITECTURE §12 | ADR-0006, DATABASE_SCHEMA §10.7 |
 | 12 | Database schema | DATABASE_SCHEMA (all) | ADR-0005/0007/0011/0022/0023 |
@@ -96,31 +110,33 @@ ARCHITECTURE §18; span parent/child → `spans.parent_span_id` + ARCHITECTURE �
 
 ---
 
-## 4. Missing decisions (open register)
+## 4. Missing decisions (register)
 
-Each of these is a real gap. None blocks writing code this week; every one blocks
-a specific milestone, so the deadline is expressed as a milestone, not a date.
+Each of these was a real gap. **D-01, D-02 and D-03 are now closed** (ADR-0025,
+ADR-0026, ADR-0027); the rest remain open and each blocks a specific milestone, so
+the deadline is expressed as a milestone, not a date. Milestone values below
+follow [ROADMAP.md](../ROADMAP.md) 3.0.0.
 
 | ID | Missing decision | Options | Recommendation | Needed by |
 | --- | --- | --- | --- | --- |
-| D-01 | Tenancy root: workspace-only (spec) vs org→workspace (schema) | (a) workspace is root, drop org; (b) org is root, workspace groups projects | **(b)** — SAML/SCIM, billing and cross-workspace audit all attach to an org; retro-fitting it later rewrites every scoped query. Amend spec §6. | v0.2.0 |
-| D-02 | Milestone renumbering after the stack pivot | (a) keep spec MVP = v0.2.0 by shipping eval+gate too (very large release); (b) rewrite in v0.2.0, MVP becomes v0.3.0 | **(b)**, and relabel spec §11 to "MVP = v0.3.0" | v0.2.0 |
-| D-03 | Which SDK defines parity | (a) Python canonical, TS must match; (b) TS canonical (spec as written) | **(a)** — matches ADR-0001 and the mandated stack | v0.2.0 |
-| D-04 | Evaluation concurrency model | threads / processes / both by evaluator kind | **threads for IO-bound judges, `ProcessPool` for CPU-bound deterministic suites above a size threshold**; decide after a benchmark in v0.3.0 | v0.3.0 |
-| D-05 | Deterministic evaluator sandbox | in-process pure functions / subprocess / WASM | **in-process** in v1 (evaluators ship with TraceLab); **subprocess + resource limits** only when third-party evaluator plugins land | v0.5.0 |
-| D-06 | Metric bucket timezone | UTC buckets / project timezone buckets | **UTC buckets, labelled timezone at render time** — avoids DST-length buckets; project timezone is display-only | v0.3.0 |
-| D-07 | Trace sampling representation | infer from present spans / explicit `sampled` flag + rate | **explicit `sampled`/`sampling_rate` on the trace**, so counts can be scaled honestly; needed before alerts claim absolute rates | v0.3.0 |
+| D-01 | Tenancy root: workspace-only (spec) vs org→workspace (schema) | (a) workspace is root, drop org; (b) org is root, workspace groups projects | **(b)** ✅ adopted — SAML/SCIM, billing and cross-workspace audit all attach to an org; retro-fitting it later rewrites every scoped query. Spec §6 amended. **ADR-0025** | v0.2.0 |
+| D-02 | Milestone renumbering after the stack pivot | (a) keep spec MVP = v0.2.0 by shipping eval+gate too (very large release); (b) rewrite in v0.2.0, MVP becomes v0.3.0 | **(b)** ✅ adopted, and spec §11 relabelled to "MVP = v0.3.0". **ADR-0026** | v0.3.0 |
+| D-03 | Which SDK defines parity | (a) Python canonical, TS must match; (b) TS canonical (spec as written) | **(a)** ✅ adopted — matches ADR-0001 and the mandated stack. **ADR-0027** | v0.4.0 |
+| D-04 | Evaluation concurrency model | threads / processes / both by evaluator kind | **threads for IO-bound judges, `ProcessPool` for CPU-bound deterministic suites above a size threshold**; decide after a benchmark in v0.5.0 | v0.5.0 |
+| D-05 | Deterministic evaluator sandbox | in-process pure functions / subprocess / WASM | **in-process** in v1 (evaluators ship with TraceLab); **subprocess + resource limits** only when third-party evaluator plugins land | v0.9.0 |
+| D-06 | Metric bucket timezone | UTC buckets / project timezone buckets | **UTC buckets, labelled timezone at render time** — avoids DST-length buckets; project timezone is display-only | v0.5.0 |
+| D-07 | Trace sampling representation | infer from present spans / explicit `sampled` flag + rate | **explicit `sampled`/`sampling_rate` on the trace**, so counts can be scaled honestly; needed before alerts claim absolute rates | v0.4.0 |
 | D-08 | Dataset item size and binary attachments | jsonb only / object storage | **jsonb with a 256 KB cap in v1**; object storage only if the >20% large-blob trigger fires | v0.3.0 |
-| D-09 | Large CSV/JSONL import path | synchronous upload / chunked upload + job | **chunked upload into a `dataset_imports` staging job**, because a 100k-row import cannot be a request | v0.3.0 |
-| D-10 | Human authentication beyond password | password only / OIDC (GitHub, Google) / both | **password in v0.4, OIDC by v0.5**; `users.password_hash` is already nullable to allow it | v0.4.0 |
-| D-11 | Email delivery for invites and alerts | SMTP env / provider API / none | **SMTP env vars, optional**; never mandatory (self-host principle); console transport in dev | v0.4.0 |
-| D-12 | Judge cost governance | per-run cap / per-org quota / none | **per-run `max_cost_usd` enforced by the worker**, plus a monthly org budget warning | v0.4.0 |
-| D-13 | Audit retention in self-host | fixed 400 d / "permanent" flag / operator choice | **operator choice via env, default 400 d**, documented | v0.4.0 |
-| D-14 | Semantic-convention version pinning | pin a version / accept current / accept unknown attributes | **accept unknown attributes into `attributes.unmapped` + publish the mapping version** | v0.2.0 |
-| D-15 | Backup/restore tooling | docs only / shipped CLI wrapper | **docs + a `tracelab-admin backup` wrapper**, since the v1.0 exit criterion is a tested restore drill | v0.5.0 |
-| D-16 | Exact money in exports/reports | JSON number / decimal string | **decimal string in report/export payloads, number in UI JSON** — the report is what people archive | v0.3.0 |
-| D-17 | Clock skew tolerance for client span times | reject / clamp / accept + flag | **accept, flag `clock_skew_suspected` when child precedes parent by > 2 s**, never silently reorder | v0.2.0 |
-| D-18 | Migration of existing demo/dashboard data | fresh start / import script | **fresh start**; the demo dataset is generated, not migrated | v0.2.0 |
+| D-09 | Large CSV/JSONL import path | synchronous upload / chunked upload + job | **chunked upload into a `dataset_imports` staging job**, because a 100k-row import cannot be a request | v0.4.0 |
+| D-10 | Human authentication beyond password | password only / OIDC (GitHub, Google) / both | **password in v0.4, OIDC by v0.5**; `users.password_hash` is already nullable to allow it | v0.8.0 |
+| D-11 | Email delivery for invites and alerts | SMTP env / provider API / none | **SMTP env vars, optional**; never mandatory (self-host principle); console transport in dev | **post-1.0** (alerts, ADR-0029) |
+| D-12 | Judge cost governance | per-run cap / per-org quota / none | **per-run `max_cost_usd` enforced by the worker**, plus a monthly org budget warning | v0.7.0 |
+| D-13 | Audit retention in self-host | fixed 400 d / "permanent" flag / operator choice | **operator choice via env, default 400 d**, documented | v0.8.0 |
+| D-14 | Semantic-convention version pinning | pin a version / accept current / accept unknown attributes | **accept unknown attributes into `attributes.unmapped` + publish the mapping version** | v0.4.0 |
+| D-15 | Backup/restore tooling | docs only / shipped CLI wrapper | **docs + a `tracelab-admin backup` wrapper**, since the v1.0 exit criterion is a tested restore drill | v0.9.0 |
+| D-16 | Exact money in exports/reports | JSON number / decimal string | **decimal string in report/export payloads, number in UI JSON** — the report is what people archive | v0.7.0 |
+| D-17 | Clock skew tolerance for client span times | reject / clamp / accept + flag | **accept, flag `clock_skew_suspected` when child precedes parent by > 2 s**, never silently reorder | v0.4.0 |
+| D-18 | Migration of existing demo/dashboard data | fresh start / import script | **fresh start**; the demo dataset is generated, not migrated | v0.3.0 |
 
 ---
 
@@ -157,17 +173,14 @@ re-running §5's checks in CI once the docs move into the build.)*
 
 ---
 
-## 7. What I need from you
+## 7. Status — closed 2026-12-27
 
-1. **D-01, D-02, D-03** — the three high-severity conflicts (§2.2). Approving them
-   means the spec gets a small amendment (spec §6 tenancy, §11 MVP label, §8
-   parity direction). Everything else can proceed on the recommendations above.
-2. **Confirmation of the documentation placement**: the brief named
-   `DATABASE_SCHEMA.md`, `API_DESIGN.md`, `SECURITY_MODEL.md` alongside
-   `ARCHITECTURE.md`, so they sit at the repository root while deeper material
-   lives in `docs/`.
-3. **A decision on the four Dependabot criticals** still open on `main` from the
-   previous phase — they are unrelated to this design, but they will get more
-   expensive once the Python dependency tree lands.
+| Was needed | Status |
+| --- | --- |
+| **D-01, D-02, D-03** (the three high-severity conflicts, §2.2) | ✅ **Approved.** Implemented as ADR-0025, ADR-0026 and ADR-0027, with the specification amended to v1.1.0 (§6.1 tenancy root, §11 MVP = v0.3.0, M01 parity direction, §14 milestones) |
+| Documentation placement (`DATABASE_SCHEMA.md`, `API_DESIGN.md`, `SECURITY_MODEL.md` at the root) | ✅ Confirmed and unchanged |
+| The four Dependabot criticals open on `main` | ✅ **Fixed** in the v0.1.0 baseline work: `npm audit` reports 0 vulnerabilities (vitest 4.1.12, zod 4.6.7). See [BASELINE.md](BASELINE.md) §1.1 |
+| D-04 … D-18 | Open, each with a milestone deadline. They do not block v0.2.0 |
 
-No application code has been written for this architecture.
+No application code had been written for this architecture at the time of the
+review; the v0.2.0 branch is the first implementation of it.

@@ -38,6 +38,11 @@ a bug, or the record must be superseded by a new ADR (never by editing history).
 | [0022](0022-retention-batched-deletes.md) | Batched deletes; no partitioning initially | Accepted |
 | [0023](0023-alembic-only-schema.md) | Alembic is the only schema authority | Accepted |
 | [0024](0024-deterministic-evaluation-first.md) | Deterministic evaluation works with zero external AI | Accepted |
+| [0025](0025-organisation-is-the-tenancy-root.md) | Organisation is the tenancy root | Accepted |
+| [0026](0026-mvp-is-v0-3-0.md) | The MVP is v0.3.0, not v0.2.0 | Accepted |
+| [0027](0027-python-is-the-canonical-sdk.md) | Python is the canonical SDK; TypeScript mirrors it | Accepted |
+| [0028](0028-tables-arrive-per-release-through-alembic.md) | Tables arrive per release through Alembic | Accepted |
+| [0029](0029-alerts-and-incidents-after-1-0.md) | Alerts and incidents move after 1.0 | Accepted |
 
 ## Open decisions
 

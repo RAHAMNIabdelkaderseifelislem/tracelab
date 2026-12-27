@@ -1,6 +1,6 @@
 # Security model
 
-**Status:** Accepted for implementation planning · **Version:** 1.0.0 · **Date:** 2026-12-27
+**Status:** Accepted for implementation planning · **Version:** 1.1.0 · **Date:** 2026-12-27
 **Companions:** [ARCHITECTURE.md](ARCHITECTURE.md) §15–§16 · [API_DESIGN.md](API_DESIGN.md) §2–§3 · [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) · [SECURITY.md](SECURITY.md)
 
 TraceLab ingests the most sensitive artifact a modern application produces: the
@@ -18,6 +18,7 @@ not debug output.
 | API keys | Full read/write to a project's telemetry | Hash-at-rest, prefix lookup, scopes, revocation, `last_used_at` |
 | Session cookies | Act as a user in the dashboard | httpOnly, SameSite=Lax, hashed, revocable (§3.2) |
 | Provider API keys (OpenAI, Anthropic, …) | Billable, often high-privilege | Environment-only, `secret_ref`, never in DB or API responses (§6) |
+| **Target credentials** (the token TraceLab uses to call a system under test) | Grants TraceLab access to a customer's running system | Environment-only `secretRef` (`UPPER_SNAKE`), resolved at call time, never stored, never returned; an unset variable fails the call by name (ADR-0025, M19) |
 | Evaluation/dataset content | Encodes the company's quality bar | Tenancy isolation, audit on export |
 | Audit logs | Only evidence of who changed what | Append-only by privilege (§8) |
 
@@ -117,7 +118,7 @@ jobs, CLI and future services share one rule (ARCHITECTURE §15).
 | Write scores | ✔ | ✔ | ✔ | ✖ | ✔ (`scores:write`) |
 | Start evaluation runs | ✔ | ✔ | ✔ | ✖ | ✔ (`run:create`) |
 | Create/edit datasets, prompts, evaluators | ✔ | ✔ | ✔ | ✖ | ✖ |
-| Create/edit alerts, incidents | ✔ | ✔ | ✔ | ✖ | ✖ |
+| Create/edit alerts, incidents — **post-1.0 (ADR-0029)** | ✔ | ✔ | ✔ | ✖ | ✖ |
 | Read audit log | ✔ | ✔ | ✖ | ✖ | ✖ |
 | Manage API keys | ✔ | ✔ | ✖ | ✖ | ✖ |
 | Manage members & roles | ✔ | ✔ | ✖ | ✖ | ✖ |
