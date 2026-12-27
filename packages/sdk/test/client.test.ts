@@ -69,7 +69,11 @@ describe('TraceLabClient.trace', () => {
       gen.end({ output: 'ok', usage: { input: 1000, output: 500 } });
     });
     await client.flush();
-    expect(exporter.traces[0]?.spans[0]?.usage).toMatchObject({ input: 1000, output: 500, total: 1500 });
+    expect(exporter.traces[0]?.spans[0]?.usage).toMatchObject({
+      input: 1000,
+      output: 500,
+      total: 1500,
+    });
     await client.shutdown();
   });
 

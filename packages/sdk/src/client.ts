@@ -27,8 +27,8 @@ import {
   computeCostUsd,
   durationMsBetween,
   ids,
-  nowIso,
   normalizeUsage,
+  nowIso,
   redact,
   startTimer,
 } from '@tracelab/core';
