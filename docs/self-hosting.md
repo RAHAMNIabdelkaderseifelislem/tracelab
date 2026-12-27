@@ -92,3 +92,27 @@ dataset, which is useful for evaluation but obviously not live.
 - **Ingest volume.** The SDK batches (default 50 traces per request, 2s flush).
   Raise `maxBatchSize` for high-throughput services, or raise `flushIntervalMs`
   to trade latency for fewer requests.
+
+## Vercel monorepo notes
+
+The dashboard lives in `apps/web` but its toolchain (`typescript`, `@types/node`)
+is declared in that package so it builds when Vercel installs dependencies with
+`apps/web` as the project **root directory**.
+
+If your install step runs inside `apps/web` only, either keep the local
+devDependencies above, or set the project install command to reach the workspace
+root:
+
+```
+Install Command:  cd ../.. && npm install --no-audit --no-fund
+Root Directory:   apps/web
+Framework Preset: Next.js
+```
+
+Deployment environment variables for the project:
+
+| Variable | Value |
+| --- | --- |
+| `TRACELAB_API_URL` | public URL of your API (omit for demo mode) |
+| `TRACELAB_API_KEY` | server-side API key, never `NEXT_PUBLIC_` |
+| `TRACELAB_PROJECT_ID` | project to display |

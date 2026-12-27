@@ -14,7 +14,11 @@ import type {
   TraceListItem,
 } from './types';
 
-const BASE = Date.parse('2026-02-14T09:00:00.000Z');
+/**
+ * Anchored to render time, not a fixed date: the demo must never show
+ * "316d ago" on a dashboard that is meant to look like a live project.
+ */
+const BASE = Date.now() - 60_000;
 const minutesAgo = (m: number): string => new Date(BASE - m * 60_000).toISOString();
 
 function span(
@@ -25,7 +29,7 @@ function span(
   durationMs: number,
   extra: Partial<Span> = {},
 ): Span {
-  const start = BASE - 60 * 60_000 + offsetMs;
+  const start = BASE - 600_000 + offsetMs;
   return {
     id,
     traceId: 'trc_demo1',
