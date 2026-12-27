@@ -12,7 +12,35 @@ export interface PostgresStoreOptions {
   connectionString: string;
   /** Max pool size. Default 5 (serverless-friendly). */
   max?: number;
+  /** Overrides TLS entirely. Leave unset to honour `sslmode` in the URL. */
   ssl?: boolean;
+}
+
+/**
+ * TLS decision.
+ *
+ * Managed providers (Supabase, RDS, Neon) require TLS and present a CA the node
+ * runtime does not trust by default, so `rejectUnauthorized: false` is the
+ * working default. A self-hosted PostgreSQL usually has no TLS at all, and an
+ * unconditional `ssl` option makes those deployments fail with "The server does
+ * not support SSL connections" — so `sslmode=disable` in the URL must win, the
+ * same way libpq and `pg-connection-string` treat it.
+ */
+export function resolveSsl(
+  connectionString: string,
+  explicit: boolean | undefined,
+): false | { rejectUnauthorized: boolean } | undefined {
+  if (explicit === false) return undefined;
+  let sslmode: string | null = null;
+  try {
+    sslmode = new URL(connectionString).searchParams.get('sslmode');
+  } catch {
+    // Not a URL we can parse (e.g. key/value form): keep the managed default.
+  }
+  if (sslmode === 'disable' || sslmode === 'allow' || sslmode === 'prefer') return undefined;
+  if (sslmode === 'require' || sslmode === 'no-verify') return { rejectUnauthorized: false };
+  if (sslmode === 'verify-ca' || sslmode === 'verify-full') return { rejectUnauthorized: true };
+  return { rejectUnauthorized: false };
 }
 
 interface TraceRow {
@@ -60,7 +88,7 @@ export class PostgresStore implements Store {
     this.pool = new Pool({
       connectionString: options.connectionString,
       max: options.max ?? 5,
-      ssl: options.ssl === false ? undefined : { rejectUnauthorized: false },
+      ssl: resolveSsl(options.connectionString, options.ssl),
     });
   }
 

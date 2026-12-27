@@ -1,12 +1,17 @@
 # Database schema
 
-**Status:** Accepted for implementation planning · **Version:** 1.0.0 · **Date:** 2026-12-27
+**Status:** Accepted for implementation planning · **Version:** 1.1.0 · **Date:** 2026-12-27
 **Engine:** PostgreSQL ≥ 15 (16 recommended) · **ORM:** SQLAlchemy 2.0 · **Migrations:** Alembic
 **Companions:** [ARCHITECTURE.md](ARCHITECTURE.md) §13 · [API_DESIGN.md](API_DESIGN.md) · [docs/adr/](docs/adr/README.md)
 
 > **Alembic is the only schema authority** (ADR-0023). The DDL below is the design of
 > record; `backend/migrations/versions/*` is the executable form. If they
 > disagree, the migration is wrong and CI (`alembic check`) fails.
+>
+> **This is a design target, not an installed schema** (ADR-0028). Each release
+> creates the tables it queries, in its own reversible revision; §1.2 is the
+> delivery schedule. A table in this document that no release has reached is a
+> plan, and no code may depend on it.
 
 ---
 
@@ -39,6 +44,24 @@ NAMING_CONVENTION = {
 }
 ```
 
+### 1.2 Delivery schedule (ADR-0028)
+
+| Release | Tables created by that release's revision | Why then |
+| --- | --- | --- |
+| v0.2.0 | `organizations`, `workspaces`, `projects`, `api_keys`, `users` (schema only), `audit_logs`, `jobs` | Tenancy, identity and audit are the foundation; `users` arrives early only so the membership FKs resolve later without a rewrite |
+| v0.3.0 | `targets`, `target_versions`, `target_probes`, `datasets`, `dataset_versions`, `dataset_items`, `evaluation_runs`, `evaluation_results`, `evaluation_result_scores`, `evaluators`, `evaluator_versions`, `experiments`, `experiment_variants`, `experiment_variant_runs` | The MVP: a target, a golden dataset, runs grouped by dataset + metric set (PR-M09-01) |
+| v0.4.0 | `traces`, `spans`, `events`, `model_calls`, `provider_configs`, `environments` | Deep tracing and the architecture map |
+| v0.5.0 | `metrics`, `deployments` | Rollups exist once there is something to roll up |
+| v0.6.0 | `diagnoses`, `diagnosis_findings`, `diagnosis_evidence` | Fault localisation |
+| v0.7.0 | `baselines`, `prompts`, `prompt_versions`, `prompt_aliases`, `config_versions` | The gate needs a frozen reference; versions become immutable artifacts once the replay criteria are met |
+| v0.8.0 | `org_members`, `user_sessions`, `retention_policies` | Multi-user and access control |
+| **post-1.0** | `alerts`, `alert_events`, `incidents` | Designed, unscheduled (ADR-0029) |
+
+Rules: a revision's `downgrade` drops exactly what its `upgrade` created
+(verified in CI); a table may not be created before the release that queries it,
+except one whitelisted case (`users` in v0.2.0); a column added to a live table
+follows the same rule.
+
 ---
 
 ## 2. Coverage of the required entities
@@ -56,14 +79,15 @@ NAMING_CONVENTION = {
 | Model calls | `model_calls` | 1:1 with an `llm` span; token/cost/latency detail |
 | Provider configurations | `provider_configs` | Non-secret settings + `secret_ref` (never the secret) |
 | Datasets | `datasets` | Logical container |
+| Targets (systems under test) | `targets`, `target_versions`, `target_probes` | Immutable versions, observed observability level |
 | Dataset versions | `dataset_versions`, `dataset_items` | Immutable, content-addressed |
 | Evaluation runs | `evaluation_runs` | One execution over one dataset version |
 | Evaluation results | `evaluation_results`, `evaluation_result_scores` | Per case, per evaluator — normalised, not a JSON blob |
 | Experiments | `experiments`, `experiment_variants`, `experiment_variant_runs` | Axes + runs per variant |
 | Prompt versions | `prompts`, `prompt_versions`, `prompt_aliases`, `config_versions` | Immutable versions, mutable alias pointers |
 | Metrics | `metrics` | Materialised rollups for the dashboard |
-| Alerts | `alerts`, `alert_events` | Rule definitions vs occurrences |
-| Incidents | `incidents` | Grouping and lifecycle for alert storms |
+| Alerts | `alerts`, `alert_events` | Rule definitions vs occurrences — **post-1.0 (ADR-0029)** |
+| Incidents | `incidents` | Grouping and lifecycle for alert storms — **post-1.0 (ADR-0029)** |
 | Diagnoses | `diagnoses`, `diagnosis_findings`, `diagnosis_evidence` | Findings + typed evidence refs |
 | Deployments | `deployments` | Attribution of metric shifts to releases |
 | Audit logs | `audit_logs` | Append-only, no UPDATE/DELETE grant |
@@ -79,6 +103,8 @@ organizations ─┬─< org_members >─ users
                │                           ├─< traces ─┬─< spans ─┬─< model_calls
                │                           │           │          └─< events
                │                           │           └─< scores(implicit)
+               │                           ├─< targets ─< target_versions ─< target_probes
+               │                           │        └─< evaluation_runs
                │                           ├─< datasets ─< dataset_versions ─< dataset_items
                │                           ├─< evaluators ─< evaluator_versions
                │                           ├─< prompts ─< prompt_versions ─< prompt_aliases
@@ -539,7 +565,82 @@ the container.
 
 ## 8. Evaluation plane
 
-### 8.1 `datasets` and `dataset_versions`
+### 8.1 `targets`, `target_versions` and `target_probes`
+
+```sql
+CREATE TABLE targets (
+  id          text        PRIMARY KEY,
+  org_id      text        NOT NULL,
+  project_id  text        NOT NULL,
+  slug        text        NOT NULL,
+  name        text        NOT NULL,
+  description text,
+  created_by  text        REFERENCES users (id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  deleted_at  timestamptz,
+  CONSTRAINT targets_org_project_fk FOREIGN KEY (project_id, org_id)
+      REFERENCES projects (id, org_id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX targets_project_slug_idx ON targets (project_id, slug) WHERE deleted_at IS NULL;
+
+CREATE TABLE target_versions (
+  id                    text        PRIMARY KEY,
+  org_id                text        NOT NULL,
+  target_id             text        NOT NULL REFERENCES targets (id) ON DELETE CASCADE,
+  version               integer     NOT NULL,
+  connector_kind        text        NOT NULL,   -- http_json | openai_chat | python_callable
+  connector_config      jsonb       NOT NULL,   -- url, method, templates, response mapping
+  secret_ref            text,                   -- env var NAME, never a value
+  declared_architecture jsonb,                  -- components + edges, documentation only
+  content_hash          text        NOT NULL,   -- SHA-256 over the normalised config
+  deprecated_at         timestamptz,            -- refuses new runs, keeps old ones resolvable
+  created_by            text        REFERENCES users (id) ON DELETE SET NULL,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT target_versions_version CHECK (version >= 1),
+  CONSTRAINT target_versions_connector CHECK (
+      connector_kind IN ('http_json','openai_chat','python_callable')),
+  CONSTRAINT target_versions_secret CHECK (
+      secret_ref IS NULL OR secret_ref ~ '^[A-Z][A-Z0-9_]*$')
+);
+CREATE UNIQUE INDEX target_versions_num_idx ON target_versions (target_id, version);
+CREATE UNIQUE INDEX target_versions_hash_idx ON target_versions (target_id, content_hash);
+
+CREATE TABLE target_probes (
+  id                text        PRIMARY KEY,
+  org_id            text        NOT NULL,
+  target_version_id text        NOT NULL REFERENCES target_versions (id) ON DELETE CASCADE,
+  observed_level    text        NOT NULL,   -- L0 | L1 | L2
+  ok                boolean     NOT NULL,
+  failure_kind      text,                   -- transport_error | auth_failed | contract_mismatch | timeout
+  latency_ms        integer,
+  detail            jsonb,
+  probed_at         timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT target_probes_level CHECK (observed_level IN ('L0','L1','L2')),
+  CONSTRAINT target_probes_failure CHECK (
+      (ok AND failure_kind IS NULL) OR (NOT ok AND failure_kind IS NOT NULL)),
+  CONSTRAINT target_probes_latency CHECK (latency_ms IS NULL OR latency_ms >= 0)
+);
+CREATE INDEX target_probes_version_time_idx ON target_probes (target_version_id, probed_at DESC);
+```
+
+**Why `target_versions` is separate from `targets`.** A run must be explainable
+months later (PP-4): editing a URL, a response mapping or an auth header changes
+what was measured, so it creates a new immutable version rather than rewriting
+history. `deprecated_at` is the retirement mechanism — a deprecated version
+refuses new runs and still resolves for the runs that used it, which is the same
+rule as §8.5 `baselines` and §9 prompt versions.
+
+**`secret_ref` is a name, not a credential.** The `CHECK` enforces the
+`UPPER_SNAKE` shape so a token pasted into the field is rejected by the database,
+not just by the handler. The value lives only in the API process's environment
+([SECURITY_MODEL.md](SECURITY_MODEL.md) §6).
+
+**Probes are append-only observations.** `observed_level` records what a probe or
+run actually got (L0 black box, L1 traces, L2 spans/retrieval), so the dashboard
+can say "you are at L1" with evidence instead of trusting a declared value.
+Deleted-history rule: probes are deleted with the version, never rewritten.
+
+### 8.2 `datasets` and `dataset_versions`
 
 ```sql
 CREATE TABLE datasets (
@@ -596,7 +697,7 @@ items. Storage cost is real (a 10k-item dataset duplicated 20 times) and accepte
 — reproducibility (PP-4) is worth it, and text is cheap relative to a wrong
 conclusion. Enforced by trigger (§11.2), not just convention.
 
-### 8.2 `evaluators` and `evaluator_versions`
+### 8.3 `evaluators` and `evaluator_versions`
 
 ```sql
 CREATE TABLE evaluators (
@@ -630,7 +731,7 @@ A score always points at an `evaluator_version_id`, so "why is this 0.62?" has a
 exact answer forever. Re-publishing identical config reuses the existing version
 (`evaluator_version_immutable` on attempted mutation).
 
-### 8.3 `evaluation_runs` and results
+### 8.4 `evaluation_runs` and results
 
 ```sql
 CREATE TABLE evaluation_runs (
@@ -642,7 +743,8 @@ CREATE TABLE evaluation_runs (
   retried_from_id    text        REFERENCES evaluation_runs (id) ON DELETE SET NULL,
   name               text        NOT NULL,
   status             text        NOT NULL,
-  target             jsonb       NOT NULL,   -- prompt version, model, or recorded replay
+  target_version_id  text        NOT NULL REFERENCES target_versions (id) ON DELETE RESTRICT,
+  prompt_version_id  text,                  -- optional: what the target ran on
   config_hash        text        NOT NULL,
   case_count         integer     NOT NULL DEFAULT 0,
   completed_cases    integer     NOT NULL DEFAULT 0,
@@ -718,7 +820,7 @@ product question is "did evaluator X regress *between runs*". That is a
 extraction and full scan without it. Normalisation is chosen for exactly the
 query that defines the product.
 
-### 8.4 `baselines`
+### 8.5 `baselines`
 
 ```sql
 CREATE TABLE baselines (
@@ -739,7 +841,7 @@ CREATE UNIQUE INDEX baselines_project_name_idx ON baselines (project_id, name);
 `snapshot` duplicates values that exist in `evaluation_runs.summary` on purpose:
 a baseline must be stable even if the referenced run's aggregation code changes.
 
-### 8.5 `experiments`
+### 8.6 `experiments`
 
 ```sql
 CREATE TABLE experiments (
@@ -881,7 +983,7 @@ same bucket and dimensions updates in place instead of duplicating. `value = val
 rejects NaN, which is the classic way a broken percentile poisons a dashboard
 forever.
 
-### 10.2 `alerts` and `alert_events`
+### 10.2 `alerts` and `alert_events` — **designed, post-1.0 (ADR-0029)**
 
 ```sql
 CREATE TABLE alerts (
@@ -932,7 +1034,7 @@ two samples is the fastest way to teach users to ignore alerts (spec §16 alert
 precision). `suppressed` records the min-sample/cooldown decision instead of
 silently doing nothing — so "why didn't it fire?" is answerable.
 
-### 10.3 `incidents`
+### 10.3 `incidents` — **designed, post-1.0 (ADR-0029)**
 
 ```sql
 CREATE TABLE incidents (

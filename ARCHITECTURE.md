@@ -1,8 +1,8 @@
 # Architecture
 
-**Status:** Accepted for implementation planning · **Version:** 2.0.0 · **Date:** 2026-12-27
+**Status:** Accepted for implementation planning · **Version:** 2.1.0 · **Date:** 2026-12-27
 **Supersedes:** v1.x of this file (TypeScript/Fastify backend, now a reference prototype)
-**Implements:** [PRODUCT_SPECIFICATION.md](docs/PRODUCT_SPECIFICATION.md) v1.0.0
+**Implements:** [PRODUCT_SPECIFICATION.md](docs/PRODUCT_SPECIFICATION.md) v1.1.0 (19 modules; M19 Target Evaluation)
 **Companions:** [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) · [API_DESIGN.md](API_DESIGN.md) · [SECURITY_MODEL.md](SECURITY_MODEL.md) · [ROADMAP.md](ROADMAP.md) · [docs/adr/](docs/adr/README.md) · [docs/ARCHITECTURE_REVIEW.md](docs/ARCHITECTURE_REVIEW.md)
 
 ---
@@ -23,6 +23,23 @@
 | Authn/authz, secrets, threat model | [SECURITY_MODEL.md](SECURITY_MODEL.md) |
 | Why a decision was made and what it cost | [docs/adr/](docs/adr/README.md) |
 | What is still undecided | [docs/ARCHITECTURE_REVIEW.md](docs/ARCHITECTURE_REVIEW.md) §4 |
+| What exists today versus what is drawn | [docs/BASELINE.md](docs/BASELINE.md) |
+
+**2.1.0 amendments** (this document describes the *target* architecture; the
+schedule below it follows ROADMAP 3.0.0):
+
+1. **The organisation is the tenancy root** (ADR-0025). Workspaces group projects
+   inside an org and are not a security boundary; §13 item 6 and §15 apply it to
+   storage and to every scoped query.
+2. **Tables arrive per release** (ADR-0028). `DATABASE_SCHEMA.md` is the design
+   target, not an installed artifact; §1.2 of that file maps each table to the
+   release that creates it. There is no 43-table first migration.
+3. **Alerts and incidents are designed but unscheduled** (ADR-0029). The
+   `alerting` module survives in §5.2 so the boundary is not lost; its tables, its
+   job kinds (`alert_evaluate`, `webhook_deliver`) and its API surface are
+   **post-1.0**. Nothing in the 0.x line blocks on them.
+4. **Python is the canonical SDK** (ADR-0027); §7 describes it, and the
+   TypeScript SDK mirrors it through a shared fixture corpus.
 
 Rules of the document: statements are normative unless marked *planned*. Every
 non-obvious decision carries an ADR reference. §23 lists the invariants that a
@@ -250,7 +267,10 @@ and `packages/sdk`. Those are superseded; see §4.1 and ADR-0001/ADR-0021.
 | `db/migrations/0001_init.sql` | **Superseded by Alembic**; kept as an acceptance test of the new schema's information content | The SQL was verified against a live database; the Alembic migration must produce an equivalent-or-better schema and that equivalence is testable. |
 | `docker-compose.yml`, `docker/*.Dockerfile` | Rewritten for the Python API | Compose is the self-host contract. |
 
-Timeline and exit criteria for that transition are in [ROADMAP.md](ROADMAP.md).
+Timeline and exit criteria for that transition are in [ROADMAP.md](ROADMAP.md):
+the Python service starts at v0.2.0, parity for tracing is a v0.4.0 criterion,
+the dashboard moves to the Python API at v0.4.0, and the TypeScript API and
+evaluators are retired once the v0.7.0 gate criteria pass.
 
 ---
 
@@ -287,7 +307,7 @@ A "module" is a directory with `api.py` (public surface), `service.py`,
 | `evaluation` | core, db, prompts, registry, providers, jobs | dataset/version CRUD, `start_run()`, result queries | **yes — compute seam** |
 | `regression` | core, db, evaluation(read models) | `evaluate_gate()`, `store_baseline()` | yes |
 | `diagnosis` | core, db, metrics, telemetry, evaluation | `diagnose()`, finding queries | yes |
-| `alerting` | core, db, metrics, jobs | rule CRUD, `evaluate_rules()`, webhook delivery | yes |
+| `alerting` | core, db, metrics, jobs | rule CRUD, `evaluate_rules()`, webhook delivery — **designed, unscheduled (post-1.0, ADR-0029)**; the boundary is kept so the module has a home when it lands | yes |
 | `audit` | core, db | `record()`, `list()` | no |
 | `jobs` | core, db | `enqueue()`, `claim()`, `complete()`, handler registry | yes — becomes the queue service |
 | `providers` | core | `LLMProvider` port + adapters | yes |
@@ -598,8 +618,8 @@ evaluation cannot starve retention.
 | `evaluation_run` | API call / CLI | run id + status guard |
 | `rollup_project` | ingest (coalesced per project+bucket) | `(project_id, bucket_start)` unique upsert |
 | `retention_sweep` | scheduler (daily) | date-scoped, batched delete |
-| `alert_evaluate` | scheduler (per rule interval) | `(rule_id, window_start)` |
-| `webhook_deliver` | alert/diagnosis events | delivery id + attempt count |
+| `alert_evaluate` | scheduler (per rule interval) | `(rule_id, window_start)` — **reserved, post-1.0 (ADR-0029)** |
+| `webhook_deliver` | alert/diagnosis events | delivery id + attempt count — **reserved, post-1.0 (ADR-0029)** |
 | `diagnosis_run` | API / incident open | `(project_id, window, engine_version)` |
 | `price_book_recompute` | admin action | `(project_id, price_book_version)` |
 | `calibration_run` | CI / admin | corpus version + evaluator version |
@@ -641,6 +661,9 @@ Full detail in [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md). Principles:
    where needed) so isolation checks and retention are single-column operations.
 7. **Alembic is the only schema authority** (ADR-0023); migrations are
    forward-only with tested downgrades for one release.
+8. **A table exists only once a release queries it** (ADR-0028). The 43 tables in
+   `DATABASE_SCHEMA.md` are the design target delivered across v0.2.0–v0.8.0, plus
+   three (`alerts`, `alert_events`, `incidents`) after 1.0 (ADR-0029).
 
 ---
 

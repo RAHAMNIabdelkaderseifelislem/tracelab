@@ -1,6 +1,6 @@
 {
   "name": "@tracelab/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TraceLab domain model: traces, spans, scores, evals, redaction and cost accounting",
   "license": "MIT",
   "type": "module",
@@ -21,7 +21,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "zod": "^3.24.1"
+    "zod": "^4.6.7"
   },
   "keywords": ["llm", "observability", "tracing", "evaluation", "tracelab"],
   "repository": {

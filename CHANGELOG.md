@@ -6,10 +6,55 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Nothing yet.
+
+### Planned
+
+- v0.2.0 — Python/FastAPI core at parity with the TypeScript API, Alembic-owned
+  schema, the SDK as an installed package.
+- v0.3.0 — the MVP: target registry, HTTP connector, black-box runs, golden
+  datasets, the documented core metric catalog.
+- Later, per `ROADMAP.md`: deep tracing and the architecture map (0.4), the full
+  metric catalog (0.5), fault localisation (0.6), the fault-injection benchmark
+  and regression gate (0.7), multi-turn/safety/access control (0.8), hardening
+  (0.9), release (1.0).
+- **After 1.0, deliberately**: alerting and incidents (ADR-0029).
+
+## [0.1.1] - 2026-12-27
+
+Patch release: the gate is clean, the v0.1.0 baseline is documented, and the
+specification, roadmap and architecture now describe the same schedule. No new
+product features.
+
+### Changed
+
+- **The roadmap was re-based around target evaluation** (0.2 Python core, 0.3
+  targets + golden datasets = MVP, 0.4 deep tracing + architecture map, 0.5
+  metric catalog, 0.6 errors + fault localisation, 0.7 fault-injection benchmark +
+  regression gate, 0.8 multi-turn + safety + access control, 0.9 hardening, 1.0).
+  `ROADMAP.md` 3.0.0 carries the scope and testable exit criteria for each;
+  `docs/PRODUCT_SPECIFICATION.md` 1.1.0 re-bases all 200 requirements onto it and
+  adds module **M19 Target Evaluation** (26 requirements), so the specification
+  now covers 19 modules instead of 18. Five ADRs record the decisions:
+  ADR-0025 organisation as tenancy root, ADR-0026 MVP = v0.3.0, ADR-0027 Python
+  as the canonical SDK, ADR-0028 tables delivered per release through Alembic,
+  ADR-0029 alerts and incidents after 1.0.
+- **Dependencies**: `vitest` 2 → 4.1.12 (clears the critical advisory chain,
+  including `esbuild` dev-server file read and `vite` path traversal),
+  `zod` → 4.6.7 (clears the memory-DoS advisory). `vitest.config.ts` →
+  `vitest.config.mts`, which removes the ESM/CJS config warning. `npm audit`
+  now reports **0 vulnerabilities**; the test count rose 136 → 142.
+
 ### Added
+
+- `docs/BASELINE.md` — the verified-state record for 0.1.0: what is proven to
+  work (with the command that proves it), what exists only as design, and the gap
+  to the product goal.
+- `docs/adr/0025`–`0029`, and `docs/API_DESIGN.md` §7 for the target registry,
+  connectors and probes.
 - Technical architecture for the mandated stack: `ARCHITECTURE.md`,
-  `DATABASE_SCHEMA.md` (40 tables with constraints, indexes and retention),
-  `API_DESIGN.md`, `SECURITY_MODEL.md`, a rewritten `ROADMAP.md`, 24 ADRs in
+  `DATABASE_SCHEMA.md` (the table design, now 43 tables with constraints, indexes and retention),
+  `API_DESIGN.md`, `SECURITY_MODEL.md`, a rewritten `ROADMAP.md`, 24 ADRs in (29 today)
   `docs/adr/`, and `docs/ARCHITECTURE_REVIEW.md` recording six conflicts found
   against the approved specification and eighteen open decisions.
   Documentation only — no application code.
@@ -22,17 +67,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Deliberately outside the `Store` contract.
 
 ### Fixed
+- `PostgresStore` forced TLS on every connection, so a self-hosted PostgreSQL
+  without certificates failed with "The server does not support SSL
+  connections". `resolveSsl()` now honours `sslmode` in the URL the way libpq
+  does (`disable`/`allow`/`prefer` → no TLS, `require`/`no-verify` → TLS without
+  CA verification, `verify-ca`/`verify-full` → verification), keeping the managed
+  provider default. Covered by 5 new unit tests.
 - `stats().spanCount` counted only spans carrying a `model`, so tool,
   retrieval and agent spans were dropped from the total and the PostgreSQL
   figure disagreed with the in-memory store. It now counts every span.
 - `addScores` passed an explicit `NULL` for `created_at`, defeating the column
   default and violating `NOT NULL` when a score arrived without a timestamp.
   It now falls back to the current time.
-
-### Planned
-- Python SDK
-- Server-side dataset and baseline storage
-- Alerting webhooks
 
 ## [0.1.0] - 2026-12-27
 
@@ -70,5 +116,6 @@ First public alpha. The observe → evaluate → improve loop works end to end.
   is unset and runs in open development mode.
 - No credentials are stored in source; configuration is environment-only.
 
-[Unreleased]: https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/releases/tag/v0.1.0

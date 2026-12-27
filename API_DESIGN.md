@@ -1,6 +1,6 @@
 # API design
 
-**Status:** Accepted for implementation planning · **Version:** 1.0.0 · **Date:** 2026-12-27
+**Status:** Accepted for implementation planning · **Version:** 1.1.0 · **Date:** 2026-12-27
 **Base URL:** `https://<host>/v1` · **Contract:** OpenAPI 3.1, generated from Pydantic v2 models
 **Companions:** [ARCHITECTURE.md](ARCHITECTURE.md) §14 · [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) · [SECURITY_MODEL.md](SECURITY_MODEL.md)
 
@@ -265,7 +265,61 @@ dashboards lie (PP-10).
 
 ---
 
-## 7. Datasets
+## 7. Targets, connectors and probes (M19, v0.3.0)
+
+A **target** is the system under test. Everything else in this document measures
+something *about* a target, so the registry comes first. The full behaviour is
+specified in PRODUCT_SPECIFICATION §8 M19; this section fixes the shapes.
+
+| Endpoint | Method | Scope | Notes |
+| --- | --- | --- | --- |
+| `/v1/targets` | GET / POST | `read` / `admin` | List / register |
+| `/v1/targets/{id}` | GET / PATCH / DELETE | `read` / `admin` | PATCH that changes the connector or architecture creates a **new version** |
+| `/v1/targets/{id}/versions` | GET | `read` | Immutable history; each run pins one |
+| `/v1/targets/{id}/probe` | POST | `write` | One reachability + level observation; never creates a run |
+| `/v1/targets/{id}/probes` | GET | `read` | Probe history with observed levels |
+
+```json
+POST /v1/targets
+{ "name": "support-agent",
+  "connector": { "kind": "http_json",
+                 "url": "https://agent.internal/run",
+                 "method": "POST",
+                 "requestTemplate": { "input": "{{case.input}}", "session": "{{run.id}}" },
+                 "responseMapping": { "output": "$.answer", "toolCalls": "$.tools" },
+                 "auth": { "secretRef": "SUPPORT_AGENT_TOKEN", "header": "authorization",
+                           "scheme": "Bearer" } },
+  "declaredArchitecture": { "components": [ { "id": "planner", "kind": "llm" },
+                                            { "id": "lookup",  "kind": "tool" } ],
+                            "edges": [ { "from": "planner", "to": "lookup" } ] } }
+
+HTTP/1.1 201 Created
+{ "id": "tgt_01J…", "version": 1, "observedLevel": null,
+  "lastProbe": null, "createdAt": "…" }
+```
+
+Three rules the contract enforces, because they are the product's honesty:
+
+1. **`auth.secretRef` is an environment-variable name, never a secret.** The API
+   never accepts, stores or returns a credential value; `422 secret_ref_invalid`
+   if it is not `UPPER_SNAKE`. A named-but-unset variable fails the call with
+   `auth_failed` and names the variable — it never sends an unauthenticated
+   request.
+2. **`observedLevel` is `null` until a probe or a run observes one.** A declared
+   level (`declaredLevel`) is stored for documentation and **never** used to gate
+   a metric.
+3. **A probe failure is a `200`.** The probe *recorded* an observation
+   (`{ok: false, kind: "transport_error"}`); returning `5xx` would conflate "the
+   target is down" with "TraceLab is broken".
+
+Connector kinds, in delivery order: `http_json` (v0.3.0), `openai_chat` (v0.4.0),
+`python_callable` via the SDK (v0.4.0). A connector that receives a response
+without the documented envelope produces a case error `contract_mismatch`, never
+an exception.
+
+---
+
+## 8. Datasets
 
 | Endpoint | Method | Scope | Notes |
 | --- | --- | --- | --- |
@@ -274,7 +328,7 @@ dashboards lie (PP-10).
 | `/v1/datasets/{id}/versions` | GET / POST | `read` / `admin` | POST with `{items}` creates an immutable version |
 | `/v1/datasets/{id}/versions/{version}` | GET | `read` | |
 | `/v1/datasets/{id}/versions/{version}/diff` | GET | `read` | `?against=3` — added/removed/changed items by `item_key` |
-| `/v1/datasets/{id}/versions/{version}/items` | GET / POST | `read` / `admin` | Paginated; POST imports a batch (CSV/JSONL upload in v0.4) |
+| `/v1/datasets/{id}/versions/{version}/items` | GET / POST | `read` / `admin` | Paginated; POST imports a batch (JSONL in v0.3.0, CSV in v0.4.0) |
 | `/v1/datasets/{id}/promote` | POST | `admin` | Turn traces (by filter) into a new version |
 
 ```json
@@ -292,7 +346,7 @@ Publishing a duplicate version is a wasted experiment budget.
 
 ---
 
-## 8. Evaluators
+## 9. Evaluators
 
 | Endpoint | Method | Scope | Notes |
 | --- | --- | --- | --- |
@@ -306,7 +360,7 @@ evaluator_version_immutable` on any attempt to edit one.
 
 ---
 
-## 9. Evaluation runs
+## 10. Evaluation runs
 
 | Endpoint | Method | Scope | Notes |
 | --- | --- | --- | --- |
@@ -322,8 +376,9 @@ evaluator_version_immutable` on any attempt to edit one.
 POST /v1/eval/runs
 { "projectId": "prj_…", "name": "nightly",
   "datasetVersionId": "dsv_…",
-  "target": { "kind": "prompt_version", "promptVersionId": "pv_…",
-              "provider": "ollama", "model": "llama3.1:8b" },
+  "targetVersionId": "tgv_…",          // a version of a registered target (§7)
+  "promptVersionId": "pv_…",           // optional: the prompt the target ran on
+  "metrics": ["status_ok", "exact_match", "latency_budget", "tool_call_present"],
   "evaluatorIds": ["ev_exact", "ev_groundedness"],
   "baselineRunId": "run_…" }
 
@@ -331,14 +386,20 @@ HTTP/1.1 202 Accepted
 { "id": "run_01J…", "status": "queued", "caseCount": 132, "createdAt": "…" }
 ```
 
+The run records the **catalog version** it used and the **observability level** it
+observed (the weakest level of any case); a metric whose `requiresLevel` exceeds
+it is returned with `value: null` and a reason, never `0` and never a pass.
+
 Run states: `queued → running → completed | completed_with_errors | failed |
-cancelled`. `completed_with_errors` exists because a judge provider outage must
+cancelled`. Until the worker lands, an inline run returns `completed` directly —
+the state names are part of the contract from the start so a client does not have
+to change when execution moves off the request path. `completed_with_errors` exists because a judge provider outage must
 not invalidate the deterministic results already collected; the summary carries
 per-evaluator coverage so the gap is visible.
 
 ---
 
-## 10. Regression gate
+## 11. Regression gate
 
 | Endpoint | Method | Scope | Notes |
 | --- | --- | --- | --- |
@@ -375,7 +436,7 @@ coerced to `pass` (ADR-0012).
 
 ---
 
-## 11. Experiments
+## 12. Experiments
 
 | Endpoint | Method | Scope | Notes |
 | --- | --- | --- | --- |
@@ -387,7 +448,7 @@ coerced to `pass` (ADR-0012).
 
 ---
 
-## 12. Prompts and config versions
+## 13. Prompts and config versions
 
 | Endpoint | Method | Scope | Notes |
 | --- | --- | --- | --- |
@@ -403,7 +464,12 @@ answerable identically in the UI, the CLI and a run.
 
 ---
 
-## 13. Alerts, incidents, diagnoses
+## 14. Alerts, incidents, diagnoses
+
+> **Alerts and incidents are post-1.0** (ADR-0029). The endpoints below are
+> designed and reserved; no release before 1.0 serves them. The `diagnoses`
+> endpoints ship at v0.6.0 and are listed here for locality — see also
+> [ROADMAP.md](ROADMAP.md) §"post-1.0".
 
 | Endpoint | Method | Scope | Notes |
 | --- | --- | --- | --- |
@@ -438,7 +504,7 @@ dropped and its confidence is **not** left as if still supported.
 
 ---
 
-## 14. Administration
+## 15. Administration
 
 | Endpoint | Method | Scope | Notes |
 | --- | --- | --- | --- |
@@ -468,7 +534,7 @@ HTTP/1.1 201 Created
 
 ---
 
-## 15. Operational endpoints
+## 16. Operational endpoints
 
 | Endpoint | Method | Auth | Purpose |
 | --- | --- | --- | --- |
@@ -484,11 +550,11 @@ than errors, which is worse.
 
 ---
 
-## 16. Webhooks (outbound)
+## 17. Webhooks (outbound)
 
 | Event | Payload summary |
 | --- | --- |
-| `alert.fired` / `alert.resolved` | rule, value, threshold, window, evidence refs |
+| `alert.fired` / `alert.resolved` — **post-1.0** (ADR-0029) | rule, value, threshold, window, evidence refs |
 | `run.completed` | run id, summary, verdict, gate report URL |
 | `diagnosis.completed` | diagnosis id, verdict, top finding |
 | `retention.completed` | project, rows deleted, window |
@@ -500,7 +566,7 @@ public http(s); private ranges are rejected at save time (`SSRF`, SECURITY_MODEL
 
 ---
 
-## 17. Compatibility with the v0.1.0 TypeScript API
+## 18. Compatibility with the v0.1.0 TypeScript API
 
 | Existing endpoint | New endpoint | Breaking change |
 | --- | --- | --- |
@@ -518,7 +584,7 @@ compatibility shim is built — recorded as ADR-0018.
 
 ---
 
-## 18. Contract tooling
+## 19. Contract tooling
 
 | Concern | Tool | Gate |
 | --- | --- | --- |
