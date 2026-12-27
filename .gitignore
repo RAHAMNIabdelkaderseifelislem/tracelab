@@ -36,3 +36,12 @@ Thumbs.db
 # logs
 *.log
 npm-debug.log*
+
+# python backend
+.coverage
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+htmlcov/
+*.egg-info/
+backend/*.db
