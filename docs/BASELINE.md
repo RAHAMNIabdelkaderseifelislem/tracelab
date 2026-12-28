@@ -262,6 +262,20 @@ revisions, and `TRACELAB_ALEMBIC_ROOT` overrides the lookup.
 A `docker` CI job builds both images and smoke-tests the API image's own `CMD`, so
 the next occurrence is caught by the gate rather than by a user.
 
+### 10.2 The first CI run, and what it caught
+
+The first run of the new jobs on PR #23 was green for `parity`, `docker`, both
+`verify` jobs and the audit, and red for both Python test jobs. The cause was
+worth the red build: starlette's `TestClient` requires **httpx2** from starlette
+0.49 on, and the local venv had an older starlette that still accepted `httpx`.
+A hand-written `pip install pytest pytest-asyncio …` in CI had drifted from the
+package's own `dev` extra.
+
+Fixed by making the extra the single source of truth — `pip install -e
+"./backend[dev]"` in CI, with `httpx2` and `httpx` both listed so the suite runs
+against either starlette — and the suite was re-run on a clean venv built exactly
+the way CI builds it before pushing.
+
 Not verified here, and why: the images themselves (no daemon — the `docker` job
 covers them), Vercel deployment (no CLI), and the new CI jobs (defined, first run
 on the pull request).
