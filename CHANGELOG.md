@@ -82,6 +82,34 @@ identical responses, and CI fails the build if it does not.
   `None` to a nullable timestamp stopped being a type error at every call site.
 - The parity harness now refuses to run against an occupied port instead of
   comparing against whatever else was listening.
+- **Cross-tenant job execution** (found in review): `POST /v1/jobs` accepted a
+  `traceId` or `projectId` belonging to another organisation, and the worker
+  happily executed it — an org could reprice a stranger's trace (a span costing
+  999 became 0.0075). The route now resolves the target inside the caller's org
+  (404 otherwise) and the worker re-checks the job's `org_id` against the
+  target's org, failing the job permanently rather than retrying it.
+- **Filter wildcards**: `search` and `tags` now escape `%`, `_` and `\`, so a
+  search for `%` matches a literal percent sign instead of the whole project.
+- **A malformed `from`/`to` on `GET /v1/traces` was a 500** (an uncaught
+  `ValueError` from `parse_iso`); it is now a 400 `invalid_payload` naming the
+  offending parameter.
+- `limit=0` and negative `limit` returned one row where the reference returns
+  fifty; both now clamp to the default exactly as the reference does.
+- The parity harness wrote `.parity.db` (plus `-wal`/`-shm`) into the source
+  tree and reused it between runs, so a run could fail on state left by the
+  previous one. It now uses a fresh temporary directory per run.
+- Requests carrying a body over 8 MiB are refused with 413 before parsing
+  (hardening; the reference has no cap). Batches stay bounded by their own
+  per-request limits.
+
+### Tests
+
+- Added `backend/tests/integration/test_hardening.py`. The review's mutation
+  pass had shown the suite could not feel a change to the default page size, to
+  p95, to half-up rounding or to LIKE escaping; each of those mutations now
+  fails a named test. The same pass added assertions for `p50LatencyMs`,
+  `p95LatencyMs`, `totalCostUsd`, a forged cross-tenant job the worker must
+  refuse, and a job whose target does not resolve in the caller's org.
 
 ## [0.1.1] - 2026-12-27
 

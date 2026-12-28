@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     #: Hard caps per request, mirrored from the TypeScript contract.
     max_traces_per_ingest: int = 200
     max_scores_per_ingest: int = 500
+    #: Largest accepted request body, in bytes. The reference has no limit; this
+    #: is a deliberate hardening difference (see PARITY.md).
+    max_request_bytes: int = 8 * 1024 * 1024
     #: Background jobs.
     worker_poll_seconds: float = 1.0
     worker_batch: int = 10

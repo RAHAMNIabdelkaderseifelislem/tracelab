@@ -162,6 +162,13 @@ def test_stats_match_the_reference_formulas(client: TestClient, auth: dict[str, 
     assert stats["errorTraceCount"] == 1
     assert stats["errorRate"] == 0.5
     assert stats["totalTokens"] == 4_500
+    # Added after a review mutation showed p50/p95 and total cost were not
+    # asserted anywhere: switching p95 to p90 kept the suite green.
+    # Durations here are 3000 ms (trc_a) and 1000 ms (trc_b): linear
+    # interpolation gives 2000 and 2900, which is what the reference computes.
+    assert stats["p50LatencyMs"] == 2_000
+    assert stats["p95LatencyMs"] == 2_900
+    assert stats["totalCostUsd"] == 0.003
     assert stats["models"] == [{"model": "gpt-4o", "count": 3, "costUsd": 0.003}]
     assert stats["scores"] == [{"name": "helpfulness", "count": 1, "avg": 0.5}]
 

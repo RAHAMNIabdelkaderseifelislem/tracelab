@@ -40,15 +40,26 @@ def enqueue(
     kind: str,
     payload: dict[str, Any] | None = None,
     org_id: str | None = None,
+    project_id: str | None = None,
     run_at: Any = None,
 ) -> Job:
+    """Enqueue a job.
+
+    ``org_id`` is the tenant the job belongs to and is what the worker checks
+    before touching anything (see ``worker.handle_*``). ``project_id`` is
+    recorded in the payload for operators reading the queue, and is *not* trusted
+    for authorisation: a handler re-resolves the target inside ``org_id``.
+    """
     if kind not in KINDS:
         raise ValueError(f"unknown job kind: {kind}")
+    body = dict(payload or {})
+    if project_id is not None:
+        body.setdefault("projectId", project_id)
     job = Job(
         id=new_id("job"),
         org_id=org_id,
         kind=kind,
-        payload=payload or {},
+        payload=body,
         status="queued",
         run_at=run_at or now(),
         max_attempts=get_settings().job_max_attempts,
@@ -100,6 +111,19 @@ def complete(session: Session, job: Job) -> None:
     job.status = "succeeded"
     job.locked_at = None
     job.last_error = None
+    session.flush()
+
+
+def bury(session: Session, job: Job, error: str) -> None:
+    """Fail a job permanently, without retrying.
+
+    For outcomes that cannot improve on a retry — an authorisation failure is
+    the example: the same payload will be refused every time, and a retry storm
+    on it is just noise in the logs.
+    """
+    job.last_error = error[:2000]
+    job.locked_at = None
+    job.status = "failed"
     session.flush()
 
 

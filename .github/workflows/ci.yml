@@ -83,8 +83,10 @@ jobs:
 
       - name: Lint
         run: |
-          ruff format --check backend sdk/python shared
-          ruff check backend sdk/python shared
+          # tools/ and examples/ were described by ruff.toml but never linted
+          # here; a review found them clean, so the scope is now honest.
+          ruff format --check backend sdk/python shared tools examples
+          ruff check backend sdk/python shared tools examples
 
       - name: Typecheck
         run: |

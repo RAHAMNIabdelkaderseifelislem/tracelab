@@ -44,6 +44,46 @@ def _since(epoch_seconds: float) -> datetime:
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
+#: Escape character for LIKE patterns. A user's `%` or `_` must match itself:
+#: without this, ``search=%`` returned the whole project while the reference
+#: returned nothing, and ``search=_efund`` matched "refund".
+LIKE_ESCAPE = "\\"
+
+
+def like_literal(value: str) -> str:
+    """Escape LIKE metacharacters so the term is matched literally."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _filter_time(value: str, field: str) -> datetime:
+    """Parse a ``from``/``to`` filter, rejecting garbage with a 400.
+
+    The reference silently ignores an unparseable date; the Python API answers
+    ``400 invalid_payload`` (documented in PARITY.md) because silently dropping
+    a time filter is how a dashboard lies about a window. What it must never do
+    is what it did before this change: raise ``ValueError`` out of the handler
+    and answer ``500``.
+    """
+    from tracelab_server.core.errors import invalid_payload
+
+    try:
+        parsed = parse_iso(value)
+    except (ValueError, TypeError):
+        raise invalid_payload(
+            [{"path": field, "message": "Expected an ISO-8601 timestamp"}]
+        ) from None
+    return parsed
+
+
+def effective_limit(limit: int | None) -> int:
+    """Page size, clamped exactly like the reference.
+
+    ``limit <= 0`` means "no opinion": the reference answers 50 there, not 1.
+    """
+    if limit is None or limit <= 0:
+        return DEFAULT_LIMIT
+    return min(limit, MAX_LIMIT)
+
 
 # ---------------------------------------------------------------------------
 # Serialisation (row -> wire)
@@ -360,21 +400,25 @@ def list_traces(
     Ordering matches the reference: ``timestamp DESC, id ASC``; the cursor filter
     is ``timestamp < cursor.ts OR (timestamp = cursor.ts AND id > cursor.id)``.
     """
-    effective_limit = min(max(limit or DEFAULT_LIMIT, 1), MAX_LIMIT)
+    page_size = effective_limit(limit)
     stmt = select(Trace).where(Trace.project_id == ctx.project_id)
     if search:
-        needle = f"%{search.lower()}%"
+        # Name matching is case-insensitive (both sides lowered); id matching is
+        # literal, as in the reference. Both escape LIKE metacharacters.
         stmt = stmt.where(
-            func.lower(Trace.name).like(needle) | cast(Trace.id, String).like(f"%{search}%")
+            func.lower(Trace.name).like(f"%{like_literal(search.lower())}%", escape=LIKE_ESCAPE)
+            | cast(Trace.id, String).like(f"%{like_literal(search)}%", escape=LIKE_ESCAPE)
         )
     if status in {"ok", "error"}:
         stmt = stmt.where(Trace.status == status)
     if from_:
-        stmt = stmt.where(Trace.timestamp >= parse_iso(from_))
+        stmt = stmt.where(Trace.timestamp >= _filter_time(from_, "from"))
     if to:
-        stmt = stmt.where(Trace.timestamp <= parse_iso(to))
+        stmt = stmt.where(Trace.timestamp <= _filter_time(to, "to"))
     for tag in tags or []:
-        stmt = stmt.where(cast(Trace.tags, String).like(f'%"{tag}"%'))
+        stmt = stmt.where(
+            cast(Trace.tags, String).like(f'%"{like_literal(tag)}"%', escape=LIKE_ESCAPE)
+        )
     if cursor:
         decoded = decode_cursor(cursor)
         if decoded is None:
@@ -387,11 +431,11 @@ def list_traces(
             (Trace.timestamp < cursor_dt)
             | ((Trace.timestamp == cursor_dt) & (Trace.id > cursor_id))
         )
-    stmt = stmt.order_by(Trace.timestamp.desc(), Trace.id.asc()).limit(effective_limit + 1)
+    stmt = stmt.order_by(Trace.timestamp.desc(), Trace.id.asc()).limit(page_size + 1)
 
     rows = session.scalars(stmt).all()
-    has_more = len(rows) > effective_limit
-    page = rows[:effective_limit]
+    has_more = len(rows) > page_size
+    page = rows[:page_size]
     spans = _spans_by_trace(session, [row.id for row in page])
     items = [
         to_trace_list_item(serialize_trace(row, spans.get(row.id, []), ctx.project_slug))

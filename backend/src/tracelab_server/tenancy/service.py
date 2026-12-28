@@ -20,8 +20,8 @@ from sqlalchemy.orm import Session
 from tracelab_core.clock import now
 from tracelab_core.ids import new_id
 
-from tracelab_server.core.errors import forbidden, unauthorized
-from tracelab_server.db.models import ApiKey, Organization, Project, Workspace
+from tracelab_server.core.errors import forbidden, not_found, unauthorized
+from tracelab_server.db.models import ApiKey, Organization, Project, Trace, Workspace
 
 KEY_PREFIX = "tl_"
 PREFIX_LENGTH = 11  # "tl_" + 8 characters, enough to find a row by index
@@ -201,6 +201,40 @@ def authenticate(
             )
 
     raise unauthorized()
+
+
+def project_in_org(session: Session, *, org_id: str, project_ref: str) -> Project:
+    """Resolve a project id **or** slug inside one organisation.
+
+    Raises ``404`` when the reference resolves to nothing in this organisation,
+    which is the same answer the trace endpoints give: a tenant must not be able
+    to tell "does not exist" from "exists, but not for you".
+    """
+    project = session.get(Project, project_ref)
+    if project is None or project.org_id != org_id:
+        project = session.scalar(
+            select(Project).where(Project.slug == project_ref, Project.org_id == org_id)
+        )
+    if project is None or project.org_id != org_id:
+        raise not_found(f"No project {project_ref}")
+    return project
+
+
+def trace_in_org(session: Session, *, org_id: str, trace_id: str) -> Trace:
+    """Resolve a trace that belongs to this organisation, or raise ``404``.
+
+    Job payloads name records; without this check an authenticated tenant could
+    point a background job at another tenant's trace and have the *worker* write
+    to it. Reads already scoped by project; this closes the same hole on the
+    write path.
+    """
+    trace = session.get(Trace, trace_id)
+    if trace is None:
+        raise not_found(f"No trace {trace_id}")
+    project = session.get(Project, trace.project_id)
+    if project is None or project.org_id != org_id:
+        raise not_found(f"No trace {trace_id}")
+    return trace
 
 
 def bootstrap_key_from_env() -> str | None:

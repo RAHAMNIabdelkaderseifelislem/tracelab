@@ -32,9 +32,11 @@ import json
 import math
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -302,13 +304,17 @@ def main() -> int:
     fixture = json.loads(FIXTURE.read_text())
     processes: list[subprocess.Popen[bytes]] = []
     ts_key, py_key = args.ts_key, args.py_key
-    database_file = ROOT / "tools" / "parity" / ".parity.db"
+    # A fresh directory per run, not a fixed file: SQLite keeps `-wal` and
+    # `-shm` siblings, and deleting only the database left a stale write-ahead
+    # log that was replayed into the next run's database. Scores accumulated
+    # between local runs, so the harness could fail - or pass - on state from a
+    # previous invocation. Temp dirs make every run start from empty.
+    database_dir = Path(tempfile.mkdtemp(prefix="tracelab-parity-"))
+    database_file = database_dir / "parity.db"
 
     try:
         if args.start_python:
             require_free(args.py_url, flag="--py-url")
-            if database_file.exists():
-                database_file.unlink()
             if not python_cli_available():
                 raise SystemExit("tracelab_server is not installed; run pip install -e backend")
             process, py_key = start_python(
@@ -350,6 +356,7 @@ def main() -> int:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:  # pragma: no cover
                 process.kill()
+        shutil.rmtree(database_dir, ignore_errors=True)
 
     ts_norm = normalise(ts_observed)
     py_norm = normalise(py_observed)

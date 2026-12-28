@@ -8,6 +8,7 @@ at-least-once by design (a lease can expire while a job is still running).
 from __future__ import annotations
 
 import logging
+import os
 import signal
 import socket
 import time
@@ -17,7 +18,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from tracelab_server.config import get_settings
-from tracelab_server.db.models import Job
+from tracelab_server.db.models import Job, Project, Trace
 from tracelab_server.db.session import session_scope
 from tracelab_server.jobs import queue
 from tracelab_server.telemetry import service as telemetry
@@ -25,10 +26,32 @@ from tracelab_server.telemetry import service as telemetry
 logger = logging.getLogger("tracelab.worker")
 
 
+class JobScopeError(PermissionError):
+    """The job names a record its organisation does not own."""
+
+
+def _require_scope(session: Session, job: Job, *, org_id: str | None) -> None:
+    """Refuse to act on a record outside the job's organisation.
+
+    Defence in depth: the API resolves targets before enqueueing, but a job can
+    also be written by an operator, an older build or a bug. ``org_id`` is None
+    only for records created outside any tenant (system work) and is treated as
+    trusted; anything else must match exactly.
+    """
+    if job.org_id is None or org_id == job.org_id:
+        return
+    raise JobScopeError(f"job {job.id} is scoped to another organisation")
+
+
 def handle_trace_reprice(session: Session, job: Job) -> dict[str, Any]:
     trace_id = job.payload.get("traceId")
     if not trace_id:
         raise ValueError("trace.reprice requires payload.traceId")
+    trace = session.get(Trace, str(trace_id))
+    if trace is None:
+        raise ValueError(f"no trace {trace_id}")
+    project = session.get(Project, trace.project_id)
+    _require_scope(session, job, org_id=project.org_id if project else None)
     updated = telemetry.reprice_trace(session, str(trace_id))
     return {"updatedSpans": updated}
 
@@ -42,7 +65,11 @@ def handle_project_recost(session: Session, job: Job) -> dict[str, Any]:
     project_id = job.payload.get("projectId")
     if not project_id:
         raise ValueError("project.recost requires payload.projectId")
-    trace_ids = session.scalars(select(Trace.id).where(Trace.project_id == project_id)).all()
+    project = session.get(Project, str(project_id))
+    if project is None:
+        raise ValueError(f"no project {project_id}")
+    _require_scope(session, job, org_id=project.org_id)
+    trace_ids = session.scalars(select(Trace.id).where(Trace.project_id == project.id)).all()
     updated = sum(telemetry.reprice_trace(session, trace_id) for trace_id in trace_ids)
     return {"traces": len(trace_ids), "updatedSpans": updated}
 
@@ -55,7 +82,7 @@ HANDLERS: dict[str, Callable[[Session, Job], dict[str, Any]]] = {
 
 def run_once(worker_id: str | None = None) -> int:
     """Claim and run one batch. Returns how many jobs ran."""
-    worker = worker_id or f"{socket.gethostname()}:{__import__('os').getpid()}"
+    worker = worker_id or f"{socket.gethostname()}:{os.getpid()}"
     ran = 0
     with session_scope() as session:
         jobs = queue.claim(session, worker_id=worker)
@@ -68,6 +95,13 @@ def run_once(worker_id: str | None = None) -> int:
                 result = handler(session, job)
                 queue.complete(session, job)
                 logger.info("job_succeeded", extra={"job_id": job.id, "result": result})
+            except JobScopeError as exc:
+                # Permanent: the payload names a record this organisation does
+                # not own. Retrying cannot change that.
+                logger.warning("job_refused", extra={"job_id": job.id, "reason": str(exc)})
+                session.rollback()
+                job = session.get(Job, job.id) or job
+                queue.bury(session, job, f"{type(exc).__name__}: {exc}")
             except Exception as exc:
                 logger.exception("job_failed", extra={"job_id": job.id})
                 session.rollback()

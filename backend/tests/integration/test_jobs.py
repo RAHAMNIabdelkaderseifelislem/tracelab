@@ -12,6 +12,7 @@ from tests.factories import trace
 from tracelab_server.db.models import Job
 from tracelab_server.db.session import session_scope
 from tracelab_server.jobs import queue, worker
+from tracelab_server.tenancy.service import bootstrap
 
 
 def test_enqueue_and_worker_reprices_a_trace(client: TestClient, auth: dict[str, str]) -> None:
@@ -71,9 +72,11 @@ def test_unknown_job_kind_is_refused(client: TestClient, auth: dict[str, str]) -
 def test_claim_leases_and_recovers_an_abandoned_job(
     client: TestClient, auth: dict[str, str]
 ) -> None:
-    client.post(
+    client.post("/v1/ingest", json={"traces": [trace("trc_a")]}, headers=auth)
+    enqueued = client.post(
         "/v1/jobs", json={"kind": "trace.reprice", "payload": {"traceId": "trc_a"}}, headers=auth
     )
+    assert enqueued.status_code == 202
 
     with session_scope() as session:
         leased = queue.claim(session, worker_id="worker-a")
@@ -92,7 +95,12 @@ def test_claim_leases_and_recovers_an_abandoned_job(
 
 
 def test_failures_are_retried_then_buried(client: TestClient, auth: dict[str, str]) -> None:
-    client.post("/v1/jobs", json={"kind": "trace.reprice", "payload": {}}, headers=auth)
+    # Written straight to the queue: the API now refuses a job whose target it
+    # cannot resolve inside the caller's organisation, and this test is about the
+    # queue's retry-then-bury path, which must still work for a handler that
+    # fails for any reason.
+    with session_scope() as session:
+        queue.enqueue(session, kind="trace.reprice", payload={}, org_id=None)
 
     for attempt in range(1, 6):
         with session_scope() as session:
@@ -115,10 +123,67 @@ def test_failures_are_retried_then_buried(client: TestClient, auth: dict[str, st
 
 
 def test_jobs_are_scoped_to_the_org(client: TestClient, auth: dict[str, str]) -> None:
-    client.post(
-        "/v1/jobs", json={"kind": "trace.reprice", "payload": {"traceId": "x"}}, headers=auth
+    """A tenant sees its own jobs, and cannot aim one at another tenant.
+
+    The previous version of this test only asserted that the enqueuing tenant
+    saw its own job - it passed while the worker happily rewrote a foreign
+    trace's cost from a job enqueued by a different organisation.
+    """
+    client.post("/v1/ingest", json={"traces": [trace("trc_mine")]}, headers=auth)
+    response = client.post(
+        "/v1/jobs", json={"kind": "trace.reprice", "payload": {"traceId": "trc_mine"}}, headers=auth
     )
+    assert response.status_code == 202
+
     listing = client.get("/v1/jobs", headers=auth).json()["items"]
     assert len(listing) == 1
     assert listing[0]["kind"] == "trace.reprice"
     assert listing[0]["status"] == "queued"
+
+    # A second organisation, with its own project and key.
+    with session_scope() as session:
+        outsider = bootstrap(session, org_slug="other", project_slug="other-project")
+    other = {"authorization": f"Bearer {outsider['api_key']}"}
+
+    forged = client.post(
+        "/v1/jobs",
+        json={"kind": "trace.reprice", "payload": {"traceId": "trc_mine"}},
+        headers=other,
+    )
+    assert forged.status_code == 404, forged.text
+    assert client.get("/v1/jobs", headers=other).json()["items"] == []
+
+    recost = client.post(
+        "/v1/jobs",
+        json={"kind": "project.recost", "payload": {"projectId": "parity"}},
+        headers=other,
+    )
+    assert recost.status_code == 404, recost.text
+
+
+def test_worker_refuses_a_forged_cross_tenant_job(client: TestClient, auth: dict[str, str]) -> None:
+    """Defence in depth: the handler re-resolves the target, not just the API."""
+    payload = trace("trc_victim")
+    payload["spans"][0]["costUsd"] = 999
+    client.post("/v1/ingest", json={"traces": [payload]}, headers=auth)
+
+    with session_scope() as session:
+        outsider = bootstrap(session, org_slug="attacker", project_slug="attacker-project")
+        # A job written by something other than this API: operator, old build, bug.
+        job = queue.enqueue(
+            session,
+            kind="trace.reprice",
+            payload={"traceId": "trc_victim"},
+            org_id=outsider["org_id"],
+        )
+        job_id = job.id
+
+    assert worker.run_once(worker_id="test-worker") == 1
+    with session_scope() as session:
+        job = session.get(Job, job_id)
+        assert job is not None
+        assert job.status == "failed", "a scope violation must not be retried"
+        assert "another organisation" in (job.last_error or "")
+
+    cost = client.get("/v1/traces/trc_victim", headers=auth).json()["trace"]["spans"][0]
+    assert cost["costUsd"] == 999, "the worker must not touch another tenant's span"

@@ -184,8 +184,25 @@ level without the operational cost of policy management in v1.
    before serialisation; the redaction corpus test covers this path.
 4. **Never in API responses.** Serialisers expose `secret_ref` and a boolean
    `configured: true`, never a value; there is no endpoint that reads a secret back.
-5. **Never at rest in telemetry.** The SDK redacts before buffering and the API
-   re-asserts server-side on ingest (defence in depth; a pinned SDK can be old).
+5. **Redacted before export, by the SDK.** `redact()` runs in the Python and
+   TypeScript SDKs before a payload is buffered or sent.
+   **Not yet enforced server-side.** The ingest pipeline validates shape and
+   bounds, not content: a raw `POST /v1/ingest` with a card number in
+   `spans[0].input` stores it verbatim (reproduced in review, 2026-12-27).
+   Defence in depth — re-redacting on ingest so a stale pinned SDK cannot leak —
+   is a named gap, tracked as PP-7's server half. Do not read rule 5 as "the API
+   guarantees redaction"; it does not, in v0.2.0.
+
+6. **Job targets are authorised against the caller's organisation.** `POST
+   /v1/jobs` resolves the named `traceId`/`projectId` inside the caller's org and
+   answers 404 when it is not there; the worker re-checks the job's `org_id`
+   against the target's organisation before writing, and fails the job
+   permanently (no retry) when they disagree. This closes a cross-tenant write
+   found in review: an org could reprice another org's trace (999 → 0.0075) by
+   naming a trace id it could not read.
+7. **A request body larger than 8 MiB is refused with 413** before it is parsed
+   (`TRACELAB_MAX_REQUEST_BYTES`). The per-batch limits (200 traces, 500
+   scores) bound the parsed side; this bounds the bytes.
 
 ### 6.3 What TraceLab does *not* do
 

@@ -95,6 +95,21 @@ in the docstring of `backend/src/tracelab_server/telemetry/service.py`:
 Neither deviation can grow silently: widening either one requires changing this
 file, which is a reviewable diff.
 
+### Hardening the reference does not have
+
+Parity is over the *fixture*: well-formed requests. Two kinds of input are
+deliberately answered differently, because the reference's answer is a defect.
+Neither is exercised by the fixture, and neither weakens parity on it:
+
+| Input | Reference | Python | Why |
+|---|---|---|---|
+| `GET /v1/traces?from=not-a-date` | `200`, filter ignored | `400 invalid_payload` | Silently ignoring a filter returns the wrong rows |
+| body over 8 MiB | parsed | `413 payload_too_large` | The reference will parse a 5 MiB span; batches are bounded, bytes were not |
+
+Two more are now *identical* to the reference and were divergences until the
+review fixed them: `limit<=0` (both return 50) and LIKE metacharacters in
+`search`/`tags` (both treat `%` and `_` as literals).
+
 ## Correcting the Python service instead
 
 The first parity run failed on eight things, and in every case the reference won:

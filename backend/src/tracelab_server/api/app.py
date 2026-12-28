@@ -15,7 +15,7 @@ from tracelab_server import VERSION
 from tracelab_server.api.deps import bearer_token
 from tracelab_server.api.routes import health, ingest, jobs, traces
 from tracelab_server.config import get_settings
-from tracelab_server.core.errors import ApiError
+from tracelab_server.core.errors import ApiError, payload_too_large
 from tracelab_server.db.session import session_scope
 from tracelab_server.tenancy.service import authenticate, bootstrap_key_from_env
 
@@ -74,6 +74,30 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["content-type", "authorization"],
     )
+
+    #: Added after the auth middleware, so it is the outermost one: a huge body
+    #: is refused before an authentication round trip and before it is parsed.
+    @app.middleware("http")
+    async def limit_request_size(request: Request, call_next: Any) -> Any:
+        """Reject an oversized body.
+
+        The reference implementation has no cap; 5 MB was accepted here, which
+        lets one client fill the database and the parse path with a single
+        request. The cap is only enforced when the client declares a length
+        (chunked uploads bypass it), so the ingestion ceilings - 200 traces and
+        500 scores per request - remain the real bound. Documented in PARITY.md
+        as a deliberate hardening difference.
+        """
+        declared = request.headers.get("content-length")
+        if declared is not None:
+            try:
+                too_big = int(declared) > settings.max_request_bytes
+            except ValueError:
+                too_big = False
+            if too_big:
+                error = payload_too_large(settings.max_request_bytes)
+                return JSONResponse(status_code=error.status_code, content=error.body)
+        return await call_next(request)
 
     @app.middleware("http")
     async def authenticate_request(request: Request, call_next: Any) -> Any:
