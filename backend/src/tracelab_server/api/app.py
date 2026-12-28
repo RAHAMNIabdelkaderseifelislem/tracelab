@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -9,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from tracelab_server import VERSION
@@ -25,6 +27,80 @@ PUBLIC_PATHS = frozenset(
 )
 
 logger = logging.getLogger("tracelab.api")
+
+#: Methods whose bodies are not read: nothing to bound.
+BODYLESS_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "DELETE", "TRACE"})
+
+
+class BodySizeLimit:
+    """Refuse a request body larger than ``max_bytes``, chunked or not.
+
+    Written as pure ASGI rather than as a ``BaseHTTPMiddleware`` because it has
+    to read the body *before* the application does: the previous version only
+    looked at ``content-length``, so ``Transfer-Encoding: chunked`` walked past
+    it. The body is buffered up to the limit - the same bytes the parser would
+    hold a moment later - and replayed downstream, so handlers are unchanged.
+    """
+
+    def __init__(self, app: Any, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or scope.get("method") in BODYLESS_METHODS:
+            await self.app(scope, receive, send)
+            return
+
+        declared = dict(scope.get("headers") or []).get(b"content-length")
+        if declared is not None:
+            try:
+                if int(declared) > self.max_bytes:
+                    await self._reject(send)
+                    return
+            except ValueError:
+                pass  # a junk length is the parser's problem, not this check's
+
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            body = message.get("body", b"")
+            total += len(body)
+            if total > self.max_bytes:
+                await self._reject(send)
+                return
+            chunks.append(body)
+            if not message.get("more_body", False):
+                break
+
+        buffered = b"".join(chunks)
+        delivered = False
+
+        async def replay() -> Any:
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": buffered, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+    async def _reject(self, send: Any) -> None:
+        error = payload_too_large(self.max_bytes)
+        body = json.dumps(error.body).encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": error.status_code,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
 
 
 def _validation_issues(exc: RequestValidationError) -> list[dict[str, str]]:
@@ -75,30 +151,6 @@ def create_app() -> FastAPI:
         allow_headers=["content-type", "authorization"],
     )
 
-    #: Added after the auth middleware, so it is the outermost one: a huge body
-    #: is refused before an authentication round trip and before it is parsed.
-    @app.middleware("http")
-    async def limit_request_size(request: Request, call_next: Any) -> Any:
-        """Reject an oversized body.
-
-        The reference implementation has no cap; 5 MB was accepted here, which
-        lets one client fill the database and the parse path with a single
-        request. The cap is only enforced when the client declares a length
-        (chunked uploads bypass it), so the ingestion ceilings - 200 traces and
-        500 scores per request - remain the real bound. Documented in PARITY.md
-        as a deliberate hardening difference.
-        """
-        declared = request.headers.get("content-length")
-        if declared is not None:
-            try:
-                too_big = int(declared) > settings.max_request_bytes
-            except ValueError:
-                too_big = False
-            if too_big:
-                error = payload_too_large(settings.max_request_bytes)
-                return JSONResponse(status_code=error.status_code, content=error.body)
-        return await call_next(request)
-
     @app.middleware("http")
     async def authenticate_request(request: Request, call_next: Any) -> Any:
         """Authenticate **before** the body is validated.
@@ -124,8 +176,40 @@ def create_app() -> FastAPI:
                 )
         except ApiError as error:
             return JSONResponse(status_code=error.status_code, content=error.body)
+        except OperationalError as error:
+            # Authentication touches the database before the router does, so this
+            # path needs the same translation as the handler below: a lock it
+            # could not get is a 503 with `Retry-After`, never a 500.
+            return _busy_response(error)
         request.state.auth = context
         return await call_next(request)
+
+    #: Added last, and therefore outermost: a body is bounded before an
+    #: authentication round trip and before it is parsed. The reference has no
+    #: cap at all (5 MB was accepted), so this is a deliberate hardening
+    #: difference, recorded in PARITY.md.
+    app.add_middleware(BodySizeLimit, max_bytes=settings.max_request_bytes)
+
+    @app.exception_handler(OperationalError)
+    async def _database_busy(_request: Request, exc: OperationalError) -> JSONResponse:
+        return _busy_response(exc)
+
+    def _busy_response(exc: OperationalError) -> JSONResponse:
+        """A transient database failure is a 503, not a 500.
+
+        SQLite has one writer, and the dev stack runs an API and a worker against
+        one file: a request that loses the race gets `database is locked`. That is
+        a retryable condition with a `Retry-After`, which is what the SDK and any
+        sane client already understand - whereas a 500 says "this request is
+        broken" and invites a bug report. Postgres reaches this handler when it is
+        restarting or out of connections, which is equally transient.
+        """
+        logger.warning("database_busy", extra={"error": str(exc)})
+        return JSONResponse(
+            status_code=503,
+            content={"error": "database_busy", "message": "The database is busy; retry shortly."},
+            headers={"retry-after": "1"},
+        )
 
     @app.exception_handler(ApiError)
     async def _api_error(_request: Request, exc: ApiError) -> JSONResponse:

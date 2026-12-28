@@ -44,6 +44,29 @@ describe('redactString', () => {
   });
 });
 
+describe('payment card numbers', () => {
+  // Added in review: a raw ingest stored a PAN verbatim. Both SDKs now carry
+  // the same Luhn-checked rule, and both suites pin the same corpus.
+  it.each([
+    ['visa spaced', 'card 4111 1111 1111 1111 ok'],
+    ['visa compact', 'pan 4111111111111111 ok'],
+    ['amex', 'amex 378282246310005 ok'],
+    ['mastercard', 'mc 5555555555554444 ok'],
+  ])('redacts %s', (_label, input) => {
+    expect(redactString(input)).toContain(REDACTED);
+  });
+
+  it.each([
+    ['epoch in milliseconds', 'at 1798446304220 ok'],
+    ['compact timestamp', 'ts 20261228090001 ok'],
+    ['snowflake id', 'id 1234567890123456789 ok'],
+    ['16 digits failing Luhn', 'order 1234567890123456 ok'],
+    ['iso timestamp', 'ts 2026-12-28T09:00:01.000Z ok'],
+  ])('leaves %s alone', (_label, input) => {
+    expect(redactString(input)).toBe(input);
+  });
+});
+
 describe('redact', () => {
   it('replaces secret-keyed values wholesale', () => {
     const out = redact({ apiKey: 'sk-live-secret', model: 'gpt-4o' });

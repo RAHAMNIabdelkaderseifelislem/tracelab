@@ -117,3 +117,27 @@ def test_revoked_key_stops_working(
         row.revoked_at = now()
         session.commit()
     assert client.get("/v1/traces", headers=auth).status_code == 401
+
+
+def test_last_used_is_refreshed_at_most_once_a_minute(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    """Every request used to write `last_used_at`, turning reads into writes.
+
+    On SQLite that made the API and the worker fight over one write lock; the
+    symptom was a 500 (`database is locked`) on ingest while a worker poll was in
+    flight. A coarse timestamp is all this field is worth.
+    """
+    from tracelab_server.db.session import session_scope
+
+    client.get("/v1/traces", headers=auth)
+    with session_scope() as session:
+        key = session.scalars(select(ApiKey)).first()
+        assert key is not None
+        first = key.last_used_at
+    assert first is not None
+
+    client.get("/v1/traces", headers=auth)
+    with session_scope() as session:
+        key = session.scalars(select(ApiKey)).first()
+        assert key is not None and key.last_used_at == first, "not refreshed within the minute"

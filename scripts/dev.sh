@@ -41,7 +41,19 @@ API_PORT="${TRACELAB_PORT:-8787}"
 API_HOST="127.0.0.1"
 WEB_PORT="${PORT:-3000}"
 PROJECT="${TRACELAB_PROJECT_ID:-default}"
-KEY="${TRACELAB_BOOTSTRAP_API_KEY:-tl_dev_local_only_rotate_me}"
+# A local key is generated once and remembered in .local/dev.key (git-ignored)
+# rather than committed as a literal: a default in a public repository is a
+# credential the whole internet knows, and "it is only local" stops being true
+# the first time someone runs this on a shared host.
+KEYFILE="$ROOT/.local/dev.key"
+KEY="${TRACELAB_BOOTSTRAP_API_KEY:-}"
+if [ -z "$KEY" ] && [ -s "$KEYFILE" ]; then
+  KEY="$(cat "$KEYFILE")"
+fi
+if [ -z "$KEY" ]; then
+  KEY="tl_dev_$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+  (umask 077; printf '%s\n' "$KEY" >"$KEYFILE")
+fi
 DB_URL="${TRACELAB_DATABASE_URL:-sqlite+pysqlite:///$ROOT/.local/tracelab.db}"
 
 mkdir -p .local

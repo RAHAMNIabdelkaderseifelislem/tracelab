@@ -65,6 +65,7 @@ status and the client action:
 | --- | --- | --- | --- |
 | `invalid_payload` | 400 | Schema violation | Fix; do not retry |
 | `payload_too_large` | 413 | Body/item limit exceeded | Split the batch |
+| `database_busy` | 503 | A transient database condition (SQLite's single writer, a Postgres restart) | Retry after `Retry-After` (1 s); the SDK already retries once |
 | `unauthorized` | 401 | Missing/invalid credential | Refresh or fix key |
 | `forbidden` | 403 | Authenticated but not permitted | Use a differently scoped key |
 | `project_mismatch` | 403 | Key doesn't cover the payload project | Fix configuration |
@@ -188,10 +189,50 @@ Scope `scores:write`. Used by SDK calls to `score()` and by external evaluators.
 
 `value` outside `0..1` ⇒ `400 invalid_payload` (the scale is not negotiable).
 
+#### v0.2.0 ingest rules worth stating
+
+- **A batch must be unambiguous.** Two traces with the same id, or two spans with
+  the same id, inside one request ⇒ `400 invalid_payload` naming the second
+  occurrence (`traces.1.id`). The reference kept the last copy silently; a client
+  that batched a retry with a changed payload replaced data with no signal. The
+  same id in *two* requests is an idempotent replay and is still accepted.
+- **A body over 8 MiB is refused with `413 payload_too_large`** before parsing,
+  declared length or chunked (`TRACELAB_MAX_REQUEST_BYTES`). Batch ceilings
+  (200 traces, 500 spans per trace, 500 scores) bound the parsed side.
+- **Payloads are redacted on ingest.** The same fields the SDK redacts are
+  re-scrubbed server-side; a raw client cannot store a provider key, a bearer
+  token or a card number.
+
 ### 4.4 `POST /v1/ingest/otlp/v1/traces`
 
 Scope `ingest:write`. Accepts OTLP/HTTP JSON; maps GenAI semantic conventions to
 spans. Mapping table is published and fixture-tested (`test_otlp_mapping.py`).
+
+### 4.4b `POST /v1/jobs` and `GET /v1/jobs`
+
+Background work, scoped to the caller's organisation. A job names its target in
+`payload`; the target is resolved **inside the caller's org** before the job is
+stored (`404` if it is not there — the same answer as any other unknown id, so a
+foreign id is not a probe), and the worker re-checks the job's organisation
+against the target's before writing.
+
+```json
+POST /v1/jobs  {"kind": "trace.reprice", "payload": {"traceId": "trc_…"}}
+             → 202 {"id": "job_…", "kind": "trace.reprice", "status": "queued"}
+
+GET  /v1/jobs
+             → {"items": [{
+                   "id": "job_…", "kind": "trace.reprice", "status": "succeeded",
+                   "attempts": 1, "maxAttempts": 5,
+                   "payload": {"traceId": "trc_…"},
+                   "lastError": null, "createdAt": "…", "runAt": "…"
+                 }]}
+```
+
+`payload` is echoed because a queue whose rows do not say what they acted on is
+a black box with a status light: an operator could see `failed` and not know
+which record. A job refused for tenancy reasons is failed **permanently** — a
+retry cannot change an authorisation outcome.
 
 ### 4.5 `GET /v1/ingest/limits`
 

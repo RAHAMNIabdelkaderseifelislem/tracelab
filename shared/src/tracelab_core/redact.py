@@ -7,9 +7,10 @@ one copy too many, which is why the fixture exists: it fails loudly the day
 someone edits one side only.
 
 Redaction runs **client-side** in the SDK before export so secrets never leave
-the application process. The server applies it again on ingest as defence in
-depth: a payload that reached the database unredacted is an incident, and the
-second pass costs microseconds.
+the application process. The server applies the same policy again on ingest
+(`TRACELAB_SERVER_REDACTION`, on by default) as defence in depth: the API is
+reachable without the SDK, and a payload that reached the database unredacted is
+an incident. The second pass costs microseconds.
 """
 
 from __future__ import annotations
@@ -45,6 +46,49 @@ _SECRET_VALUE_PATTERNS: Final = [
     re.compile(r"(Basic\s+)[A-Za-z0-9+/=]{12,}", re.IGNORECASE),
 ]
 
+#: Payment-card numbers. A regex cannot check the Luhn digit, so the pattern
+#: only finds *candidates* and the checksum decides. Added after a review found
+#: a PAN stored verbatim by a raw ingest; both SDKs carry the same rule and the
+#: corpus test pins it.
+#:
+#: Only 15 and 16 digit candidates are considered - the lengths of essentially
+#: every card in circulation. Wider bands would eat data: a 13-digit epoch in
+#: milliseconds and a 14-digit compact timestamp both pass Luhn about one time
+#: in ten, and a 19-digit snowflake id likewise. A card number that is written
+#: with 13-14 or 17-19 digits is therefore missed, deliberately, and the corpus
+#: test records that boundary rather than pretending otherwise.
+_CARD_CANDIDATE: Final = re.compile(r"\b(?:\d[ -]?){14,15}\d\b")
+
+
+def _luhn_valid(digits: str) -> bool:
+    total = 0
+    for index, char in enumerate(reversed(digits)):
+        value = int(char)
+        if index % 2 == 1:
+            value *= 2
+            if value > 9:
+                value -= 9
+        total += value
+    return total % 10 == 0
+
+
+def redact_card_numbers(text: str, replacement: str = REDACTED) -> str:
+    """Replace Luhn-valid 15- and 16-digit sequences with ``replacement``.
+
+    A long numeric id that happens to satisfy the checksum is redacted too - one
+    in ten. That is the trade: a stored card number is an incident, a redacted
+    order id is an annoyance.
+    """
+
+    def substitute(match: re.Match[str]) -> str:
+        digits = re.sub(r"\D", "", match.group(0))
+        if len(digits) in {15, 16} and _luhn_valid(digits):
+            return replacement
+        return match.group(0)
+
+    return _CARD_CANDIDATE.sub(substitute, text)
+
+
 DEFAULT_MAX_STRING: Final = 10_000
 DEFAULT_MAX_DEPTH: Final = 8
 DEFAULT_MAX_ARRAY: Final = 100
@@ -68,6 +112,7 @@ def redact_string(value: str, *, max_string_length: int = DEFAULT_MAX_STRING) ->
     out = value
     for pattern in (*_SECRET_VALUE_PATTERNS,):
         out = _apply(pattern, out, REDACTED)
+    out = redact_card_numbers(out)
     if len(out) > max_string_length:
         out = f"{out[:max_string_length]}…[truncated {len(out) - max_string_length} chars]"
     return out

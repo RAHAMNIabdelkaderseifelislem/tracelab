@@ -25,8 +25,10 @@ from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session
 from tracelab_core.clock import now, parse_iso, to_iso
 from tracelab_core.ids import new_id
+from tracelab_core.redact import redact
 
-from tracelab_server.core.errors import forbidden, not_found
+from tracelab_server.config import get_settings
+from tracelab_server.core.errors import forbidden, invalid_payload, not_found
 from tracelab_server.core.shaping import project_stats, to_trace_list_item
 from tracelab_server.db.models import Score, Span, Trace
 from tracelab_server.tenancy.service import AuthContext
@@ -220,8 +222,61 @@ def _trace_status(session: Session, trace_id: str, metadata: dict[str, Any] | No
     return "error" if (metadata or {}).get("error") else "ok"
 
 
+def _redacted(value: Any) -> Any:
+    """Apply the SDK's redaction policy to a payload field.
+
+    Exactly the fields the SDK redacts (trace input/output/metadata, span
+    input/output/attributes), so a payload posted through the SDK and the same
+    payload posted raw are stored identically. Error messages are left alone,
+    as they are in the SDK.
+    """
+    if value is None or not get_settings().server_redaction:
+        return value
+    return redact(value)
+
+
+def validate_unique_ids(traces: list[dict[str, Any]]) -> None:
+    """Reject a batch that names the same trace or span twice.
+
+    Both implementations used to accept it and keep the last copy, which means a
+    client that batched a retry with a changed payload replaced data with no
+    signal. A duplicate inside one request is a client bug; say so instead of
+    guessing. The same id in two *requests* is an idempotent replay and stays
+    accepted.
+    """
+    issues: list[dict[str, str]] = []
+    seen_traces: dict[str, int] = {}
+    seen_spans: dict[str, int] = {}
+    for index, trace in enumerate(traces):
+        trace_id = str(trace.get("id", ""))
+        if trace_id in seen_traces:
+            issues.append(
+                {
+                    "path": f"traces.{index}.id",
+                    "message": f"Duplicate trace id {trace_id!r}; also at "
+                    f"traces.{seen_traces[trace_id]}.id",
+                }
+            )
+        else:
+            seen_traces[trace_id] = index
+        for span_index, span in enumerate(trace.get("spans") or []):
+            span_id = str(span.get("id", ""))
+            if span_id in seen_spans:
+                issues.append(
+                    {
+                        "path": f"traces.{index}.spans.{span_index}.id",
+                        "message": f"Duplicate span id {span_id!r} in this batch",
+                    }
+                )
+            else:
+                seen_spans[span_id] = index
+    if issues:
+        raise invalid_payload(issues)
+
+
 def ingest_traces(session: Session, ctx: AuthContext, traces: list[dict[str, Any]]) -> int:
     """Upsert traces and their spans. Returns how many traces were accepted."""
+    validate_unique_ids(traces)
     for trace in traces:
         trace_id = trace["id"]
         trace_ts = parse_iso(trace["timestamp"])
@@ -234,9 +289,9 @@ def ingest_traces(session: Session, ctx: AuthContext, traces: list[dict[str, Any
             "session_id": trace.get("sessionId"),
             "user_id": trace.get("userId"),
             "tags": list(trace.get("tags") or []),
-            "metadata_": trace.get("metadata"),
-            "input": trace.get("input"),
-            "output": trace.get("output"),
+            "metadata_": _redacted(trace.get("metadata")),
+            "input": _redacted(trace.get("input")),
+            "output": _redacted(trace.get("output")),
             "release": trace.get("release"),
             "environment": trace.get("environment"),
             "bookmarked": bool(trace.get("bookmarked") or False),
@@ -264,11 +319,11 @@ def ingest_traces(session: Session, ctx: AuthContext, traces: list[dict[str, Any
                     "level": span.get("level"),
                     "model": span.get("model"),
                     "provider": span.get("provider"),
-                    "input": span.get("input"),
-                    "output": span.get("output"),
+                    "input": _redacted(span.get("input")),
+                    "output": _redacted(span.get("output")),
                     "usage": usage,
                     "cost_usd": raw_cost,
-                    "attributes": span.get("attributes"),
+                    "attributes": _redacted(span.get("attributes")),
                     "error": span.get("error"),
                 },
                 ctx,

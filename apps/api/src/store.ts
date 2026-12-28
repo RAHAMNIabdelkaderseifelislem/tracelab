@@ -8,6 +8,8 @@
 import type { EvalRun, Score, TraceWithSpans } from '@tracelab/core';
 import { sumCost } from '@tracelab/core';
 
+import { nowMs } from './clock.js';
+
 export interface TraceListItem {
   id: string;
   projectId: string;
@@ -242,7 +244,7 @@ export class MemoryStore implements Store {
   }
 
   async stats(projectId: string, windowHours = 24): Promise<ProjectStats> {
-    const since = Date.now() - windowHours * 3_600_000;
+    const since = nowMs() - windowHours * 3_600_000;
     const traces = [...this.traces.values()]
       .filter((trace) => trace.projectId === projectId)
       .filter((trace) => Date.parse(trace.timestamp) >= since)

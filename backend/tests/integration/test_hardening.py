@@ -12,6 +12,8 @@ change has to decide about them consciously.
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi.testclient import TestClient
 from tracelab_core.cost import round_half_up
 
@@ -174,3 +176,147 @@ def test_round_half_up_is_not_bankers_rounding() -> None:
     # divergence from the reference.
     assert round_half_up(1.005, 2) == 1.0
     assert round_half_up(1.045, 2) == 1.05
+
+
+# ---------------------------------------------------------------------------
+# Server-side redaction: the API is reachable without the SDK
+# ---------------------------------------------------------------------------
+
+CARD = "card 4111 1111 1111 1111"
+BEARER = "Authorization: Bearer abcdefghijklmnopqrstuvwxyz"
+
+
+def test_a_raw_ingest_cannot_store_a_credential(client: TestClient, auth: dict[str, str]) -> None:
+    """Direct POST = no SDK = the server has to redact, or the docs are lying."""
+    payload = trace("trc_secret", name="raw client")
+    payload["input"] = {"prompt": f"my {CARD}"}
+    payload["metadata"] = {"api_key": "sk-abcdefghijklmnopqrstuvwx"}
+    payload["spans"][0]["input"] = f"send {BEARER}"
+    payload["spans"][0]["attributes"] = {"password": "hunter2", "safe": "keep-me"}
+    assert client.post("/v1/ingest", json={"traces": [payload]}, headers=auth).status_code == 202
+
+    detail = client.get("/v1/traces/trc_secret", headers=auth).json()["trace"]
+    stored = str(detail)
+    assert "4111 1111 1111 1111" not in stored
+    assert "abcdefghijklmnopqrstuvwxyz" not in stored
+    assert "sk-abcdefghijklmnopqrstuvwx" not in stored
+    assert "hunter2" not in stored
+    assert "[REDACTED]" in stored
+    # Redaction is not a blunt eraser: untouched content survives.
+    assert detail["spans"][0]["attributes"]["safe"] == "keep-me"
+
+
+def test_redaction_matches_the_sdk_for_the_same_payload(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    """A payload posted raw and the same payload posted through the SDK agree."""
+    from tracelab_core.redact import redact
+
+    raw = trace("trc_agree")
+    raw["input"] = {"api_key": "sk-abcdefghijklmnopqrstuvwx", "note": "keep"}
+    client.post("/v1/ingest", json={"traces": [raw]}, headers=auth)
+    detail = client.get("/v1/traces/trc_agree", headers=auth).json()["trace"]
+    assert detail["input"] == redact(raw["input"])
+
+
+# ---------------------------------------------------------------------------
+# Duplicate ids inside one batch: refused, not silently last-write-wins
+# ---------------------------------------------------------------------------
+
+
+def test_duplicate_trace_ids_in_one_batch_are_refused(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    batch = [trace("trc_dup", name="first"), trace("trc_dup", name="second")]
+    response = client.post("/v1/ingest", json={"traces": batch}, headers=auth)
+    assert response.status_code == 400, response.text
+    body = response.json()
+    assert body["error"] == "invalid_payload"
+    assert body["issues"][0]["path"] == "traces.1.id"
+    # Nothing was written: a rejected batch is not half-applied.
+    assert client.get("/v1/traces/trc_dup", headers=auth).status_code == 404
+
+
+def test_duplicate_span_ids_in_one_batch_are_refused(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    first = trace("trc_dup_a")
+    second = trace("trc_dup_b")
+    second["spans"][0]["id"] = first["spans"][0]["id"]
+    response = client.post("/v1/ingest", json={"traces": [first, second]}, headers=auth)
+    assert response.status_code == 400, response.text
+    assert response.json()["issues"][0]["path"] == "traces.1.spans.0.id"
+
+
+def test_the_same_trace_in_two_requests_is_still_an_idempotent_replay(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    payload = trace("trc_replay")
+    assert client.post("/v1/ingest", json={"traces": [payload]}, headers=auth).status_code == 202
+    assert client.post("/v1/ingest", json={"traces": [payload]}, headers=auth).status_code == 202
+    listed = client.get("/v1/traces", headers=auth, params={"search": "trc_replay"}).json()
+    assert len(listed["items"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# The job queue says what it did
+# ---------------------------------------------------------------------------
+
+
+def test_a_job_reports_its_payload(client: TestClient, auth: dict[str, str]) -> None:
+    _ingest(client, auth, 1)
+    created = client.post(
+        "/v1/jobs",
+        json={"kind": "trace.reprice", "payload": {"traceId": "trc_page_000"}},
+        headers=auth,
+    )
+    assert created.status_code == 202
+    jobs = client.get("/v1/jobs", headers=auth).json()["items"]
+    job = next(item for item in jobs if item["id"] == created.json()["id"])
+    assert job["payload"] == {"traceId": "trc_page_000"}
+    assert job["status"] == "queued"
+    assert job["maxAttempts"] >= 1
+    assert job["runAt"]
+
+
+def test_a_chunked_body_is_bounded_too(client: TestClient, auth: dict[str, str]) -> None:
+    """`Transfer-Encoding: chunked` has no content-length to check.
+
+    The first version of this cap only looked at the declared length, so a
+    chunked upload walked past it. The limit is enforced while reading.
+    """
+
+    def chunks() -> Any:
+        yield b'{"traces": ['
+        for _ in range(9):
+            yield b" " * (1024 * 1024)
+
+    response = client.post(
+        "/v1/ingest",
+        content=chunks(),
+        headers={**auth, "content-type": "application/json"},
+    )
+    assert response.status_code == 413, response.status_code
+    assert response.json()["error"] == "payload_too_large"
+
+
+def test_a_busy_database_is_a_503_not_a_500(
+    client: TestClient, auth: dict[str, str], monkeypatch: Any
+) -> None:
+    """SQLite has one writer; the dev stack has two processes.
+
+    Losing that race used to be a 500 - "this request is broken" - when it is a
+    retryable condition. The SDK already retries; it needs to know it may.
+    """
+    from sqlalchemy.exc import OperationalError
+
+    from tracelab_server.telemetry import service
+
+    def boom(*_args: Any, **_kwargs: Any) -> Any:
+        raise OperationalError("SELECT 1", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(service, "list_traces", boom)
+    response = client.get("/v1/traces", headers=auth)
+    assert response.status_code == 503, response.text
+    assert response.json()["error"] == "database_busy"
+    assert response.headers["retry-after"] == "1"

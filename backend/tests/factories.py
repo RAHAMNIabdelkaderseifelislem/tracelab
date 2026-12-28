@@ -1,8 +1,29 @@
-"""Payload builders. One place to change a timestamp format or a span shape."""
+"""Payload builders. One place to change a timestamp format or a span shape.
+
+Timestamps are relative to *now*, not to a fixed date. They used to be pinned to
+2026-12-27T10:00Z, which made every window test a time bomb: the statistics
+endpoint looks back 24 hours, so the suite started failing at 10:00 the next day
+with no code change. A test that depends on what time it is run is not a test.
+"""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
+
+from tracelab_core.clock import to_iso
+
+#: Hour-aligned so a run cannot straddle a boundary mid-test; one hour back so
+#: "recent" is unambiguous whatever the timezone of the reader.
+_BASE: datetime = datetime.now(UTC).replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+
+
+def at_offset(offset_seconds: float) -> str:
+    """An ISO timestamp ``offset_seconds`` after the shared base."""
+    return to_iso(_BASE + timedelta(seconds=offset_seconds))
+
+
+_at = at_offset
 
 
 def span(
@@ -16,14 +37,14 @@ def span(
     duration_ms: int = 1000,
     cost: float | None = 0.001,
 ) -> dict[str, Any]:
-    start_time = start or f"2026-12-27T10:00:0{index}.000Z"
+    start_time = start or _at(index)
     return {
         "id": f"spn_{trace_id}_{index}",
         "traceId": trace_id,
         "name": name or f"step-{index}",
         "type": "llm" if model else "tool",
         "startTime": start_time,
-        "endTime": f"2026-12-27T10:00:0{index + 1}.000Z",
+        "endTime": _at(index + 1),
         "durationMs": duration_ms,
         "status": status,
         "model": model,
@@ -40,13 +61,13 @@ def trace(
     spans: int = 1,
     tags: list[str] | None = None,
     model: str = "gpt-4o",
-    timestamp: str = "2026-12-27T10:00:00.000Z",
+    timestamp: str = "",
 ) -> dict[str, Any]:
     return {
         "id": trace_id,
         "projectId": "parity",
         "name": name,
-        "timestamp": timestamp,
+        "timestamp": timestamp or _at(0),
         "tags": tags or [],
         "sessionId": "ses_1",
         "userId": "usr_1",
@@ -55,7 +76,7 @@ def trace(
 
 
 def error_trace(trace_id: str) -> dict[str, Any]:
-    payload = trace(trace_id, name="broken", timestamp="2026-12-27T10:01:00.000Z")
+    payload = trace(trace_id, name="broken", timestamp=_at(60))
     payload["spans"][0]["status"] = "error"
     payload["spans"][0]["error"] = {"type": "ValueError", "message": "boom"}
     return payload

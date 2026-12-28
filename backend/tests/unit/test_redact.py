@@ -62,3 +62,37 @@ def test_cycles_are_replaced_not_fatal() -> None:
     cyclic: dict[str, object] = {}
     cyclic["self"] = cyclic
     assert redact(cyclic) == {"self": "[CIRCULAR]"}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "card 4111 1111 1111 1111 ok",
+        "pan 4111111111111111 ok",
+        "amex 378282246310005 ok",
+        "mc 5555555555554444 ok",
+    ],
+)
+def test_payment_card_numbers_are_redacted(value: str) -> None:
+    """Same corpus as ``packages/core/test/redact.test.ts``.
+
+    Added in review: a raw ingest stored a PAN verbatim, and no rule in either
+    SDK caught it. Both carry a Luhn-checked candidate pattern now.
+    """
+    assert REDACTED in redact_string(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "at 1798446304220 ok",  # 13 digits: epoch in milliseconds
+        "ts 20261228090001 ok",  # 14 digits: compact timestamp
+        "id 1234567890123456789 ok",  # 19 digits: snowflake id
+        "order 1234567890123456 ok",  # 16 digits, fails the checksum
+        "ts 2026-12-28T09:00:01.000Z ok",
+        "call 555-0100 ok",
+    ],
+)
+def test_card_like_values_that_are_not_cards_are_kept(value: str) -> None:
+    """The boundary, recorded rather than hidden: no false positives here."""
+    assert redact_string(value) == value

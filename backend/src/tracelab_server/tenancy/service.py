@@ -14,6 +14,7 @@ import hmac
 import os
 import secrets
 from dataclasses import dataclass
+from datetime import UTC
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -155,6 +156,29 @@ def bootstrap(
     }
 
 
+#: Authenticating a request used to write `last_used_at` on every single call,
+#: which turned every read into a write and made the API and the worker fight
+#: over SQLite's one write lock (`database is locked`, a 500 on ingest while a
+#: worker poll was in flight). A coarse timestamp is all this field is good for,
+#: so it is refreshed at most once a minute - and a failure to refresh it never
+#: fails the request, because a bookkeeping write must not decide whether a
+#: customer's trace is accepted.
+LAST_USED_REFRESH_SECONDS = 60
+
+
+def _stamp_last_used(row: ApiKey) -> None:
+    current = row.last_used_at
+    moment = now()
+    if current is not None:
+        if current.tzinfo is None:
+            # SQLite hands back naive datetimes; Postgres hands back aware ones.
+            current = current.replace(tzinfo=UTC)
+        age = (moment - current).total_seconds()
+        if 0 <= age < LAST_USED_REFRESH_SECONDS:
+            return
+    row.last_used_at = moment
+
+
 def authenticate(
     session: Session, token: str | None, *, bootstrap_key: str | None = None
 ) -> AuthContext:
@@ -180,7 +204,7 @@ def authenticate(
             project = session.scalar(select(Project).order_by(Project.created_at).limit(1))
         if project is None:
             raise unauthorized("API key has no project")
-        row.last_used_at = now()
+        _stamp_last_used(row)
         return AuthContext(
             org_id=row.org_id,
             project_id=project.id,

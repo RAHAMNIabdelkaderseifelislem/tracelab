@@ -89,24 +89,31 @@ def run_once(worker_id: str | None = None) -> int:
         session.commit()
         for job in jobs:
             handler = HANDLERS.get(job.kind)
+            # Read the id *now*. After a failed flush the session is poisoned -
+            # every attribute access tries to reload and raises
+            # PendingRollbackError - so the handler must not touch `job` before
+            # it has been recovered.
+            job_id = job.id
             try:
                 if handler is None:
                     raise ValueError(f"no handler for {job.kind}")
                 result = handler(session, job)
                 queue.complete(session, job)
-                logger.info("job_succeeded", extra={"job_id": job.id, "result": result})
+                logger.info("job_succeeded", extra={"job_id": job_id, "result": result})
             except JobScopeError as exc:
                 # Permanent: the payload names a record this organisation does
                 # not own. Retrying cannot change that.
-                logger.warning("job_refused", extra={"job_id": job.id, "reason": str(exc)})
                 session.rollback()
-                job = session.get(Job, job.id) or job
-                queue.bury(session, job, f"{type(exc).__name__}: {exc}")
+                logger.warning("job_refused", extra={"job_id": job_id, "reason": str(exc)})
+                refreshed = session.get(Job, job_id)
+                if refreshed is not None:
+                    queue.bury(session, refreshed, f"{type(exc).__name__}: {exc}")
             except Exception as exc:
-                logger.exception("job_failed", extra={"job_id": job.id})
                 session.rollback()
-                job = session.get(Job, job.id) or job
-                queue.fail(session, job, f"{type(exc).__name__}: {exc}")
+                logger.exception("job_failed", extra={"job_id": job_id})
+                refreshed = session.get(Job, job_id)
+                if refreshed is not None:
+                    queue.fail(session, refreshed, f"{type(exc).__name__}: {exc}")
             session.commit()
             ran += 1
     return ran
@@ -127,7 +134,15 @@ def run_forever(stop_after: int | None = None) -> None:
     batches = 0
     logger.info("worker_started", extra={"poll_seconds": settings.worker_poll_seconds})
     while running:
-        ran = run_once()
+        try:
+            ran = run_once()
+        except Exception:
+            # A transient database error - SQLite's write lock, a dropped
+            # Postgres connection - must not take the worker down with it: the
+            # loop is the thing that recovers, so the loop is the thing that
+            # survives. The failed batch is retried on the next poll.
+            logger.exception("worker_batch_failed")
+            ran = 0
         batches += 1
         if stop_after is not None and batches >= stop_after:
             break

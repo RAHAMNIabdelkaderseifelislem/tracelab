@@ -104,7 +104,29 @@ Neither is exercised by the fixture, and neither weakens parity on it:
 | Input | Reference | Python | Why |
 |---|---|---|---|
 | `GET /v1/traces?from=not-a-date` | `200`, filter ignored | `400 invalid_payload` | Silently ignoring a filter returns the wrong rows |
-| body over 8 MiB | parsed | `413 payload_too_large` | The reference will parse a 5 MiB span; batches are bounded, bytes were not |
+| body over 8 MiB, declared or chunked | parsed | `413 payload_too_large` | The reference will parse a 5 MiB span; batches are bounded, bytes were not |
+| duplicate trace/span id inside one batch | last copy wins, `202` | `400 invalid_payload` | An ambiguous batch is a client bug; overwriting silently loses data |
+
+### The gate does not expire
+
+The fixture's traces are stamped `2026-12-27T10:00Z` and one step asks for the
+*default* statistics window — 24 hours. Measured from a real clock that step is
+correct for exactly one day: on 2026-12-28 the gate failed with
+`traceCount 0 != 2` on **both** implementations, which is a statement about the
+calendar, not about parity. Both servers now read `TRACELAB_FIXED_NOW`, and the
+harness pins it to `2026-12-27T10:05:00.000Z` — after the fixture's data, before
+the end of its window. Python: `tracelab_core.clock.now()`. TypeScript:
+`apps/api/src/clock.ts`. Start a server by hand to compare against it and you
+must set the same variable; the harness does it for you when it starts them.
+
+Two more behaviours the fixture happens to be blind to, so they carry their own
+tests instead of a golden step:
+
+- **Ingest redaction.** The server re-applies the SDK's policy, and the fixture
+  never reads back a secret-bearing field (step 16 reads `trc_parity_2`, whose
+  payload carries no credential). If a future step does read one back, the gate
+  will fail on purpose: that is the moment to record the divergence here.
+- **Job payloads in `GET /v1/jobs`.** The fixture has no job steps.
 
 Two more are now *identical* to the reference and were divergences until the
 review fixed them: `limit<=0` (both return 50) and LIKE metacharacters in

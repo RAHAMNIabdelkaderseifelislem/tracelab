@@ -44,6 +44,17 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
+
+#: The instant both implementations are told it is, while the fixture runs.
+#:
+#: The fixture's traces are stamped 2026-12-27T10:00Z and one step asks for the
+#: *default* statistics window (24 hours). Measured from a real clock, that step
+#: is only correct for a day after the fixture was written - the gate failed on
+#: 2026-12-28 for no reason but the date. Both servers read
+#: ``TRACELAB_FIXED_NOW`` (Python: `tracelab_core.clock`, TypeScript:
+#: `apps/api/src/clock.ts`), so the comparison is about behaviour, not about
+#: when it runs.
+FIXTURE_NOW = "2026-12-27T10:05:00.000Z"
 FIXTURE = Path(__file__).resolve().parent / "fixture.json"
 GOLDEN = Path(__file__).resolve().parent / "golden" / "parity.json"
 
@@ -231,6 +242,7 @@ def start_python(port: int, api_key: str, database_url: str) -> tuple[subprocess
         "TRACELAB_PORT": str(port),
         "TRACELAB_HOST": "127.0.0.1",
         "TRACELAB_LOG_LEVEL": "WARNING",
+        "TRACELAB_FIXED_NOW": FIXTURE_NOW,
     }
     subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
@@ -338,6 +350,7 @@ def main() -> int:
                     "HOST": "127.0.0.1",
                     "TRACELAB_STORE": "memory",
                     "TRACELAB_API_KEY": ts_key,
+                    "TRACELAB_FIXED_NOW": FIXTURE_NOW,
                 },
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

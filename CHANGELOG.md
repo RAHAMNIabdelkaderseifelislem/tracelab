@@ -109,6 +109,50 @@ identical responses, and CI fails the build if it does not.
   successful retry 100 ms later. The exporter now holds scores whose trace it has
   not yet exported (and releases them if the trace never lands).
 
+### Closed after the review
+
+- **Redaction now happens on ingest too.** The API re-applies the SDK's policy to
+  trace input/output/metadata and span input/output/attributes, so a raw
+  `POST /v1/ingest` cannot persist a credential. The policy gained payment-card
+  detection (15-16 digits, Luhn-checked) in **both** implementations, with the
+  same corpus on each side; `TRACELAB_SERVER_REDACTION=false` turns the second
+  pass off for a deployment that needs byte-exact payloads.
+- `POST /v1/ingest` refuses a batch that names the same trace or span twice
+  (`400 invalid_payload`), instead of silently keeping the last copy. The same id
+  in two requests is still an idempotent replay.
+- `GET /v1/jobs` echoes each job's `payload`, `maxAttempts` and `runAt`, so an
+  operator can tell what a job acted on.
+- The 8 MiB body cap now holds for chunked uploads too: the previous version
+  only read `content-length`, so `Transfer-Encoding: chunked` walked past it.
+  It is a pure-ASGI middleware that reads the body before the application does.
+- `scripts/dev.sh` no longer ships a literal default API key: a local key is
+  generated once and remembered in git-ignored `.local/dev.key`.
+- Test timestamps are relative to the clock. The factories were pinned to
+  `2026-12-27T10:00Z`, which made every window test a time bomb — the suite
+  started failing the next day at 10:00 with no code change.
+- **The parity gate no longer expires.** The fixture asks for a *default*
+  24-hour statistics window over traces stamped the day before; on 2026-12-28 it
+  failed with `traceCount 0 != 2` on both implementations, which says nothing
+  about parity. Both servers now honour `TRACELAB_FIXED_NOW` (Python
+  `tracelab_core.clock`, TypeScript `apps/api/src/clock.ts`) and the harness pins
+  it just after the fixture's data.
+
+- **The dev stack no longer fails under its own concurrency.** Running the API and
+  the worker against one SQLite file produced `database is locked` and a 500 on
+  ingest (and, once, a score 404 because its trace had failed to land). Four
+  causes, four fixes: authentication wrote `last_used_at` on *every* request,
+  turning every read into a write (now refreshed at most once a minute); a
+  read-then-write transaction cannot be upgraded once another process commits
+  (SQLite transactions now open `BEGIN IMMEDIATE`); the busy timeout was unset
+  (now 5 s); and a failed job was logged through a session that had already been
+  rolled back, which raised `PendingRollbackError` and killed the worker process
+  (the id is captured first, the session is rolled back before it is read, and
+  the poll loop survives a failed batch instead of dying with it).
+- A transient database condition answers **503 `database_busy`** with
+  `Retry-After: 1`, not 500. Both the auth path and the handlers translate it,
+  because "the database was busy" is retryable and "this request is broken" is
+  not.
+
 ### Tests
 
 - Added `backend/tests/integration/test_hardening.py`. The review's mutation
@@ -116,7 +160,10 @@ identical responses, and CI fails the build if it does not.
   p95, to half-up rounding or to LIKE escaping; each of those mutations now
   fails a named test. The same pass added assertions for `p50LatencyMs`,
   `p95LatencyMs`, `totalCostUsd`, a forged cross-tenant job the worker must
-  refuse, and a job whose target does not resolve in the caller's org.
+  refuse, and a job whose target does not resolve in the caller's org. Also
+  pinned: redaction of a raw ingest (and that it agrees with the SDK), duplicate
+  ids in one batch, the chunked body cap, the job payload echo, the 503 on a busy
+  database, and four concurrent writers on one SQLite file.
 
 ## [0.1.1] - 2026-12-27
 

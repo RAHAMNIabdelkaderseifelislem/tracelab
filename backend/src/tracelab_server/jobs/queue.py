@@ -157,8 +157,11 @@ def list_recent(session: Session, *, org_id: str | None, limit: int = 20) -> lis
             "kind": job.kind,
             "status": job.status,
             "attempts": job.attempts,
+            "maxAttempts": job.max_attempts,
+            "payload": job.payload,
             "lastError": job.last_error,
             "createdAt": to_iso(job.created_at),
+            "runAt": to_iso(job.run_at),
         }
         for job in session.scalars(stmt).all()
     ]

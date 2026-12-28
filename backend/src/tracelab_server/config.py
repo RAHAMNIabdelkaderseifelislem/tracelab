@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     #: Largest accepted request body, in bytes. The reference has no limit; this
     #: is a deliberate hardening difference (see PARITY.md).
     max_request_bytes: int = 8 * 1024 * 1024
+    #: Re-run the SDK's redaction policy server-side on ingest (defence in
+    #: depth). On by default: the API is reachable without the SDK, and a
+    #: credential posted by a raw client used to be stored verbatim. It can be
+    #: turned off for a deployment that must store payloads byte-for-byte, and
+    #: `SECURITY_MODEL.md` §6.2 explains what that costs.
+    server_redaction: bool = True
     #: Background jobs.
     worker_poll_seconds: float = 1.0
     worker_batch: int = 10

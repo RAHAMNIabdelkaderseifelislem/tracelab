@@ -23,10 +23,36 @@ _factories: dict[str, sessionmaker[Session]] = {}
 def _apply_sqlite_pragmas(engine: Engine) -> None:
     @event.listens_for(engine, "connect")
     def _set_pragmas(dbapi_connection: object, _record: object) -> None:
+        # No implicit BEGIN: the transaction is opened explicitly in `_begin`
+        # below, as `BEGIN IMMEDIATE`.
+        dbapi_connection.isolation_level = None  # type: ignore[attr-defined]
         cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA journal_mode=WAL")
+        # The dev stack runs the API and a worker against one SQLite file. Both
+        # write, and SQLite refuses a second writer immediately unless it is told
+        # to wait - which surfaced as `OperationalError: database is locked` and
+        # a 500 on score ingest while a worker poll was in flight. Five seconds
+        # of patience is the documented remedy; Postgres, which is what CI and
+        # Docker use, never takes this path.
+        cursor.execute("PRAGMA busy_timeout=5000")
         cursor.close()
+
+    @event.listens_for(engine, "begin")
+    def _begin(connection: object) -> None:
+        """Open every SQLite transaction as ``BEGIN IMMEDIATE``.
+
+        The dev stack runs the API and a worker against one file. A transaction
+        that reads first and writes later - authentication reads a key and then
+        stamps ``last_used_at`` - takes a read snapshot, and if another process
+        commits in between, SQLite refuses the upgrade with ``SQLITE_BUSY``
+        *immediately*: the busy timeout does not apply, because waiting could
+        deadlock. That surfaced as `database is locked` and a 500 on ingest while
+        the worker was polling. Taking the write lock up front removes the
+        upgrade entirely; writers queue instead of failing. Postgres never takes
+        this path - it is the database CI and Docker use.
+        """
+        connection.exec_driver_sql("BEGIN IMMEDIATE")  # type: ignore[attr-defined]
 
 
 def create_db_engine(url: str | None = None, *, echo: bool = False) -> Engine:
@@ -37,7 +63,7 @@ def create_db_engine(url: str | None = None, *, echo: bool = False) -> Engine:
             target,
             echo=echo,
             future=True,
-            connect_args={"check_same_thread": False},
+            connect_args={"check_same_thread": False, "isolation_level": None},
             poolclass=StaticPool if ":memory:" in target else None,
         )
         _apply_sqlite_pragmas(engine)

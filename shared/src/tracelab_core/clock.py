@@ -7,10 +7,23 @@ implementation emits and the parity harness compares the two literally.
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime, timedelta
 
 
 def now() -> datetime:
+    """The current instant, unless the clock is pinned.
+
+    ``TRACELAB_FIXED_NOW`` pins it for the parity harness and for tests: a
+    statistics window is measured from *now*, so a recorded fixture stops being
+    "recent" the day after it is recorded and a time-based comparison becomes a
+    time bomb. The TypeScript side reads the same variable
+    (``apps/api/src/clock.ts``). Unset in production, where it would be a
+    footgun; CI and ``tools/parity`` are the only callers that set it.
+    """
+    fixed = os.environ.get("TRACELAB_FIXED_NOW")
+    if fixed:
+        return parse_iso(fixed)
     return datetime.now(tz=UTC)
 
 

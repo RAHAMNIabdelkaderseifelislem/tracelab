@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.factories import error_trace, trace
+from tests.factories import at_offset, error_trace, trace
 
 
 def ingest(client: TestClient, auth: dict[str, str], *traces: dict[str, Any]) -> Any:
@@ -35,8 +35,8 @@ def test_late_spans_extend_an_existing_trace(client: TestClient, auth: dict[str,
                 base["spans"][0],
                 id="spn_late",
                 name="late",
-                startTime="2026-12-27T10:00:05.000Z",
-                endTime="2026-12-27T10:00:06.000Z",
+                startTime=at_offset(5),
+                endTime=at_offset(6),
             )
         ],
     }
@@ -84,7 +84,7 @@ def test_filters_search_status_and_tags(client: TestClient, auth: dict[str, str]
 
 def test_cursor_pagination_walks_every_trace_once(client: TestClient, auth: dict[str, str]) -> None:
     for index in range(5):
-        ingest(client, auth, trace(f"trc_{index}", timestamp=f"2026-12-27T10:00:0{index}.000Z"))
+        ingest(client, auth, trace(f"trc_{index}", timestamp=at_offset(index)))
 
     seen: list[str] = []
     cursor = None

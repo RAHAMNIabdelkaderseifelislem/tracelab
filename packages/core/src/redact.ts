@@ -40,6 +40,42 @@ const SECRET_VALUE_PATTERNS: RegExp[] = [
 ];
 
 /**
+ * Payment-card numbers. A regex cannot check the Luhn digit, so this finds
+ * *candidates* and the checksum decides. Only 15- and 16-digit candidates are
+ * considered - the lengths of essentially every card in circulation - because
+ * wider bands eat data: a 13-digit epoch in milliseconds, a 14-digit compact
+ * timestamp and a 19-digit snowflake id each pass Luhn about one time in ten.
+ * A PAN written with 13-14 or 17-19 digits is therefore missed, deliberately;
+ * the corpus test in this package and the Python one record that boundary.
+ *
+ * Kept byte-identical to `shared/src/tracelab_core/redact.py`: the parity gate
+ * compares redacted payloads, and two policies is one policy too many.
+ */
+const CARD_CANDIDATE = /\b(?:\d[ -]?){14,15}\d\b/g;
+
+export function luhnValid(digits: string): boolean {
+  let total = 0;
+  const reversed = digits.split('').reverse();
+  for (let index = 0; index < reversed.length; index += 1) {
+    let value = Number(reversed[index]);
+    if (index % 2 === 1) {
+      value *= 2;
+      if (value > 9) value -= 9;
+    }
+    total += value;
+  }
+  return total % 10 === 0;
+}
+
+export function redactCardNumbers(input: string, replacement: string = REDACTED): string {
+  return input.replace(CARD_CANDIDATE, (match) => {
+    const digits = match.replace(/\D/g, '');
+    if (digits.length !== 15 && digits.length !== 16) return match;
+    return luhnValid(digits) ? replacement : match;
+  });
+}
+
+/**
  * Apply one pattern, preserving a capture group 1 when the pattern declares
  * one (prefix convention above).
  */
@@ -92,6 +128,7 @@ export function redactString(value: string, options: RedactionOptions = {}): str
   for (const pattern of options.valuePatterns ?? []) {
     out = applyPattern(out, pattern, replacement);
   }
+  out = redactCardNumbers(out, replacement);
   const max = options.maxStringLength ?? DEFAULT_MAX_STRING;
   if (out.length > max) {
     out = `${out.slice(0, max)}…[truncated ${out.length - max} chars]`;
