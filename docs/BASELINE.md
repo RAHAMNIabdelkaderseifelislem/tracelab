@@ -276,6 +276,14 @@ Fixed by making the extra the single source of truth — `pip install -e
 against either starlette — and the suite was re-run on a clean venv built exactly
 the way CI builds it before pushing.
 
+The second run fixed that and caught the next one: on the Postgres job the
+migration check ran against the same database the test suite had just migrated,
+so it refused to start (*database is not empty*). Reversibility can only be proven
+from empty, so CI now creates a dedicated `tracelab_migrations` database for it,
+and the script says why it refused instead of looking like a schema bug. Both
+failures were reproducible locally by running the jobs' steps in order — which is
+now the pre-push check.
+
 Not verified here, and why: the images themselves (no daemon — the `docker` job
 covers them), Vercel deployment (no CLI), and the new CI jobs (defined, first run
 on the pull request).

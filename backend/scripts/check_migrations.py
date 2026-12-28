@@ -67,7 +67,15 @@ def main() -> int:
 
     existing = tables() - {"alembic_version"}
     if existing:
-        print(f"database is not empty: {sorted(existing)}", file=sys.stderr)
+        # Reversibility can only be proven from empty, and a suite that already
+        # ran against this database leaves tables behind. Say so, because the
+        # failure looks like a schema bug otherwise.
+        print(
+            f"database is not empty: {sorted(existing)}\n"
+            "The migration check needs an empty database: point TRACELAB_DATABASE_URL at a "
+            "fresh one, or drop these tables first.",
+            file=sys.stderr,
+        )
         return 2
 
     print("1/4 upgrade head")

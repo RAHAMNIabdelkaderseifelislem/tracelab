@@ -150,8 +150,15 @@ jobs:
         working-directory: backend
         run: pytest tests -q
 
+      # A dedicated database: the test suite above already migrated
+      # `tracelab_ci`, and reversibility can only be proven from empty.
       - name: Migrations upgrade, compare with the models, downgrade
-        run: python backend/scripts/check_migrations.py
+        env:
+          TRACELAB_DATABASE_URL: postgresql+psycopg://tracelab:tracelab@127.0.0.1:5432/tracelab_migrations
+        run: |
+          PGPASSWORD=tracelab psql -h 127.0.0.1 -U tracelab -d postgres \
+            -c 'CREATE DATABASE tracelab_migrations'
+          python backend/scripts/check_migrations.py
 
   parity:
     name: parity (typescript vs python)
