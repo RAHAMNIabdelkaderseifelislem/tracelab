@@ -14,7 +14,10 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
     PYTHONDONTWRITEBYTECODE=1
 
-# Build tools are needed only while the wheels are built.
+# Build tools are needed only while the wheels are built. Versions come from the
+# base image's Debian snapshot on purpose: pinning build-essential would rot
+# against the python:3.13-slim tag, which is pinned by digest when it matters.
+# hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential \
  && rm -rf /var/lib/apt/lists/*
@@ -40,10 +43,11 @@ ENV PATH="/opt/venv/bin:$PATH" \
 
 RUN useradd --system --uid 10001 --create-home tracelab
 
+# The wheel carries alembic.ini and the revisions, so no source tree is copied
+# here: `tracelab-db upgrade` resolves them from the installed package.
 COPY --from=build /opt/venv /opt/venv
-COPY --from=build /repo/backend /app/backend
 
-WORKDIR /app/backend
+WORKDIR /app
 USER tracelab
 EXPOSE 8787
 

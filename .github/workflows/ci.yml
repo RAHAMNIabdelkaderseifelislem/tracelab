@@ -184,6 +184,40 @@ jobs:
       - name: Replay the shared fixture against both implementations
         run: python tools/parity/run.py --start-typescript --start-python
 
+  docker:
+    name: docker images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The image is what "one command" actually ships, so it is built and
+      # smoke-tested here rather than trusted. The smoke test starts the image's
+      # own CMD: migrations, tenancy provisioning, then uvicorn.
+      - name: Validate the compose file
+        env:
+          TRACELAB_BOOTSTRAP_API_KEY: ci-key
+        run: docker compose config -q
+
+      - name: Build the API image
+        run: docker build -f docker/api.Dockerfile -t tracelab/api:ci .
+
+      - name: Smoke test the API image
+        run: |
+          docker run -d --name tracelab-api-ci -p 8787:8787 \
+            -e TRACELAB_DATABASE_URL=sqlite+pysqlite:////tmp/ci.db \
+            -e TRACELAB_BOOTSTRAP_API_KEY=ci-key \
+            tracelab/api:ci
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8787/health > /tmp/health.json; then break; fi
+            sleep 1
+          done
+          cat /tmp/health.json
+          docker logs tracelab-api-ci
+          curl -sf http://127.0.0.1:8787/health | grep -q '"status":"ok"'
+
+      - name: Build the dashboard image
+        run: docker build -f docker/web.Dockerfile -t tracelab/web:ci .
+
   audit:
     name: dependency audit
     runs-on: ubuntu-latest

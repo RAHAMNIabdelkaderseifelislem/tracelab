@@ -6,6 +6,10 @@ WORKDIR /repo
 
 COPY package.json package-lock.json ./
 COPY apps/web/package.json ./apps/web/
+# `npm install`, not `npm ci`: this build context only carries apps/web's
+# manifest, so there is no workspace lockfile to install from. hadolint's DL3016
+# (pin versions) does not apply for the same reason - the manifest pins them.
+# hadolint ignore=DL3016
 RUN npm install --workspace @tracelab/web --include-workspace-root --ignore-scripts
 
 COPY apps/web ./apps/web

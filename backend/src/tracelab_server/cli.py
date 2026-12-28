@@ -24,8 +24,31 @@ from pathlib import Path
 
 from tracelab_server import VERSION
 
+#: Where `check_migrations.py` lives in a source checkout; absent in a wheel.
 ROOT = Path(__file__).resolve().parent.parent.parent
-ALEMBIC_ROOT = ROOT
+
+
+def _alembic_root() -> Path:
+    """The directory holding ``alembic.ini``.
+
+    Three layouts have to work: an editable install (``backend/``), a wheel
+    installed into a venv or the container (``tracelab_server/alembic.ini``), and
+    an operator pointing somewhere explicit. The first version of this used a
+    single ``__file__``-relative guess, which worked from the source tree and
+    failed in the image with "No 'script_location' key found in configuration".
+    """
+    package = Path(__file__).resolve().parent
+    candidates = []
+    override = os.environ.get("TRACELAB_ALEMBIC_ROOT")
+    if override:
+        candidates.append(Path(override))
+    candidates += [package, package.parents[1] if len(package.parents) > 1 else package]
+    for candidate in candidates:
+        if (candidate / "alembic.ini").is_file():
+            return candidate
+    raise SystemExit(
+        "alembic.ini not found; set TRACELAB_ALEMBIC_ROOT to the directory that holds it"
+    )
 
 
 def _configure_logging() -> None:
@@ -60,9 +83,10 @@ def worker() -> None:
 
 
 def _alembic(*args: str) -> None:
+    root = _alembic_root()
     result = subprocess.run(
-        [sys.executable, "-m", "alembic", *args],
-        cwd=ALEMBIC_ROOT,
+        [sys.executable, "-m", "alembic", "-c", str(root / "alembic.ini"), *args],
+        cwd=root,
         check=False,
     )
     raise SystemExit(result.returncode)
@@ -106,6 +130,11 @@ def db() -> None:
             print(f"project ready: {project.slug} ({project.id})")
     elif args.command == "check":
         script = ROOT / "scripts" / "check_migrations.py"
+        if not script.is_file():
+            raise SystemExit(
+                "check_migrations.py lives in the source tree; run it directly: "
+                "python backend/scripts/check_migrations.py"
+            )
         raise SystemExit(subprocess.run([sys.executable, str(script)], check=False).returncode)
     else:
         from tracelab_server.db.session import session_scope

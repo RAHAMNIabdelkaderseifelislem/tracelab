@@ -241,5 +241,27 @@ trace with a retriever span, two `llm` spans with usage and cost, a tool span, a
 two scores; the list, the waterfall and `/v1/stats` all agree with the TypeScript
 reference over the shared fixture.
 
-Not verified here, and why: the Docker images (no daemon), Vercel deployment (no
-CLI), and the new CI jobs (defined, first run on the pull request).
+### 10.1 The container path, short of a daemon
+
+No Docker daemon here, so the images were checked by the strongest means
+available instead of assumed:
+
+| Check | Result |
+| --- | --- |
+| `docker-compose.yml` against the official Compose specification JSON schema | ✅ valid |
+| `hadolint` 2.12.0 on both Dockerfiles | ✅ no findings (two documented ignores) |
+| `sh -n` on the API image's `CMD` chain | ✅ valid |
+| The image's install path, simulated: fresh venv + non-editable `pip install ./shared ./backend ./sdk/python`, then `tracelab-db upgrade`, `tracelab-db ensure`, `tracelab-api`, `tracelab-worker` | ✅ migrations applied, project provisioned, `/health` green, worker started and stopped cleanly |
+
+That last row found a real defect: `tracelab-db` computed its Alembic root from
+`__file__`, which is correct in a source checkout and wrong in an installed
+package — the container would have failed with *No 'script_location' key found in
+configuration* on first boot. The wheel now carries `alembic.ini` and the
+revisions, and `TRACELAB_ALEMBIC_ROOT` overrides the lookup.
+
+A `docker` CI job builds both images and smoke-tests the API image's own `CMD`, so
+the next occurrence is caught by the gate rather than by a user.
+
+Not verified here, and why: the images themselves (no daemon — the `docker` job
+covers them), Vercel deployment (no CLI), and the new CI jobs (defined, first run
+on the pull request).

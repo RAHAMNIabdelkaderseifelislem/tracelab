@@ -34,8 +34,18 @@ tracelab-api = "tracelab_server.cli:api"
 tracelab-worker = "tracelab_server.cli:worker"
 tracelab-db = "tracelab_server.cli:db"
 
+[tool.hatch.build]
+exclude = ["**/__pycache__", "**/*.pyc"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/tracelab_server"]
+
+# The Alembic config and the revisions ship inside the wheel, so `tracelab-db
+# upgrade` works from an installed package — the container image installs the
+# package into /opt/venv and has no source tree to point `script_location` at.
+[tool.hatch.build.targets.wheel.force-include]
+"alembic.ini" = "tracelab_server/alembic.ini"
+"migrations" = "tracelab_server/migrations"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
