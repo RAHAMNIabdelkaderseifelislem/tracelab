@@ -413,7 +413,11 @@ class Client:
                 payload["comment"] = comment
             if evaluator_id:
                 payload["evaluatorId"] = evaluator_id
-            self._exporter.enqueue_score(payload)
+            # When the score rides on the open trace, that trace may not be
+            # exported yet (it is enqueued on `with` exit). Say so, so the
+            # exporter holds the score instead of letting the API answer 404.
+            still_open = open_trace.id if trace_id is None and open_trace is not None else None
+            self._exporter.enqueue_score(payload, waiting_on=still_open)
 
         _safe(_apply)
 

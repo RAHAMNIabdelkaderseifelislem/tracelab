@@ -101,6 +101,13 @@ identical responses, and CI fails the build if it does not.
 - Requests carrying a body over 8 MiB are refused with 413 before parsing
   (hardening; the reference has no cap). Batches stay bounded by their own
   per-request limits.
+- **The SDK could export a score before the trace it scores.** A score produced
+  while its trace is still open (the example does this in a `finally:` block) was
+  buffered while the trace was not yet enqueued; a background flush in that
+  window sent `/v1/scores` alone, the API answered 404, and the never-raise
+  contract dropped the score. Seen live in the demo stack — a 404 followed by a
+  successful retry 100 ms later. The exporter now holds scores whose trace it has
+  not yet exported (and releases them if the trace never lands).
 
 ### Tests
 

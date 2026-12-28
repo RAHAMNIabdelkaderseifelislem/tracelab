@@ -115,6 +115,48 @@ def test_batching_flushes_when_the_batch_fills(sdk: Any) -> None:
     assert len(transport.traces) == 3
 
 
+def test_a_score_waits_for_the_trace_it_measures(sdk: Any) -> None:
+    """A score produced while its trace is still open must not be exported first.
+
+    Found in review: the example scores inside a `finally:` block, i.e. before
+    the trace is enqueued on `with` exit. A background flush in that window sent
+    `/v1/scores` alone, the server answered 404 (it had never seen the trace),
+    and the SDK's never-raise contract turned that into a dropped score. It cost
+    one retry to survive in the demo; over a slow link it loses the score.
+    """
+    client, transport = sdk
+    with tracelab.trace("checkout") as trace:
+        tracelab.score("helpfulness", 0.5)
+        # Flush while the trace is still open: only the score is buffered.
+        client.flush()
+        score_calls = [body for path, body in transport.calls if path == "/v1/scores"]
+        assert score_calls == [], "a score for an unexported trace must be held back"
+    client.flush()
+
+    paths = [path for path, _body in transport.calls]
+    assert paths == ["/v1/ingest", "/v1/scores"], paths
+    assert transport.scores[0]["traceId"] == trace.id
+
+
+def test_a_pending_trace_does_not_pin_its_scores_forever(sdk: Any) -> None:
+    """A trace whose export keeps failing must not mean scores never leave."""
+    client, _transport = sdk
+
+    class Flaky(InMemoryTransport):
+        def __call__(self, path: str, payload: dict[str, Any]) -> None:
+            if path == "/v1/ingest":
+                raise OSError("network down")
+            super().__call__(path, payload)
+
+    flaky = Flaky()
+    client._exporter._transport = flaky  # the point of the test
+    with tracelab.trace("doomed"):
+        tracelab.score("quality", 1)
+    for _ in range(5):
+        client.flush()
+    assert [path for path, _ in flaky.calls].count("/v1/scores") == 1
+
+
 def test_a_thread_inherits_the_context_when_handed_one(sdk: Any) -> None:
     client, _ = sdk
     captured: dict[str, str] = {}

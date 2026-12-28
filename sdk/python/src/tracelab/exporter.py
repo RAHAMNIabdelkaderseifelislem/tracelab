@@ -18,6 +18,11 @@ from typing import Any, Protocol, Self
 
 logger = logging.getLogger("tracelab")
 
+#: How many flushes a score may wait for the trace it measures. Three is enough
+#: for the "score in a `finally:` block" pattern, which is the case this exists
+#: for; after that the trace is treated as lost and the scores go out anyway.
+_PENDING_TRACE_FLUSHES = 3
+
 
 class Transport(Protocol):
     """Sends one JSON payload to a path. Tests inject their own."""
@@ -67,6 +72,11 @@ class Exporter:
         self._lock = threading.Lock()
         self._traces: list[dict[str, Any]] = []
         self._scores: list[dict[str, Any]] = []
+        # Trace ids this process has queued but the server has not accepted yet.
+        # A score for such a trace must wait: the server answers 404 for a trace
+        # it has never seen, and the SDK's contract is to swallow that - so the
+        # score would be lost, not retried.
+        self._pending_traces: dict[str, int] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.dropped = 0
@@ -104,15 +114,21 @@ class Exporter:
             return
         with self._lock:
             self._traces.append(trace)
+            self._pending_traces[str(trace.get("id", ""))] = 0
             ready = len(self._traces) >= self._max_batch_size
         self.start()
         if ready:
             self.flush()
 
-    def enqueue_score(self, score: dict[str, Any]) -> None:
+    def enqueue_score(self, score: dict[str, Any], *, waiting_on: str | None = None) -> None:
+        """Queue a score. ``waiting_on`` names a trace still open in this process."""
         if not self._enabled:
             return
         with self._lock:
+            if waiting_on:
+                # -1: open, not yet enqueued. It must not decay, because the
+                # trace can legitimately stay open for many flush intervals.
+                self._pending_traces.setdefault(waiting_on, -1)
             self._scores.append(score)
             ready = len(self._scores) >= self._max_batch_size
         self.start()
@@ -124,17 +140,46 @@ class Exporter:
         with self._lock:
             traces, scores = self._traces, self._scores
             self._traces, self._scores = [], []
+        sent_ok = True
         if traces:
-            self._send("/v1/ingest", {"traces": traces}, count=len(traces))
-        if scores:
-            self._send("/v1/scores", {"scores": scores}, count=len(scores))
+            sent_ok = self._send("/v1/ingest", {"traces": traces}, count=len(traces))
+            if sent_ok:
+                with self._lock:
+                    for trace in traces:
+                        self._pending_traces.pop(str(trace.get("id", "")), None)
 
-    def _send(self, path: str, payload: dict[str, Any], *, count: int) -> None:
+        # A score may be produced while its trace is still open (the example
+        # scores in a `finally:` block): hold it back rather than let the server
+        # answer 404 and the SDK drop it. `_pending_traces` also decays, so a
+        # trace that will never be accepted cannot pin its scores forever.
+        held: list[dict[str, Any]] = []
+        with self._lock:
+            waiting = [s for s in scores if str(s.get("traceId")) in self._pending_traces]
+            ready = [s for s in scores if str(s.get("traceId")) not in self._pending_traces]
+            for trace_id in list(self._pending_traces):
+                if self._pending_traces[trace_id] < 0:
+                    continue  # still open in this process; age means nothing
+                self._pending_traces[trace_id] += 1
+                if self._pending_traces[trace_id] > _PENDING_TRACE_FLUSHES:
+                    self._pending_traces.pop(trace_id)
+            held = [s for s in waiting if str(s.get("traceId")) in self._pending_traces]
+            ready.extend(s for s in waiting if str(s.get("traceId")) not in self._pending_traces)
+
+        if ready:
+            self._send("/v1/scores", {"scores": ready}, count=len(ready))
+        if held:
+            with self._lock:
+                # Front of the queue: these are older than anything enqueued
+                # from here on, and a later flush must send them first.
+                self._scores[:0] = held
+
+    def _send(self, path: str, payload: dict[str, Any], *, count: int) -> bool:
+        """Send one payload, retrying once. Returns whether it was accepted."""
         for attempt in (1, 2):
             try:
                 self._transport(path, payload)
                 self.sent += count
-                return
+                return True
             except (urllib.error.URLError, OSError, TimeoutError) as exc:  # network-shaped
                 if attempt == 2:
                     self.dropped += count
@@ -142,8 +187,9 @@ class Exporter:
             except Exception as exc:  # noqa: BLE001 - a broken transport must not surface
                 self.dropped += count
                 logger.warning("tracelab: dropping %d event(s), transport failed: %s", count, exc)
-                return
+                return False
             time.sleep(0.1)
+        return False
 
 
 class InMemoryTransport:
