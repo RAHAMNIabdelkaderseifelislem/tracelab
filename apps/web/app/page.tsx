@@ -1,174 +1,226 @@
-import { getEvalRuns, getStats, getTraces } from '@/lib/api';
-import { fmtMs, fmtNum, fmtPct, fmtRelative, fmtUsd } from '@/lib/format';
 import Link from 'next/link';
+
+import { Badge } from '@/components/ui/badge';
+import { Card, CardHeader, CardTitle, CardValue } from '@/components/ui/card';
 import {
-  DemoBanner,
-  EmptyState,
-  Metric,
-  ModelTable,
-  PassRate,
-  ScoreTable,
-  StatusPill,
-} from './components';
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { getStats, getTraces } from '@/lib/api';
+import { fmtMs, fmtNum, fmtPct, fmtRelative, fmtUsd } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 
 export default async function OverviewPage() {
-  const [stats, traces, runs] = await Promise.all([getStats(), getTraces(), getEvalRuns()]);
-  const demo = stats.demo || traces.demo || runs.demo;
-  const latestRun = runs.data[0];
+  const [stats, traces] = await Promise.all([getStats(24), getTraces()]);
+  const demo = stats.demo || traces.demo;
 
   return (
-    <main>
-      <h1>Overview</h1>
-      <p className="sub">
-        Last {stats.data.windowHours}h across project{' '}
-        <code className="mono">{stats.data.projectId}</code>
-      </p>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Overview</h1>
+          <p className="text-sm text-muted-foreground">
+            Last {stats.data.windowHours} hours · project{' '}
+            <span className="font-mono">{stats.data.projectId}</span>
+          </p>
+        </div>
+        {demo ? (
+          <Badge
+            variant="muted"
+            title="The API was unreachable, so this is the bundled sample data"
+          >
+            demo data
+          </Badge>
+        ) : null}
+      </div>
 
-      <DemoBanner show={demo} />
-
-      <div className="grid">
-        <Metric
-          label="Traces"
-          value={fmtNum(stats.data.traceCount)}
-          hint={`${fmtNum(stats.data.spanCount)} spans`}
-        />
-        <Metric
-          label="Error rate"
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+        <Stat title="Traces" value={fmtNum(stats.data.traceCount)} />
+        <Stat title="Spans" value={fmtNum(stats.data.spanCount)} />
+        <Stat
+          title="Error rate"
           value={fmtPct(stats.data.errorRate)}
-          hint={`${fmtNum(stats.data.errorTraceCount)} failed traces`}
+          hint={`${stats.data.errorTraceCount} traces`}
+          tone={stats.data.errorTraceCount > 0 ? 'bad' : 'good'}
         />
-        <Metric
-          label="p50 latency"
-          value={fmtMs(stats.data.p50LatencyMs)}
-          hint={`p95 ${fmtMs(stats.data.p95LatencyMs)}`}
+        <Stat title="Cost" value={fmtUsd(stats.data.totalCostUsd)} />
+        <Stat title="Tokens" value={fmtNum(stats.data.totalTokens)} />
+        <Stat
+          title="Latency p50 / p95"
+          value={`${fmtMs(stats.data.p50LatencyMs)} / ${fmtMs(stats.data.p95LatencyMs)}`}
         />
-        <Metric
-          label="Spend"
-          value={fmtUsd(stats.data.totalCostUsd)}
-          hint={`${fmtNum(stats.data.totalTokens)} tokens`}
-        />
-        <Metric
-          label="Latest eval"
-          value={latestRun ? fmtPct(latestRun.summary.passRate) : '—'}
-          hint={
-            latestRun
-              ? `${latestRun.summary.passed}/${latestRun.summary.total} cases passed`
-              : 'no runs yet'
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Models" empty={stats.data.models.length === 0}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Model</TableHead>
+                <TableHead className="text-right">Spans</TableHead>
+                <TableHead className="text-right">Cost</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {stats.data.models.map((model) => (
+                <TableRow key={model.model}>
+                  <TableCell className="font-mono text-xs">{model.model}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtNum(model.count)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtUsd(model.costUsd)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Panel>
+
+        <Panel title="Scores" empty={stats.data.scores.length === 0}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Score</TableHead>
+                <TableHead className="text-right">Count</TableHead>
+                <TableHead className="text-right">Mean</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {stats.data.scores.map((score) => (
+                <TableRow key={score.name}>
+                  <TableCell className="font-mono text-xs">{score.name}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtNum(score.count)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{score.avg.toFixed(2)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Panel>
+      </div>
+
+      <Panel
+        title="Recent traces"
+        empty={traces.data.length === 0}
+        action={
+          <Link href="/traces" className="text-xs text-primary hover:underline">
+            View all
+          </Link>
+        }
+      >
+        <TraceRows traces={traces.data.slice(0, 8)} />
+      </Panel>
+    </div>
+  );
+}
+
+function Stat({
+  title,
+  value,
+  hint,
+  tone,
+}: {
+  title: string;
+  value: string;
+  hint?: string;
+  tone?: 'good' | 'bad';
+}) {
+  return (
+    <Card>
+      <CardHeader className="pb-1">
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <div className="px-4 pb-4">
+        <CardValue
+          className={
+            tone === 'bad' ? 'text-rose-300' : tone === 'good' ? 'text-emerald-300' : undefined
           }
-        />
+        >
+          {value}
+        </CardValue>
+        {hint ? <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p> : null}
       </div>
+    </Card>
+  );
+}
 
-      <div className="two-col" style={{ marginBottom: 30 }}>
-        <section className="card">
-          <h2>Model usage</h2>
-          <ModelTable models={stats.data.models} />
-        </section>
-        <section className="card">
-          <h2>Quality signals</h2>
-          <ScoreTable scores={stats.data.scores} />
-        </section>
+export function Panel({
+  title,
+  empty,
+  action,
+  children,
+}: {
+  title: string;
+  empty: boolean;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card>
+      <div className="flex items-center justify-between border-b border-border/60 px-4 py-3">
+        <h2 className="text-sm font-medium">{title}</h2>
+        {action}
       </div>
+      {empty ? (
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+          Nothing here yet. Send a trace with the Python SDK and reload.
+        </p>
+      ) : (
+        children
+      )}
+    </Card>
+  );
+}
 
-      <section className="card" style={{ marginBottom: 30 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <h2>Recent traces</h2>
-          <Link href="/traces" className="muted" style={{ fontSize: 13 }}>
-            View all →
-          </Link>
-        </div>
-        {traces.data.length === 0 ? (
-          <EmptyState title="No traces yet">
-            Send your first trace with <code>@tracelab/sdk</code> — see the quickstart in the
-            README.
-          </EmptyState>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Trace</th>
-                <th>Status</th>
-                <th>Spans</th>
-                <th>Latency</th>
-                <th>Cost</th>
-                <th>Model</th>
-                <th>When</th>
-              </tr>
-            </thead>
-            <tbody>
-              {traces.data.slice(0, 6).map((trace) => (
-                <tr key={trace.id}>
-                  <td>
-                    <Link href={`/traces/${trace.id}`}>{trace.name}</Link>
-                    <div className="mono muted" style={{ fontSize: 11.5 }}>
-                      {trace.id}
-                    </div>
-                  </td>
-                  <td>
-                    <StatusPill status={trace.status} />
-                  </td>
-                  <td className="mono">{trace.spanCount}</td>
-                  <td className="mono">{fmtMs(trace.durationMs)}</td>
-                  <td className="mono">{fmtUsd(trace.totalCostUsd)}</td>
-                  <td className="mono muted">{trace.models[0] ?? '—'}</td>
-                  <td className="muted">{fmtRelative(trace.timestamp)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      <section className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <h2>Evaluations</h2>
-          <Link href="/evals" className="muted" style={{ fontSize: 13 }}>
-            View all →
-          </Link>
-        </div>
-        {runs.data.length === 0 ? (
-          <EmptyState title="No eval runs yet">
-            Run <code>runEval()</code> from <code>@tracelab/evaluators</code> to score a dataset.
-          </EmptyState>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Run</th>
-                <th>Pass rate</th>
-                <th>Cases</th>
-                <th>Mean score</th>
-                <th>p95</th>
-                <th>Cost</th>
-                <th>Started</th>
-              </tr>
-            </thead>
-            <tbody>
-              {runs.data.slice(0, 4).map((run) => (
-                <tr key={run.id}>
-                  <td>
-                    {run.name}
-                    <div className="mono muted" style={{ fontSize: 11.5 }}>
-                      {run.id}
-                    </div>
-                  </td>
-                  <td>
-                    <PassRate value={run.summary.passRate} />
-                  </td>
-                  <td className="mono muted">
-                    {run.summary.passed}/{run.summary.total}
-                  </td>
-                  <td className="mono">{run.summary.avgScore.toFixed(3)}</td>
-                  <td className="mono">{fmtMs(run.summary.p95LatencyMs)}</td>
-                  <td className="mono">{fmtUsd(run.summary.totalCostUsd)}</td>
-                  <td className="muted">{fmtRelative(run.startedAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-    </main>
+export function TraceRows({
+  traces,
+}: {
+  traces: Array<{
+    id: string;
+    name: string;
+    timestamp: string;
+    status: 'ok' | 'error';
+    spanCount: number;
+    durationMs: number;
+    totalCostUsd: number;
+    models: string[];
+  }>;
+}) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Trace</TableHead>
+          <TableHead>When</TableHead>
+          <TableHead className="text-right">Spans</TableHead>
+          <TableHead className="text-right">Duration</TableHead>
+          <TableHead className="text-right">Cost</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {traces.map((trace) => (
+          <TableRow key={trace.id}>
+            <TableCell>
+              <Link href={`/traces/${trace.id}`} className="group flex items-center gap-2">
+                <Badge variant={trace.status === 'error' ? 'destructive' : 'success'}>
+                  {trace.status}
+                </Badge>
+                <span className="font-medium group-hover:text-primary">{trace.name}</span>
+                <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
+                  {trace.id}
+                </span>
+              </Link>
+            </TableCell>
+            <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+              {fmtRelative(trace.timestamp)}
+            </TableCell>
+            <TableCell className="text-right tabular-nums">{trace.spanCount}</TableCell>
+            <TableCell className="text-right tabular-nums">{fmtMs(trace.durationMs)}</TableCell>
+            <TableCell className="text-right tabular-nums">{fmtUsd(trace.totalCostUsd)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

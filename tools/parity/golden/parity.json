@@ -1,0 +1,589 @@
+[
+  {
+    "name": "ingest-single-span",
+    "status": 202,
+    "body": {
+      "accepted": 1
+    }
+  },
+  {
+    "name": "ingest-error-trace",
+    "status": 202,
+    "body": {
+      "accepted": 1
+    }
+  },
+  {
+    "name": "ingest-idempotent-replay",
+    "status": 202,
+    "body": {
+      "accepted": 1
+    }
+  },
+  {
+    "name": "scores-numeric",
+    "status": 202,
+    "body": {
+      "accepted": 1
+    }
+  },
+  {
+    "name": "scores-boolean",
+    "status": 202,
+    "body": {
+      "accepted": 1
+    }
+  },
+  {
+    "name": "scores-other-trace",
+    "status": 202,
+    "body": {
+      "accepted": 1
+    }
+  },
+  {
+    "name": "health",
+    "status": 200,
+    "body": {
+      "status": "ok",
+      "service": "tracelab-api",
+      "version": "<version>",
+      "store": "<store>",
+      "auth": "required",
+      "uptimeSeconds": "<uptimeSeconds>"
+    }
+  },
+  {
+    "name": "traces-list",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "trc_parity_2",
+          "projectId": "parity",
+          "name": "refund flow",
+          "timestamp": "<ts:1798365900000>",
+          "sessionId": null,
+          "userId": null,
+          "tags": [
+            "prod"
+          ],
+          "spanCount": 2,
+          "durationMs": 2500,
+          "totalCostUsd": 0.000736,
+          "totalTokens": 1300,
+          "status": "error",
+          "models": [
+            "text-embedding-3-small",
+            "claude-3-5-haiku"
+          ]
+        },
+        {
+          "id": "trc_parity_1",
+          "projectId": "parity",
+          "name": "checkout flow",
+          "timestamp": "<ts:1798365600000>",
+          "sessionId": "ses_1",
+          "userId": "usr_1",
+          "tags": [
+            "prod",
+            "beta"
+          ],
+          "spanCount": 1,
+          "durationMs": 1000,
+          "totalCostUsd": 0.006,
+          "totalTokens": 1500,
+          "status": "ok",
+          "models": [
+            "gpt-4o"
+          ]
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "name": "traces-list-limit",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "trc_parity_2",
+          "projectId": "parity",
+          "name": "refund flow",
+          "timestamp": "<ts:1798365900000>",
+          "sessionId": null,
+          "userId": null,
+          "tags": [
+            "prod"
+          ],
+          "spanCount": 2,
+          "durationMs": 2500,
+          "totalCostUsd": 0.000736,
+          "totalTokens": 1300,
+          "status": "error",
+          "models": [
+            "text-embedding-3-small",
+            "claude-3-5-haiku"
+          ]
+        }
+      ],
+      "nextCursor": "MjAyNi0xMi0yN1QxMDowNTowMC4wMDBafHRyY19wYXJpdHlfMg"
+    }
+  },
+  {
+    "name": "traces-search",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "trc_parity_2",
+          "projectId": "parity",
+          "name": "refund flow",
+          "timestamp": "<ts:1798365900000>",
+          "sessionId": null,
+          "userId": null,
+          "tags": [
+            "prod"
+          ],
+          "spanCount": 2,
+          "durationMs": 2500,
+          "totalCostUsd": 0.000736,
+          "totalTokens": 1300,
+          "status": "error",
+          "models": [
+            "text-embedding-3-small",
+            "claude-3-5-haiku"
+          ]
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "name": "traces-search-by-id",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "trc_parity_1",
+          "projectId": "parity",
+          "name": "checkout flow",
+          "timestamp": "<ts:1798365600000>",
+          "sessionId": "ses_1",
+          "userId": "usr_1",
+          "tags": [
+            "prod",
+            "beta"
+          ],
+          "spanCount": 1,
+          "durationMs": 1000,
+          "totalCostUsd": 0.006,
+          "totalTokens": 1500,
+          "status": "ok",
+          "models": [
+            "gpt-4o"
+          ]
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "name": "traces-filter-status-error",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "trc_parity_2",
+          "projectId": "parity",
+          "name": "refund flow",
+          "timestamp": "<ts:1798365900000>",
+          "sessionId": null,
+          "userId": null,
+          "tags": [
+            "prod"
+          ],
+          "spanCount": 2,
+          "durationMs": 2500,
+          "totalCostUsd": 0.000736,
+          "totalTokens": 1300,
+          "status": "error",
+          "models": [
+            "text-embedding-3-small",
+            "claude-3-5-haiku"
+          ]
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "name": "traces-filter-status-ok",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "trc_parity_1",
+          "projectId": "parity",
+          "name": "checkout flow",
+          "timestamp": "<ts:1798365600000>",
+          "sessionId": "ses_1",
+          "userId": "usr_1",
+          "tags": [
+            "prod",
+            "beta"
+          ],
+          "spanCount": 1,
+          "durationMs": 1000,
+          "totalCostUsd": 0.006,
+          "totalTokens": 1500,
+          "status": "ok",
+          "models": [
+            "gpt-4o"
+          ]
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "name": "traces-filter-tags",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "trc_parity_1",
+          "projectId": "parity",
+          "name": "checkout flow",
+          "timestamp": "<ts:1798365600000>",
+          "sessionId": "ses_1",
+          "userId": "usr_1",
+          "tags": [
+            "prod",
+            "beta"
+          ],
+          "spanCount": 1,
+          "durationMs": 1000,
+          "totalCostUsd": 0.006,
+          "totalTokens": 1500,
+          "status": "ok",
+          "models": [
+            "gpt-4o"
+          ]
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "name": "traces-filter-since",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "trc_parity_2",
+          "projectId": "parity",
+          "name": "refund flow",
+          "timestamp": "<ts:1798365900000>",
+          "sessionId": null,
+          "userId": null,
+          "tags": [
+            "prod"
+          ],
+          "spanCount": 2,
+          "durationMs": 2500,
+          "totalCostUsd": 0.000736,
+          "totalTokens": 1300,
+          "status": "error",
+          "models": [
+            "text-embedding-3-small",
+            "claude-3-5-haiku"
+          ]
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "name": "traces-filter-until",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "trc_parity_1",
+          "projectId": "parity",
+          "name": "checkout flow",
+          "timestamp": "<ts:1798365600000>",
+          "sessionId": "ses_1",
+          "userId": "usr_1",
+          "tags": [
+            "prod",
+            "beta"
+          ],
+          "spanCount": 1,
+          "durationMs": 1000,
+          "totalCostUsd": 0.006,
+          "totalTokens": 1500,
+          "status": "ok",
+          "models": [
+            "gpt-4o"
+          ]
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "name": "trace-detail",
+    "status": 200,
+    "body": {
+      "trace": {
+        "id": "trc_parity_2",
+        "projectId": "parity",
+        "name": "refund flow",
+        "timestamp": "<ts:1798365900000>",
+        "tags": [
+          "prod"
+        ],
+        "spans": [
+          {
+            "id": "spn_parity_2",
+            "traceId": "trc_parity_2",
+            "name": "retrieve",
+            "type": "retriever",
+            "startTime": "<ts:1798365900000>",
+            "endTime": "<ts:1798365900500>",
+            "durationMs": 500,
+            "status": "ok",
+            "level": 0,
+            "model": "text-embedding-3-small",
+            "usage": {
+              "input": 800
+            },
+            "costUsd": 1.6e-05
+          },
+          {
+            "id": "spn_parity_3",
+            "traceId": "trc_parity_2",
+            "parentId": "spn_parity_2",
+            "name": "decide",
+            "type": "llm",
+            "startTime": "<ts:1798365900500>",
+            "endTime": "<ts:1798365902500>",
+            "durationMs": 2000,
+            "status": "error",
+            "level": 1,
+            "model": "claude-3-5-haiku",
+            "usage": {
+              "input": 400,
+              "output": 100
+            },
+            "costUsd": 0.00072,
+            "error": {
+              "type": "TimeoutError",
+              "message": "upstream took too long"
+            }
+          }
+        ]
+      },
+      "scores": [
+        {
+          "id": "<id>",
+          "projectId": "parity",
+          "traceId": "trc_parity_2",
+          "spanId": "spn_parity_3",
+          "name": "helpfulness",
+          "value": 0.1,
+          "dataType": "numeric",
+          "comment": null,
+          "source": "api",
+          "evaluatorId": null,
+          "createdAt": "<now>"
+        }
+      ]
+    }
+  },
+  {
+    "name": "trace-detail-missing",
+    "status": 404,
+    "body": {
+      "error": "not_found",
+      "message": "No trace trc_missing"
+    }
+  },
+  {
+    "name": "trace-scores",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "<id>",
+          "projectId": "parity",
+          "traceId": "trc_parity_1",
+          "spanId": null,
+          "name": "helpfulness",
+          "value": 0.75,
+          "dataType": "numeric",
+          "comment": "ok",
+          "source": "api",
+          "evaluatorId": null,
+          "createdAt": "<now>"
+        },
+        {
+          "id": "<id>",
+          "projectId": "parity",
+          "traceId": "trc_parity_1",
+          "spanId": null,
+          "name": "passed",
+          "value": 1,
+          "dataType": "boolean",
+          "comment": null,
+          "source": "evaluator",
+          "evaluatorId": "ev_exact",
+          "createdAt": "<now>"
+        }
+      ]
+    }
+  },
+  {
+    "name": "stats",
+    "status": 200,
+    "body": {
+      "projectId": "parity",
+      "windowHours": 100000,
+      "traceCount": 2,
+      "spanCount": 3,
+      "errorTraceCount": 1,
+      "errorRate": 0.5,
+      "totalCostUsd": 0.006736,
+      "totalTokens": 2800,
+      "p50LatencyMs": 1750,
+      "p95LatencyMs": 2425,
+      "models": [
+        {
+          "model": "gpt-4o",
+          "count": 1,
+          "costUsd": 0.006
+        },
+        {
+          "model": "text-embedding-3-small",
+          "count": 1,
+          "costUsd": 1.6e-05
+        },
+        {
+          "model": "claude-3-5-haiku",
+          "count": 1,
+          "costUsd": 0.00072
+        }
+      ],
+      "scores": [
+        {
+          "name": "helpfulness",
+          "count": 2,
+          "avg": 0.425
+        },
+        {
+          "name": "passed",
+          "count": 1,
+          "avg": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "stats-default-window",
+    "status": 200,
+    "body": {
+      "projectId": "parity",
+      "windowHours": 24,
+      "traceCount": 2,
+      "spanCount": 3,
+      "errorTraceCount": 1,
+      "errorRate": 0.5,
+      "totalCostUsd": 0.006736,
+      "totalTokens": 2800,
+      "p50LatencyMs": 1750,
+      "p95LatencyMs": 2425,
+      "models": [
+        {
+          "model": "gpt-4o",
+          "count": 1,
+          "costUsd": 0.006
+        },
+        {
+          "model": "text-embedding-3-small",
+          "count": 1,
+          "costUsd": 1.6e-05
+        },
+        {
+          "model": "claude-3-5-haiku",
+          "count": 1,
+          "costUsd": 0.00072
+        }
+      ],
+      "scores": [
+        {
+          "name": "helpfulness",
+          "count": 2,
+          "avg": 0.425
+        },
+        {
+          "name": "passed",
+          "count": 1,
+          "avg": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-ingest",
+    "status": 400,
+    "body": {
+      "error": "invalid_payload",
+      "issues": [
+        {
+          "path": "traces.0.projectId",
+          "message": "Invalid input: expected string, received undefined"
+        },
+        {
+          "path": "traces.0.name",
+          "message": "Invalid input: expected string, received undefined"
+        },
+        {
+          "path": "traces.0.timestamp",
+          "message": "Invalid input: expected string, received undefined"
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-score-value",
+    "status": 400,
+    "body": {
+      "error": "invalid_payload",
+      "issues": [
+        {
+          "path": "scores.0.value",
+          "message": "Invalid input"
+        }
+      ]
+    }
+  },
+  {
+    "name": "unauthorized-ingest",
+    "status": 401,
+    "body": {
+      "error": "unauthorized",
+      "message": "Invalid or missing API key"
+    }
+  },
+  {
+    "name": "unknown-route",
+    "status": 404,
+    "body": {
+      "error": "not_found",
+      "message": "No route for GET /v1/nope?projectId=parity"
+    }
+  }
+]

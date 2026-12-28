@@ -10,8 +10,6 @@ Nothing yet.
 
 ### Planned
 
-- v0.2.0 — Python/FastAPI core at parity with the TypeScript API, Alembic-owned
-  schema, the SDK as an installed package.
 - v0.3.0 — the MVP: target registry, HTTP connector, black-box runs, golden
   datasets, the documented core metric catalog.
 - Later, per `ROADMAP.md`: deep tracing and the architecture map (0.4), the full
@@ -19,6 +17,71 @@ Nothing yet.
   and regression gate (0.7), multi-turn/safety/access control (0.8), hardening
   (0.9), release (1.0).
 - **After 1.0, deliberately**: alerting and incidents (ADR-0029).
+
+## [0.2.0] - 2026-12-27
+
+The product backend is now Python/FastAPI, and it is **provably** the same
+product: a shared fixture replayed against both implementations must produce
+identical responses, and CI fails the build if it does not.
+
+### Added
+
+- **Python service** (`backend/`, `tracelab-server` 0.2.0): FastAPI app with
+  Pydantic wire contracts and OpenAPI, SQLAlchemy 2 models, and ingestion
+  (`POST /v1/ingest`, `POST /v1/scores`) that is **idempotent** — replaying a
+  batch is a no-op, not a duplicate.
+- **Alembic-owned schema** with exactly the eight tables v0.2.0 needs
+  (`organizations`, `workspaces`, `projects`, `api_keys`, `traces`, `spans`,
+  `scores`, `jobs`), delivered per release per ADR-0028. `scripts/check_migrations.py`
+  upgrades, compares the migrations with the models and downgrades, on SQLite and
+  on Postgres.
+- **Python SDK** (`sdk/python`, `tracelab`): `init`, `trace`, `span`,
+  `generation`, `score`, `observe`, contextvars nesting, batched export with one
+  retry, and `copy_context()` for raw threads. It **never raises into the host
+  application**.
+- **Worker process** with a Postgres job queue (`SELECT ... FOR UPDATE SKIP
+  LOCKED`, leases, attempts) and a re-costing handler.
+- **Redaction and cost accounting ported** from `packages/core` into
+  `shared/` (`tracelab-core`), so both SDKs share one implementation.
+- **Parity harness** (`tools/parity`): 25 fixture steps, a recorded TypeScript
+  golden, structural diff, and `--start-typescript --start-python` to run both.
+  See [PARITY.md](./PARITY.md).
+- **Dashboard trace list and waterfall** on Tailwind 4 and shadcn/ui, reading
+  `/v1/traces`, `/v1/traces/{id}` and `/v1/stats`, with filters (search, status,
+  tags) and a demo-data fallback.
+- **One command**: `make dev` (SQLite, no Docker) or `docker compose up` /
+  `make up` (Postgres, API, worker, dashboard). Migrations and tenancy
+  provisioning run on start.
+- **Runnable example** (`examples/python-agent`): a support agent whose trace the
+  dashboard renders, healthy or failing (`make example`, `make example-fail`).
+- **CI**: `python` job (ruff, mypy strict, SQLite tests, SDK tests, migrations),
+  `python-postgres` job (the same suite plus the migration gate on a Postgres
+  service container) and `parity` job (TypeScript vs Python over the fixture).
+
+### Changed
+
+- Version 0.1.1 → 0.2.0 across the workspace.
+- The Bootstrap/health contract: `/health` reports `auth: required` from a
+  configured key or an existing project key, matching the reference instead of
+  always reporting `required`.
+- `tracelab-db` gains `ensure`: provision the tenancy without minting a key,
+  which is what a one-command start needs.
+
+### Fixed
+
+- `parity` normalisation bug where a volatile key was re-normalised after being
+  replaced.
+- The TypeScript prototype and the Python service answered unauthenticated
+  malformed requests differently; the Python service now authenticates in
+  middleware, so **401 comes before 400**.
+- An `OPTIONS` catch-all route in the Python router was shadowing real routes and
+  turning them into 405s.
+- Two latent `NameError`s in the SDK's exception paths (`exc` referenced from a
+  lambda after its `except` block), found by ruff once linting covered `sdk/`.
+- `timestamp_column()` is typed by nullability via overloads, so assigning
+  `None` to a nullable timestamp stopped being a type error at every call site.
+- The parity harness now refuses to run against an occupied port instead of
+  comparing against whatever else was listening.
 
 ## [0.1.1] - 2026-12-27
 

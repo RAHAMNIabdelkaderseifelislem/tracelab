@@ -23,9 +23,20 @@ credentials.json
 .cache/
 .turbo/
 coverage/
+.coverage
 .venv/
 __pycache__/
 *.pyc
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# local development state (scripts/dev.sh)
+.local/
+
+# parity harness scratch database
+tools/parity/.parity.db*
 
 # editors / os
 .vscode/

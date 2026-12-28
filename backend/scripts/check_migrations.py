@@ -1,0 +1,102 @@
+#!/usr/bin/env python
+"""Prove the migrations upgrade, agree with the models, and downgrade.
+
+This is the CI gate for ADR-0028 ("tables arrive per release"):
+
+1. ``upgrade head`` on an empty database.
+2. ``alembic check`` — a diff means a model changed without a migration.
+3. ``downgrade base`` — the reversible half must actually reverse.
+4. ``upgrade head`` again — a downgrade that leaves debris fails here.
+
+Exits non-zero with a readable message on the first failure. Runs against
+whatever ``TRACELAB_DATABASE_URL`` points at, so CI uses PostgreSQL and a
+developer can point it at SQLite.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+EXPECTED_TABLES = {
+    "organizations",
+    "workspaces",
+    "projects",
+    "api_keys",
+    "traces",
+    "spans",
+    "scores",
+    "jobs",
+}
+
+
+def alembic(*args: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", *args],
+        cwd=HERE,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        print(result.stdout)
+        print(result.stderr, file=sys.stderr)
+        raise SystemExit(f"alembic {' '.join(args)} failed")
+
+
+def tables() -> set[str]:
+    from sqlalchemy import inspect
+
+    from tracelab_server.db.session import get_engine
+
+    engine = get_engine(os.environ.get("TRACELAB_DATABASE_URL"))
+    try:
+        return set(inspect(engine).get_table_names())
+    finally:
+        engine.dispose()
+
+
+def main() -> int:
+    url = os.environ.get("TRACELAB_DATABASE_URL")
+    if not url:
+        print("TRACELAB_DATABASE_URL must be set", file=sys.stderr)
+        return 2
+
+    existing = tables() - {"alembic_version"}
+    if existing:
+        print(f"database is not empty: {sorted(existing)}", file=sys.stderr)
+        return 2
+
+    print("1/4 upgrade head")
+    alembic("upgrade", "head")
+    after_upgrade = tables()
+    missing = EXPECTED_TABLES - after_upgrade
+    if missing:
+        print(f"upgrade did not create {sorted(missing)}", file=sys.stderr)
+        return 1
+
+    print("2/4 models match migrations")
+    alembic("check")
+
+    print("3/4 downgrade base")
+    alembic("downgrade", "base")
+    leftovers = tables() - {"alembic_version"}
+    if leftovers:
+        print(f"downgrade left {sorted(leftovers)} behind", file=sys.stderr)
+        return 1
+
+    print("4/4 upgrade head again")
+    alembic("upgrade", "head")
+    if tables() != after_upgrade:
+        print("second upgrade produced a different schema", file=sys.stderr)
+        return 1
+
+    print(f"ok: {len(EXPECTED_TABLES)} tables upgrade, match the models, and downgrade")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

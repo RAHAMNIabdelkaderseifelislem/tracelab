@@ -6,14 +6,13 @@
  * page, and far better than an empty one.
  */
 import {
-  demoEvalRuns,
   demoScores,
   demoStats,
   demoTraceDetail,
   demoTraceDetailError,
   demoTraceList,
 } from './demo';
-import type { EvalRunSummaryItem, ProjectStats, Score, TraceDetail, TraceListItem } from './types';
+import type { ProjectStats, Score, TraceDetail, TraceListItem } from './types';
 
 const API_URL = (
   process.env.TRACELAB_API_URL ??
@@ -54,14 +53,31 @@ export async function getStats(windowHours = 24): Promise<FetchResult<ProjectSta
   return data ? { data, demo: false } : { data: demoStats, demo: true };
 }
 
-export async function getTraces(search?: string): Promise<FetchResult<TraceListItem[]>> {
+export interface TraceQuery {
+  search?: string;
+  status?: 'ok' | 'error';
+  tags?: string;
+}
+
+export async function getTraces(filters: TraceQuery = {}): Promise<FetchResult<TraceListItem[]>> {
+  const { search, status, tags } = filters;
   const query = new URLSearchParams({ projectId: PROJECT_ID, limit: '50' });
   if (search) query.set('search', search);
+  if (status) query.set('status', status);
+  if (tags) query.set('tags', tags);
   const data = await request<{ items: TraceListItem[] }>(`/v1/traces?${query.toString()}`);
   if (!data) {
-    const filtered = search
+    let filtered = search
       ? demoTraceList.filter((trace) => trace.name.toLowerCase().includes(search.toLowerCase()))
       : demoTraceList;
+    if (status) filtered = filtered.filter((trace) => trace.status === status);
+    if (tags) {
+      const wanted = tags
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter(Boolean);
+      filtered = filtered.filter((trace) => wanted.every((tag) => trace.tags.includes(tag)));
+    }
     return { data: filtered, demo: true };
   }
   return { data: data.items, demo: false };
@@ -81,11 +97,4 @@ export async function getTrace(
     return { data: { trace: demoTraceDetailError, scores: [] }, demo: true };
   }
   return { data: null, demo: true };
-}
-
-export async function getEvalRuns(): Promise<FetchResult<EvalRunSummaryItem[]>> {
-  const data = await request<{ items: EvalRunSummaryItem[] }>(
-    `/v1/eval-runs?projectId=${encodeURIComponent(PROJECT_ID)}&limit=20`,
-  );
-  return data ? { data: data.items, demo: false } : { data: demoEvalRuns, demo: true };
 }

@@ -210,3 +210,36 @@ A user **cannot**: point TraceLab at an agent endpoint, keep a dataset in the
 product, re-run someone else's evaluation, be told which component is at fault,
 see a metric's unavailability explained, use Python, or be alerted when quality
 drops. Those are the roadmap.
+
+---
+
+## Appendix — v0.2.0 verification record (2026-12-27)
+
+Same rule as above: every row was produced by running the command, on this tree,
+on branch `feat/v0.2.0-python-core`.
+
+Environment: Node v20.20.2, Python 3.13, PostgreSQL 16 (local cluster,
+`/tmp/pgsock`). No Docker daemon in the sandbox, so `docker compose up` was **not**
+exercised here — `make dev` (the same processes, started directly) was, and CI
+runs the database half of the stack on a Postgres service container.
+
+| # | Command | Result |
+| --- | --- | --- |
+| 1 | `cd backend && .venv/bin/pytest tests -q` | ✅ **97 tests pass** on SQLite (27 Postgres-only tests skipped) |
+| 2 | `TRACELAB_DATABASE_URL=postgresql+psycopg://… .venv/bin/pytest tests -q` | ✅ **97 of 97 pass**, nothing skipped |
+| 3 | `TRACELAB_DATABASE_URL=…/tracelab_migrations python scripts/check_migrations.py` | ✅ `ok: 8 tables upgrade, match the models, and downgrade` (also on SQLite) |
+| 4 | `cd sdk/python && pytest tests -q` | ✅ **9 of 9 pass** |
+| 5 | `ruff check backend sdk/python shared tools examples` | ✅ no findings (54 files); `ruff format --check` clean |
+| 6 | `mypy src` in `backend/`, `sdk/python/`, `shared/` | ✅ strict, no issues (26 + 3 + 5 files) |
+| 7 | `python tools/parity/run.py --start-typescript --start-python` | ✅ `ok typescript vs golden`, `ok python vs golden` — **parity holds**, 25 steps |
+| 8 | `npm run lint` / `typecheck` / `test` / `build` | ✅ 70 files; clean; **142 tests pass**, 8 skipped; 4 routes (`/`, `/traces`, `/traces/[id]`, `/_not-found`) |
+| 9 | `make dev` then `make example` | ✅ dashboard lists `support-agent` at `/traces`; `/traces/<id>` renders 4 spans and 2 scores |
+| 10 | `make example-fail` | ✅ error trace: 3 spans, `status=error`, `errorRate 0.5` after both runs |
+
+What the loop produces, end to end and observable in the dashboard: an ingested
+trace with a retriever span, two `llm` spans with usage and cost, a tool span, and
+two scores; the list, the waterfall and `/v1/stats` all agree with the TypeScript
+reference over the shared fixture.
+
+Not verified here, and why: the Docker images (no daemon), Vercel deployment (no
+CLI), and the new CI jobs (defined, first run on the pull request).
