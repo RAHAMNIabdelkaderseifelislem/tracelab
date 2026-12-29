@@ -22,6 +22,12 @@ dependencies = [
   # construction here would be the single worst place in this codebase to be
   # clever, so the reference implementation is a declared dependency.
   "cryptography>=43,<46",
+  # The connectors call targets over HTTP, so httpx is a *runtime* dependency, not
+  # a test convenience. It was only in the dev extra once, which passed locally and
+  # crashed the container image and the parity harness with ModuleNotFoundError -
+  # an import of a dev-only package inside the application. CI caught it; this is
+  # the fix.
+  "httpx>=0.28,<1",
 ]
 
 [project.optional-dependencies]
