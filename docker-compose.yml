@@ -1,10 +1,13 @@
-# Self-hosted TraceLab: Postgres + API + dashboard.
+# Self-hosted TraceLab: Postgres + Python API + worker + dashboard.
 #
-#   cp .env.example .env && edit TRACELAB_API_KEY
+#   cp .env.example .env      # edit TRACELAB_BOOTSTRAP_API_KEY, TRACELAB_PROJECT_ID
 #   docker compose up --build
 #
-# API      -> http://localhost:8787
-# Dashboard-> http://localhost:3000
+# API       -> http://localhost:8787/health
+# Dashboard -> http://localhost:3000
+#
+# The API applies migrations on start (see docker/api.Dockerfile), so a fresh
+# volume needs no manual step.
 
 services:
   postgres:
@@ -15,7 +18,6 @@ services:
       POSTGRES_DB: tracelab
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./db/migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U tracelab -d tracelab']
       interval: 5s
@@ -29,27 +31,43 @@ services:
       context: .
       dockerfile: docker/api.Dockerfile
     environment:
-      PORT: '8787'
-      TRACELAB_STORE: postgres
-      DATABASE_URL: postgres://tracelab:${POSTGRES_PASSWORD:-tracelab-local-only}@postgres:5432/tracelab
-      TRACELAB_API_KEY: ${TRACELAB_API_KEY:?set TRACELAB_API_KEY in your .env}
-      TRACELAB_CORS_ORIGIN: ${TRACELAB_CORS_ORIGIN:-http://localhost:3000}
+      TRACELAB_DATABASE_URL: postgresql+psycopg://tracelab:${POSTGRES_PASSWORD:-tracelab-local-only}@postgres:5432/tracelab
+      # A fixed key for local use: it is what the dashboard and the example
+      # authenticate with. Rotate it (or mint per-project keys) before exposing
+      # the stack to anything but your machine.
+      TRACELAB_BOOTSTRAP_API_KEY: ${TRACELAB_BOOTSTRAP_API_KEY:?set TRACELAB_BOOTSTRAP_API_KEY in your .env}
+      TRACELAB_CORS_ALLOW_ORIGINS: ${TRACELAB_CORS_ALLOW_ORIGINS:-http://localhost:3000}
     depends_on:
       postgres:
         condition: service_healthy
     ports:
       - '8787:8787'
 
+  worker:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    command: ['tracelab-worker']
+    environment:
+      TRACELAB_DATABASE_URL: postgresql+psycopg://tracelab:${POSTGRES_PASSWORD:-tracelab-local-only}@postgres:5432/tracelab
+      TRACELAB_BOOTSTRAP_API_KEY: ${TRACELAB_BOOTSTRAP_API_KEY:?set TRACELAB_BOOTSTRAP_API_KEY in your .env}
+    depends_on:
+      api:
+        condition: service_healthy
+
   web:
     build:
       context: .
       dockerfile: docker/web.Dockerfile
     environment:
+      # Server-side fetch: the dashboard talks to the API over the compose
+      # network, never through the browser.
       TRACELAB_API_URL: http://api:8787
-      TRACELAB_API_KEY: ${TRACELAB_API_KEY}
-      TRACELAB_PROJECT_ID: ${TRACELAB_PROJECT_ID:-demo}
+      TRACELAB_API_KEY: ${TRACELAB_BOOTSTRAP_API_KEY:?set TRACELAB_BOOTSTRAP_API_KEY in your .env}
+      TRACELAB_PROJECT_ID: ${TRACELAB_PROJECT_ID:-default}
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     ports:
       - '3000:3000'
 

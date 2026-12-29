@@ -210,3 +210,80 @@ A user **cannot**: point TraceLab at an agent endpoint, keep a dataset in the
 product, re-run someone else's evaluation, be told which component is at fault,
 see a metric's unavailability explained, use Python, or be alerted when quality
 drops. Those are the roadmap.
+
+---
+
+## Appendix — v0.2.0 verification record (2026-12-27)
+
+Same rule as above: every row was produced by running the command, on this tree,
+on branch `feat/v0.2.0-python-core`.
+
+Environment: Node v20.20.2, Python 3.13, PostgreSQL 16 (local cluster,
+`/tmp/pgsock`). No Docker daemon in the sandbox, so `docker compose up` was **not**
+exercised here — `make dev` (the same processes, started directly) was, and CI
+runs the database half of the stack on a Postgres service container.
+
+| # | Command | Result |
+| --- | --- | --- |
+| 1 | `cd backend && .venv/bin/pytest tests -q` | ✅ **97 tests pass** on SQLite (27 Postgres-only tests skipped) |
+| 2 | `TRACELAB_DATABASE_URL=postgresql+psycopg://… .venv/bin/pytest tests -q` | ✅ **97 of 97 pass**, nothing skipped |
+| 3 | `TRACELAB_DATABASE_URL=…/tracelab_migrations python scripts/check_migrations.py` | ✅ `ok: 8 tables upgrade, match the models, and downgrade` (also on SQLite) |
+| 4 | `cd sdk/python && pytest tests -q` | ✅ **9 of 9 pass** |
+| 5 | `ruff check backend sdk/python shared tools examples` | ✅ no findings (54 files); `ruff format --check` clean |
+| 6 | `mypy src` in `backend/`, `sdk/python/`, `shared/` | ✅ strict, no issues (26 + 3 + 5 files) |
+| 7 | `python tools/parity/run.py --start-typescript --start-python` | ✅ `ok typescript vs golden`, `ok python vs golden` — **parity holds**, 25 steps |
+| 8 | `npm run lint` / `typecheck` / `test` / `build` | ✅ 70 files; clean; **142 tests pass**, 8 skipped; 4 routes (`/`, `/traces`, `/traces/[id]`, `/_not-found`) |
+| 9 | `make dev` then `make example` | ✅ dashboard lists `support-agent` at `/traces`; `/traces/<id>` renders 4 spans and 2 scores |
+| 10 | `make example-fail` | ✅ error trace: 3 spans, `status=error`, `errorRate 0.5` after both runs |
+
+What the loop produces, end to end and observable in the dashboard: an ingested
+trace with a retriever span, two `llm` spans with usage and cost, a tool span, and
+two scores; the list, the waterfall and `/v1/stats` all agree with the TypeScript
+reference over the shared fixture.
+
+### 10.1 The container path, short of a daemon
+
+No Docker daemon here, so the images were checked by the strongest means
+available instead of assumed:
+
+| Check | Result |
+| --- | --- |
+| `docker-compose.yml` against the official Compose specification JSON schema | ✅ valid |
+| `hadolint` 2.12.0 on both Dockerfiles | ✅ no findings (two documented ignores) |
+| `sh -n` on the API image's `CMD` chain | ✅ valid |
+| The image's install path, simulated: fresh venv + non-editable `pip install ./shared ./backend ./sdk/python`, then `tracelab-db upgrade`, `tracelab-db ensure`, `tracelab-api`, `tracelab-worker` | ✅ migrations applied, project provisioned, `/health` green, worker started and stopped cleanly |
+
+That last row found a real defect: `tracelab-db` computed its Alembic root from
+`__file__`, which is correct in a source checkout and wrong in an installed
+package — the container would have failed with *No 'script_location' key found in
+configuration* on first boot. The wheel now carries `alembic.ini` and the
+revisions, and `TRACELAB_ALEMBIC_ROOT` overrides the lookup.
+
+A `docker` CI job builds both images and smoke-tests the API image's own `CMD`, so
+the next occurrence is caught by the gate rather than by a user.
+
+### 10.2 The first CI run, and what it caught
+
+The first run of the new jobs on PR #23 was green for `parity`, `docker`, both
+`verify` jobs and the audit, and red for both Python test jobs. The cause was
+worth the red build: starlette's `TestClient` requires **httpx2** from starlette
+0.49 on, and the local venv had an older starlette that still accepted `httpx`.
+A hand-written `pip install pytest pytest-asyncio …` in CI had drifted from the
+package's own `dev` extra.
+
+Fixed by making the extra the single source of truth — `pip install -e
+"./backend[dev]"` in CI, with `httpx2` and `httpx` both listed so the suite runs
+against either starlette — and the suite was re-run on a clean venv built exactly
+the way CI builds it before pushing.
+
+The second run fixed that and caught the next one: on the Postgres job the
+migration check ran against the same database the test suite had just migrated,
+so it refused to start (*database is not empty*). Reversibility can only be proven
+from empty, so CI now creates a dedicated `tracelab_migrations` database for it,
+and the script says why it refused instead of looking like a schema bug. Both
+failures were reproducible locally by running the jobs' steps in order — which is
+now the pre-push check.
+
+Not verified here, and why: the images themselves (no daemon — the `docker` job
+covers them), Vercel deployment (no CLI), and the new CI jobs (defined, first run
+on the pull request).

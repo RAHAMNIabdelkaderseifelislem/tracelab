@@ -8,7 +8,7 @@ quality regressions before they reach users — self-hosted, MIT licensed.
 
 [![CI](https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/actions/workflows/ci.yml/badge.svg)](https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![Status: alpha](https://img.shields.io/badge/status-0.1.1%20alpha-orange.svg)](./CHANGELOG.md)
+[![Status: alpha](https://img.shields.io/badge/status-0.2.0%20alpha-orange.svg)](./CHANGELOG.md)
 
 ---
 
@@ -27,7 +27,7 @@ loop:
 - **Evaluate** — deterministic metrics plus LLM-as-judge, run against a dataset.
 - **Improve** — compare runs and fail the pull request when quality regresses.
 
-The whole loop is a few function calls in TypeScript, and the storage is plain
+The whole loop is a few function calls in Python, and the storage is plain
 Postgres you can inspect with `psql`.
 
 ## Features
@@ -40,82 +40,90 @@ Postgres you can inspect with `psql`.
 | **Deterministic evaluators** | `exact-match`, `contains`, `regex-match`, `json-schema`, `numeric-range`, `latency-budget`, `cost-budget`. |
 | **LLM-as-judge** | Provider-agnostic: pass a function, keep your own client, gateway and caching. |
 | **Regression gate** | `assertNoRegression()` turns "is this prompt better?" into a CI exit code. |
-| **Dashboard** | Trace explorer with waterfall, quality signals, eval history. |
+| **Dashboard** | Trace list and waterfall over the live API — Next.js, Tailwind and shadcn/ui. |
 | **Self-hosted** | `docker compose up` or deploy to Vercel with any Postgres. No telemetry leaves your infrastructure. |
 
 ## Quickstart
 
-Requires Node.js 20+.
+Requires Python 3.11+ and Node.js 20+. Nothing else: the local stack runs on
+SQLite unless you point it at Postgres.
 
 ```bash
 git clone https://github.com/RAHAMNIabdelkaderseifelislem/tracelab.git
 cd tracelab
-npm install
-npm run build
-npm test
+make install          # backend/.venv + both Python packages + npm workspaces
+make dev              # migrations, API :8787, worker, dashboard :3000
 ```
 
-Start the API and the dashboard:
+In a second terminal:
 
 ```bash
-export TRACELAB_API_KEY="$(openssl rand -hex 32)"   # required by write endpoints
-npm run dev:api     # http://localhost:8787
-npm run dev:web     # http://localhost:3000
+make example          # traces a fake support agent and scores it
+open http://localhost:3000/traces
 ```
 
-Run the end-to-end example, which traces a fake support agent, scores it and
-prints the regression gate:
+The dashboard lists the trace; clicking it opens the waterfall with the retrieval,
+the two generations, the failing tool call and the scores.
+
+`make dev` writes `.local/dev.env` with the endpoint, key and project, so any
+process you start in that shell can send telemetry:
 
 ```bash
-node examples/quickstart/index.mjs
+set -a; . .local/dev.env; set +a
+python my_agent.py
 ```
 
-### Instrument an application
+### Docker, on Postgres
 
-```ts
-import { TraceLab } from '@tracelab/sdk';
-
-const tracelab = new TraceLab({
-  projectId: 'production',
-  apiKey: process.env.TRACELAB_API_KEY,
-  baseUrl: 'http://localhost:8787',
-  environment: 'production',
-  release: process.env.GIT_SHA,
-});
-
-export async function answer(question: string) {
-  return tracelab.trace('support-agent', async (trace) => {
-    trace.setInput({ question });
-
-    // Retrieval: a child span, closed automatically.
-    const docs = await trace.span('retrieve-policy', () => searchKnowledgeBase(question));
-
-    // A model call: opened explicitly so usage and cost can be attached.
-    const generation = trace.generation('draft-answer', {
-      model: 'gpt-4o-mini',
-      provider: 'openai',
-      input: { question, docs },
-    });
-
-    try {
-      const completion = await callModel(question, docs);
-      generation.end({ output: completion.text, usage: completion.usage });
-
-      // Record quality on the trace so the dashboard can aggregate it.
-      trace.score('groundedness', completion.grounded ? 1 : 0);
-      return completion.text;
-    } catch (error) {
-      generation.error(error);
-      throw error;
-    }
-  });
-}
+```bash
+cp .env.example .env          # edit TRACELAB_BOOTSTRAP_API_KEY
+docker compose up --build     # Postgres, API, worker, dashboard
 ```
 
-Process exit: call `await tracelab.shutdown()` (or `await tracelab.flush()`) in
-your shutdown hook so buffered telemetry is delivered.
+`make up` is the same thing. The API applies migrations on start and provisions
+the tenancy, so a fresh volume needs no manual step.
 
-### Evaluate and gate
+### Instrument an application (Python)
+
+```python
+import tracelab
+
+tracelab.init(
+    api_key=os.environ["TRACELAB_API_KEY"],
+    endpoint="http://localhost:8787",
+    project="default",
+    environment="production",
+)
+
+def answer(question: str) -> str:
+    with tracelab.trace("support-agent", input={"question": question}, tags=["prod"]) as trace:
+        with tracelab.span("retrieve-policy", type="retriever") as span:
+            docs = search_knowledge_base(question)
+            span.set_output({"documents": len(docs)})
+
+        with tracelab.generation("draft-answer", model="gpt-4o-mini") as gen:
+            completion = call_model(question, docs)
+            gen.set_usage(input=completion.usage.input, output=completion.usage.output)
+            gen.set_output(completion.text)
+
+        trace.score("groundedness", 1.0 if completion.grounded else 0.0)
+        return completion.text
+```
+
+Nesting is automatic (contextvars), a failing span is recorded *and* re-raised,
+and the SDK never raises into your application: telemetry that cannot be
+delivered is dropped with a log line. Call `tracelab.flush()` in your shutdown
+hook so buffered telemetry is delivered.
+
+The full example lives in
+[`examples/python-agent/agent.py`](./examples/python-agent/agent.py).
+
+### Evaluate and gate (v0.3.0, TypeScript prototype)
+
+The evaluation surface below is the prototype's. It is scheduled for the Python
+backend in v0.3.0 with the target registry and golden datasets
+([ROADMAP.md](./ROADMAP.md)) — until then `/v1/eval-runs` does not exist and the
+dashboard has no evaluation pages.
 
 ```ts
 import { exactMatch, llmJudge, runEval, assertNoRegression, formatRegressionReport } from '@tracelab/evaluators';
@@ -143,15 +151,16 @@ console.log(formatRegressionReport(report));
 ## Repository layout
 
 ```
-packages/core        Domain model, zod schemas, redaction, pricing, statistics
-packages/sdk         Instrumentation SDK (TypeScript)
-packages/evaluators  Evaluators, eval runner, regression gate
-apps/api             Ingestion + query API (Fastify)
-apps/web             Dashboard (Next.js)
-db/migrations        PostgreSQL schema
+backend/             Python API + worker (FastAPI, SQLAlchemy 2, Alembic)
+sdk/python           Python SDK (tracelab)
+shared/              Shared primitives: ids, clock, redaction, cost accounting
+apps/web             Dashboard (Next.js, Tailwind, shadcn/ui)
+tools/parity         The fixture and harness that pin Python to the TS reference
+examples/python-agent  Runnable trace that the dashboard renders
+packages/ apps/api/  The TypeScript prototype: the parity reference until v0.3.0
+db/migrations        PostgreSQL schema of the prototype
 docker/              Container builds
-examples/            Runnable end-to-end walkthroughs
-docs/                Concepts, API reference, self-hosting
+docs/                Concepts, ADRs, baseline, specification
 ```
 
 ## Documentation
@@ -169,30 +178,33 @@ designed-but-absent features, command by command.
 - [Database schema](./DATABASE_SCHEMA.md) — the 43-table design target, delivered per release (ADR-0028)
 - [API design](./API_DESIGN.md) — endpoint contracts, error taxonomy, pagination
 - [Security model](./SECURITY_MODEL.md) — authn/authz, secrets, tenancy isolation, threat model
-- [Architecture decision records](./docs/adr/README.md) — 29 decisions with rationale and trade-offs
+- [**Parity**](./PARITY.md) — how the Python core is proven identical to the TypeScript reference
+- [Architecture decision records](./docs/adr/README.md) — 30 decisions with rationale and trade-offs
 - [Architecture review](./docs/ARCHITECTURE_REVIEW.md) — consistency findings, now closed; D-04…D-18 remain open
 - [Roadmap](./ROADMAP.md) — the milestone plan with testable exit criteria (0.2 → 1.0)
 
 ## Status
 
-`0.1.1` — the observe → evaluate → gate loop works end to end in TypeScript and
-is covered by tests. Verified on this tree: build, typecheck and lint clean, **142
-hermetic tests**, **8 live-PostgreSQL tests**, **zero dependency advisories** — the
-full record is in [docs/BASELINE.md](./docs/BASELINE.md).
+`0.2.0` — the product backend is now Python/FastAPI, at parity with the
+TypeScript prototype it replaces.
 
-The shipped implementation is a TypeScript prototype. The product backend is
-Python/FastAPI, specified in [ARCHITECTURE.md](./ARCHITECTURE.md) and scheduled in
-[ROADMAP.md](./ROADMAP.md), which reorders the work around **target evaluation**:
-evaluate a running system as a black box first (v0.3.0, the MVP), then raise the
-observability level with tracing (v0.4.0), then the metric catalog (v0.5.0),
-fault localisation (v0.6.0) and the fault-injection benchmark plus regression gate
-(v0.7.0).
+Verified on this tree: **97 backend tests on SQLite and on PostgreSQL**,
+**9 SDK tests**, ruff and mypy strict clean across `backend/`, `sdk/` and
+`shared/`, migrations upgrading, matching the models and downgrading on both
+engines, and **parity holds** over 25 fixture steps against the TypeScript
+reference. One command starts the stack, and
+[`examples/python-agent`](./examples/python-agent/agent.py) puts a real trace in
+the dashboard. The record is in [docs/BASELINE.md](./docs/BASELINE.md); the
+comparison rules are in [PARITY.md](./PARITY.md).
 
-Deliberately **not** in the 0.x line: alerting and incidents, which move after
-1.0 so their thresholds can be calibrated against that benchmark
-([ADR-0029](./docs/adr/0029-alerts-and-incidents-after-1-0.md)). The Python SDK,
-the architecture map and multi-turn evaluation are planned as described in the
-roadmap. The public API may still change before `1.0.0`.
+The TypeScript API and SDK still ship, and the TypeScript API is **the reference
+implementation** until the parity gate is retired in v0.3.0 — Python had to match
+its observable behaviour rather than invent new behaviour. Evaluation (targets,
+datasets, runs) is v0.3.0, the MVP, per
+[ROADMAP.md](./ROADMAP.md). Deliberately **not** in the 0.x line: alerting and
+incidents, which move after 1.0 so their thresholds can be calibrated against the
+fault-injection benchmark ([ADR-0029](./docs/adr/0029-alerts-and-incidents-after-1-0.md)).
+The public API may still change before `1.0.0`.
 
 ## Contributing
 

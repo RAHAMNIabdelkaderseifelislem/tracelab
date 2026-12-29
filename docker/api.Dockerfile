@@ -1,43 +1,59 @@
-# TraceLab API image.
+# TraceLab API + worker image (Python service).
+#
+# One image, two commands: `tracelab-api` and `tracelab-worker`. They share the
+# same code, migrations and settings, so shipping them separately would only
+# risk them drifting apart.
+#
 # Build from the repository root:
 #   docker build -f docker/api.Dockerfile -t tracelab/api:local .
-FROM node:20-slim AS build
+
+FROM python:3.13-slim AS build
 WORKDIR /repo
 
-COPY package.json package-lock.json ./
-COPY tsconfig.base.json tsconfig.json ./
-COPY packages/core/package.json packages/core/
-COPY packages/evaluators/package.json packages/evaluators/
-COPY packages/sdk/package.json packages/sdk/
-COPY apps/api/package.json apps/api/
-COPY apps/web/package.json apps/web/
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONDONTWRITEBYTECODE=1
 
-RUN npm ci --ignore-scripts
+# Build tools are needed only while the wheels are built. Versions come from the
+# base image's Debian snapshot on purpose: pinning build-essential would rot
+# against the python:3.13-slim tag, which is pinned by digest when it matters.
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential \
+ && rm -rf /var/lib/apt/lists/*
 
-COPY packages ./packages
-COPY apps/api ./apps/api
+COPY backend/pyproject.toml ./backend/
+COPY shared/pyproject.toml ./shared/
+COPY sdk/python/pyproject.toml ./sdk/python/
 
-RUN npm run build --workspace @tracelab/core \
- && npm run build --workspace @tracelab/evaluators \
- && npm run build --workspace @tracelab/api
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
 
-FROM node:20-slim AS runtime
-ENV NODE_ENV=production
+COPY shared ./shared
+COPY backend ./backend
+COPY sdk/python ./sdk/python
+RUN pip install ./shared ./backend ./sdk/python
+
+FROM python:3.13-slim AS runtime
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TRACELAB_HOST=0.0.0.0 \
+    TRACELAB_PORT=8787
+
+RUN useradd --system --uid 10001 --create-home tracelab
+
+# The wheel carries alembic.ini and the revisions, so no source tree is copied
+# here: `tracelab-db upgrade` resolves them from the installed package.
+COPY --from=build /opt/venv /opt/venv
+
 WORKDIR /app
-RUN useradd --system --uid 10001 tracelab
-
-COPY --from=build /repo/node_modules ./node_modules
-COPY --from=build /repo/packages/core/dist ./packages/core/dist
-COPY --from=build /repo/packages/core/package.json ./packages/core/
-COPY --from=build /repo/packages/evaluators/dist ./packages/evaluators/dist
-COPY --from=build /repo/packages/evaluators/package.json ./packages/evaluators/
-COPY --from=build /repo/apps/api/dist ./apps/api/dist
-COPY --from=build /repo/apps/api/package.json ./apps/api/
-COPY db ./db
-
 USER tracelab
 EXPOSE 8787
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
-  CMD node -e "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "apps/api/dist/serve.js"]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=15s \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=2).status == 200 else 1)"
+
+# Migrations run here rather than in the worker, so `docker compose up` on a
+# fresh volume is one command; the worker waits for the API to be healthy.
+CMD ["sh", "-c", "tracelab-db upgrade && tracelab-db ensure --project \"${TRACELAB_PROJECT_ID:-default}\" && exec tracelab-api"]

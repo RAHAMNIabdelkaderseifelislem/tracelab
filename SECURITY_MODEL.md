@@ -184,8 +184,37 @@ level without the operational cost of policy management in v1.
    before serialisation; the redaction corpus test covers this path.
 4. **Never in API responses.** Serialisers expose `secret_ref` and a boolean
    `configured: true`, never a value; there is no endpoint that reads a secret back.
-5. **Never at rest in telemetry.** The SDK redacts before buffering and the API
-   re-asserts server-side on ingest (defence in depth; a pinned SDK can be old).
+5. **Redacted before export, by the SDK, and again on ingest by the API.**
+   `redact()` runs in the Python and TypeScript SDKs before a payload is
+   buffered or sent, and the API applies the same policy to the same fields on
+   ingest (trace input/output/metadata, span input/output/attributes). It used
+   to be a client-only guarantee, which meant a raw `POST /v1/ingest` stored a
+   card number verbatim — reproduced in review on 2026-12-27 and fixed on this
+   branch. `TRACELAB_SERVER_REDACTION=false` disables the second pass for a
+   deployment that must keep payloads byte-for-byte; that reopens the gap, so it
+   is an explicit, logged choice rather than a default.
+   The corpus is shared with the SDKs and covers provider keys (`sk-`, `ghp_`,
+   `xox[baprs]-`, `AKIA…`), JWTs, `Bearer`/`Basic` credentials, secret-named
+   attributes, and payment-card numbers (15–16 digits, Luhn-checked). A PAN
+   written with 13–14 or 17–19 digits is not caught; that boundary is pinned by
+   tests on both sides rather than left to hope.
+
+6. **Job targets are authorised against the caller's organisation.** `POST
+   /v1/jobs` resolves the named `traceId`/`projectId` inside the caller's org and
+   answers 404 when it is not there; the worker re-checks the job's `org_id`
+   against the target's organisation before writing, and fails the job
+   permanently (no retry) when they disagree. This closes a cross-tenant write
+   found in review: an org could reprice another org's trace (999 → 0.0075) by
+   naming a trace id it could not read.
+7. **A request body larger than 8 MiB is refused with 413** before it is parsed
+   (`TRACELAB_MAX_REQUEST_BYTES`). The per-batch limits (200 traces, 500
+   scores) bound the parsed side; this bounds the bytes.
+
+8. **A shared job queue is not partitioned by tenant.** Jobs are authorised
+   against the caller's organisation before they run (rule 6), but they share one
+   table and one worker pool: a large tenant can delay another's work. Isolation
+   of *data* is enforced; isolation of *latency* is not, and will need per-tenant
+   fair dequeue or dedicated workers before multi-tenant scale.
 
 ### 6.3 What TraceLab does *not* do
 

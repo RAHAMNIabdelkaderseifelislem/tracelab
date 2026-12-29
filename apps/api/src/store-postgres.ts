@@ -6,6 +6,7 @@ import type { EvalRun, Score, TraceSpan, TraceWithSpans } from '@tracelab/core';
  * in-memory implementation is the reference for behaviour.
  */
 import { Pool } from 'pg';
+import { nowMs } from './clock.js';
 import type { Page, ProjectStats, Store, TraceListItem, TraceQuery } from './store.js';
 
 export interface PostgresStoreOptions {
@@ -453,7 +454,7 @@ export class PostgresStore implements Store {
   }
 
   async stats(projectId: string, windowHours = 24): Promise<ProjectStats> {
-    const since = new Date(Date.now() - windowHours * 3_600_000).toISOString();
+    const since = new Date(nowMs() - windowHours * 3_600_000).toISOString();
     const aggregate = await this.pool.query(
       `WITH windowed AS (
          SELECT t.id, s.id AS span_id, t.timestamp, s.cost_usd, s.usage, s.model, s.status,

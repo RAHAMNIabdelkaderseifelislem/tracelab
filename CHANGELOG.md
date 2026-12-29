@@ -10,8 +10,6 @@ Nothing yet.
 
 ### Planned
 
-- v0.2.0 — Python/FastAPI core at parity with the TypeScript API, Alembic-owned
-  schema, the SDK as an installed package.
 - v0.3.0 — the MVP: target registry, HTTP connector, black-box runs, golden
   datasets, the documented core metric catalog.
 - Later, per `ROADMAP.md`: deep tracing and the architecture map (0.4), the full
@@ -19,6 +17,153 @@ Nothing yet.
   and regression gate (0.7), multi-turn/safety/access control (0.8), hardening
   (0.9), release (1.0).
 - **After 1.0, deliberately**: alerting and incidents (ADR-0029).
+
+## [0.2.0] - 2026-12-27
+
+The product backend is now Python/FastAPI, and it is **provably** the same
+product: a shared fixture replayed against both implementations must produce
+identical responses, and CI fails the build if it does not.
+
+### Added
+
+- **Python service** (`backend/`, `tracelab-server` 0.2.0): FastAPI app with
+  Pydantic wire contracts and OpenAPI, SQLAlchemy 2 models, and ingestion
+  (`POST /v1/ingest`, `POST /v1/scores`) that is **idempotent** — replaying a
+  batch is a no-op, not a duplicate.
+- **Alembic-owned schema** with exactly the eight tables v0.2.0 needs
+  (`organizations`, `workspaces`, `projects`, `api_keys`, `traces`, `spans`,
+  `scores`, `jobs`), delivered per release per ADR-0028. `scripts/check_migrations.py`
+  upgrades, compares the migrations with the models and downgrades, on SQLite and
+  on Postgres.
+- **Python SDK** (`sdk/python`, `tracelab`): `init`, `trace`, `span`,
+  `generation`, `score`, `observe`, contextvars nesting, batched export with one
+  retry, and `copy_context()` for raw threads. It **never raises into the host
+  application**.
+- **Worker process** with a Postgres job queue (`SELECT ... FOR UPDATE SKIP
+  LOCKED`, leases, attempts) and a re-costing handler.
+- **Redaction and cost accounting ported** from `packages/core` into
+  `shared/` (`tracelab-core`), so both SDKs share one implementation.
+- **Parity harness** (`tools/parity`): 25 fixture steps, a recorded TypeScript
+  golden, structural diff, and `--start-typescript --start-python` to run both.
+  See [PARITY.md](./PARITY.md).
+- **Dashboard trace list and waterfall** on Tailwind 4 and shadcn/ui, reading
+  `/v1/traces`, `/v1/traces/{id}` and `/v1/stats`, with filters (search, status,
+  tags) and a demo-data fallback.
+- **One command**: `make dev` (SQLite, no Docker) or `docker compose up` /
+  `make up` (Postgres, API, worker, dashboard). Migrations and tenancy
+  provisioning run on start.
+- **Runnable example** (`examples/python-agent`): a support agent whose trace the
+  dashboard renders, healthy or failing (`make example`, `make example-fail`).
+- **CI**: `python` job (ruff, mypy strict, SQLite tests, SDK tests, migrations),
+  `python-postgres` job (the same suite plus the migration gate on a Postgres
+  service container) and `parity` job (TypeScript vs Python over the fixture).
+
+### Changed
+
+- Version 0.1.1 → 0.2.0 across the workspace.
+- The Bootstrap/health contract: `/health` reports `auth: required` from a
+  configured key or an existing project key, matching the reference instead of
+  always reporting `required`.
+- `tracelab-db` gains `ensure`: provision the tenancy without minting a key,
+  which is what a one-command start needs.
+
+### Fixed
+
+- `parity` normalisation bug where a volatile key was re-normalised after being
+  replaced.
+- The TypeScript prototype and the Python service answered unauthenticated
+  malformed requests differently; the Python service now authenticates in
+  middleware, so **401 comes before 400**.
+- An `OPTIONS` catch-all route in the Python router was shadowing real routes and
+  turning them into 405s.
+- Two latent `NameError`s in the SDK's exception paths (`exc` referenced from a
+  lambda after its `except` block), found by ruff once linting covered `sdk/`.
+- `timestamp_column()` is typed by nullability via overloads, so assigning
+  `None` to a nullable timestamp stopped being a type error at every call site.
+- The parity harness now refuses to run against an occupied port instead of
+  comparing against whatever else was listening.
+- **Cross-tenant job execution** (found in review): `POST /v1/jobs` accepted a
+  `traceId` or `projectId` belonging to another organisation, and the worker
+  happily executed it — an org could reprice a stranger's trace (a span costing
+  999 became 0.0075). The route now resolves the target inside the caller's org
+  (404 otherwise) and the worker re-checks the job's `org_id` against the
+  target's org, failing the job permanently rather than retrying it.
+- **Filter wildcards**: `search` and `tags` now escape `%`, `_` and `\`, so a
+  search for `%` matches a literal percent sign instead of the whole project.
+- **A malformed `from`/`to` on `GET /v1/traces` was a 500** (an uncaught
+  `ValueError` from `parse_iso`); it is now a 400 `invalid_payload` naming the
+  offending parameter.
+- `limit=0` and negative `limit` returned one row where the reference returns
+  fifty; both now clamp to the default exactly as the reference does.
+- The parity harness wrote `.parity.db` (plus `-wal`/`-shm`) into the source
+  tree and reused it between runs, so a run could fail on state left by the
+  previous one. It now uses a fresh temporary directory per run.
+- Requests carrying a body over 8 MiB are refused with 413 before parsing
+  (hardening; the reference has no cap). Batches stay bounded by their own
+  per-request limits.
+- **The SDK could export a score before the trace it scores.** A score produced
+  while its trace is still open (the example does this in a `finally:` block) was
+  buffered while the trace was not yet enqueued; a background flush in that
+  window sent `/v1/scores` alone, the API answered 404, and the never-raise
+  contract dropped the score. Seen live in the demo stack — a 404 followed by a
+  successful retry 100 ms later. The exporter now holds scores whose trace it has
+  not yet exported (and releases them if the trace never lands).
+
+### Closed after the review
+
+- **Redaction now happens on ingest too.** The API re-applies the SDK's policy to
+  trace input/output/metadata and span input/output/attributes, so a raw
+  `POST /v1/ingest` cannot persist a credential. The policy gained payment-card
+  detection (15-16 digits, Luhn-checked) in **both** implementations, with the
+  same corpus on each side; `TRACELAB_SERVER_REDACTION=false` turns the second
+  pass off for a deployment that needs byte-exact payloads.
+- `POST /v1/ingest` refuses a batch that names the same trace or span twice
+  (`400 invalid_payload`), instead of silently keeping the last copy. The same id
+  in two requests is still an idempotent replay.
+- `GET /v1/jobs` echoes each job's `payload`, `maxAttempts` and `runAt`, so an
+  operator can tell what a job acted on.
+- The 8 MiB body cap now holds for chunked uploads too: the previous version
+  only read `content-length`, so `Transfer-Encoding: chunked` walked past it.
+  It is a pure-ASGI middleware that reads the body before the application does.
+- `scripts/dev.sh` no longer ships a literal default API key: a local key is
+  generated once and remembered in git-ignored `.local/dev.key`.
+- Test timestamps are relative to the clock. The factories were pinned to
+  `2026-12-27T10:00Z`, which made every window test a time bomb — the suite
+  started failing the next day at 10:00 with no code change.
+- **The parity gate no longer expires.** The fixture asks for a *default*
+  24-hour statistics window over traces stamped the day before; on 2026-12-28 it
+  failed with `traceCount 0 != 2` on both implementations, which says nothing
+  about parity. Both servers now honour `TRACELAB_FIXED_NOW` (Python
+  `tracelab_core.clock`, TypeScript `apps/api/src/clock.ts`) and the harness pins
+  it just after the fixture's data.
+
+- **The dev stack no longer fails under its own concurrency.** Running the API and
+  the worker against one SQLite file produced `database is locked` and a 500 on
+  ingest (and, once, a score 404 because its trace had failed to land). Four
+  causes, four fixes: authentication wrote `last_used_at` on *every* request,
+  turning every read into a write (now refreshed at most once a minute); a
+  read-then-write transaction cannot be upgraded once another process commits
+  (SQLite transactions now open `BEGIN IMMEDIATE`); the busy timeout was unset
+  (now 5 s); and a failed job was logged through a session that had already been
+  rolled back, which raised `PendingRollbackError` and killed the worker process
+  (the id is captured first, the session is rolled back before it is read, and
+  the poll loop survives a failed batch instead of dying with it).
+- A transient database condition answers **503 `database_busy`** with
+  `Retry-After: 1`, not 500. Both the auth path and the handlers translate it,
+  because "the database was busy" is retryable and "this request is broken" is
+  not.
+
+### Tests
+
+- Added `backend/tests/integration/test_hardening.py`. The review's mutation
+  pass had shown the suite could not feel a change to the default page size, to
+  p95, to half-up rounding or to LIKE escaping; each of those mutations now
+  fails a named test. The same pass added assertions for `p50LatencyMs`,
+  `p95LatencyMs`, `totalCostUsd`, a forged cross-tenant job the worker must
+  refuse, and a job whose target does not resolve in the caller's org. Also
+  pinned: redaction of a raw ingest (and that it agrees with the SDK), duplicate
+  ids in one batch, the chunked body cap, the job payload echo, the 503 on a busy
+  database, and four concurrent writers on one SQLite file.
 
 ## [0.1.1] - 2026-12-27
 

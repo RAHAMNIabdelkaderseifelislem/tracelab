@@ -713,9 +713,15 @@ Full detail in [SECURITY_MODEL.md](SECURITY_MODEL.md) §6. Principles:
 2. **Nothing secret in the repo.** `.env` is git-ignored; `.env.example` holds
    names and placeholders only. CI uses GitHub-hosted secrets; a `gitleaks` job
    fails the build on any credential-shaped string.
-3. **TraceLab never stores raw secrets it observes** — redaction happens in the
-   SDK before transmission and is re-asserted server-side on ingest (defence in
-   depth, PP-7).
+3. **TraceLab never stores raw secrets it observes.** `redact()` runs in the
+   SDK before transmission, and the API re-applies the same policy on ingest
+   (`TRACELAB_SERVER_REDACTION`, on by default), because the API is reachable
+   without the SDK and a third-party exporter may not redact at all. The two
+   passes share one implementation per language (`shared/tracelab_core`,
+   `packages/core`) and one corpus. A raw `POST /v1/ingest` carrying a card
+   number, a bearer token or a `password` attribute is stored as `[REDACTED]`;
+   `backend/tests/integration/test_hardening.py` asserts it. Turning the second
+   pass off is possible and documented in [SECURITY_MODEL.md](SECURITY_MODEL.md) §6.2.
 4. **Rotation is a documented, tested procedure** (API keys: create → deploy →
    revoke; provider keys: restart with new env; session secret: dual-verify
    window).
