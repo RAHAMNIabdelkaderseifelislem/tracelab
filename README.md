@@ -123,6 +123,11 @@ Two things behave differently from what you may expect, on purpose:
   `400 confirmation_required` and repeats the warning; the same request with
   `"confirmSideEffects": true` proceeds, and the run records that it was confirmed.
 
+The same four steps exist in the dashboard at `/evaluate`: describe the target (with
+a **Test connection** button), paste a dataset, pick the metrics, start the run and
+read the cases. Writes go through a server-side route (`app/api/eval/.../route.ts`)
+that holds the project key, because a browser must never be given one.
+
 Run `POST /v1/targets/{id}/probe` before a dataset to find out whether the endpoint,
 the credential or the response mapping is the problem — a failed probe is a `200`
 with an error class, not an HTTP error.

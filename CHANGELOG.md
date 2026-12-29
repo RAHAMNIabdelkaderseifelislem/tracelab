@@ -87,6 +87,14 @@ the specification requirement it satisfies.
   faults (`hallucinate`, `drop_tool`, `slow`, `flaky`, `timeout`, `bad_json`,
   `auth`), switchable at runtime. Stdlib only: `python serve.py` works in a fresh
   clone with no install step.
+- **The dashboard wizard** at `/evaluate`: four steps (target → dataset → run →
+  result) with a **Test connection** button, the metric catalog rendered with its
+  `requiresLevel` and "needs a judge key" flags, a confirmation tick for
+  non-sandbox environments, live progress from the run counters, and per-case
+  evidence that renders an unmeasured score as *unavailable + why* rather than 0.
+  Writes go through `app/api/eval/[...path]/route.ts`, an allow-listed server-side
+  proxy: the project key stays on the server, and the proxy is not a blanket
+  forwarder.
 - **`scripts/timed_quickstart.sh`**: times clone → finished run on the demo agent
   and fails if it exceeds ten minutes. Measured on this container: **47 seconds**.
 - New integration suites: `test_datasets_api.py`, `test_runs_api.py` (create,

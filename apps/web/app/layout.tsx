@@ -12,6 +12,7 @@ export const metadata: Metadata = {
 const NAV = [
   { href: '/', label: 'Overview' },
   { href: '/traces', label: 'Traces' },
+  { href: '/evaluate', label: 'Evaluate' },
 ];
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -35,7 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </Link>
               ))}
             </nav>
-            <span className="ml-auto font-mono text-xs text-muted-foreground">v0.2.0</span>
+            <span className="ml-auto font-mono text-xs text-muted-foreground">v0.3.0</span>
           </div>
         </header>
         <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
