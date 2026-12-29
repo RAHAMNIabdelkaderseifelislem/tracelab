@@ -1,0 +1,218 @@
+"""Scoring: turn a finished case into rows, and a run into a coverage report.
+
+The report is the part that has to be honest. Three rules:
+
+1. **A mean is computed over measured cases only.** Twenty cases where ten had no
+   expectation is a mean over ten, reported as "10/20 measured", not over twenty
+   with ten zeros (PR-M19-19).
+2. **Every metric reports measured / passed / failed / unavailable**, with the
+   distinct reasons for unavailable. "unavailable: this case has no expectedOutput"
+   is actionable; "score 0" is a lie that looks like a result.
+3. **Model-graded scores are labelled and never mixed into deterministic ones.**
+   The kind is stored per score, so a report can say which half of the table a
+   number came from. Deleting the judge, or removing its key, changes nothing about
+   the deterministic rows (PR-M19-20).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from tracelab_core.ids import new_id
+
+from tracelab_server.db.models import CaseScore, DatasetItem, Run, RunCase
+from tracelab_server.evaluation import judge as judge_module
+from tracelab_server.evaluation import metrics as metrics_module
+from tracelab_server.evaluation.metrics import CaseView, Outcome
+
+
+def case_view(case: RunCase, item: DatasetItem | None) -> CaseView:
+    return CaseView(
+        output=case.output,
+        output_text=case.output_text,
+        expected_output=(item.expected_output if item else case.expected_output),
+        expected_tools=list(item.expected_tools) if item else [],
+        expected_facts=list(item.expected_facts) if item else [],
+        tool_calls=list(case.tool_calls or []),
+        usage=case.usage,
+        cost_usd=float(case.cost_usd) if case.cost_usd is not None else None,
+        latency_ms=float(case.latency_ms) if case.latency_ms is not None else None,
+        steps=(case.usage or {}).get("steps") if case.usage else None,
+        status=case.status,
+        error_class=case.error_class,
+        tags=list(item.tags) if item else [],
+    )
+
+
+def score_case(
+    session: Session,
+    *,
+    run: Run,
+    case: RunCase,
+    item: DatasetItem | None,
+    judge_config: judge_module.JudgeConfig,
+    judge_key: str | None,
+) -> list[CaseScore]:
+    """Evaluate every metric the run asked for, and store the outcomes.
+
+    The ``input`` is passed to the judge only: a deterministic metric that saw the
+    question would be a different (and unreproducible) metric.
+    """
+    view = case_view(case, item)
+    params_by_metric: dict[str, dict[str, Any]] = dict((run.config or {}).get("metricParams") or {})
+    input_text = ""
+    if item is not None:
+        input_text = item.input if isinstance(item.input, str) else str(item.input)
+
+    rows: list[CaseScore] = []
+    for metric_id in run.metrics:
+        spec = metrics_module.get(metric_id)
+        if spec is None:  # pragma: no cover - validated at run creation
+            continue
+        if spec.kind == "model_graded":
+            outcome = judge_module.judge(
+                view,
+                judge_config,
+                api_key=judge_key,
+                input_text=input_text,
+            )
+        else:
+            outcome = metrics_module.evaluate(metric_id, view, params_by_metric.get(metric_id))
+        rows.append(
+            _row(
+                run=run,
+                case=case,
+                metric_id=metric_id,
+                spec=spec,
+                outcome=outcome,
+            )
+        )
+        session.add(rows[-1])
+    session.flush()
+    return rows
+
+
+def _row(
+    *,
+    run: Run,
+    case: RunCase,
+    metric_id: str,
+    spec: metrics_module.MetricSpec,
+    outcome: Outcome,
+) -> CaseScore:
+    return CaseScore(
+        id=new_id("csc"),
+        run_id=run.id,
+        run_case_id=case.id,
+        org_id=run.org_id,
+        project_id=run.project_id,
+        metric=metric_id,
+        metric_version=metrics_module.METRIC_VERSION,
+        kind=spec.kind,
+        aggregation="binary" if spec.default_threshold >= 1.0 else "mean",
+        value=outcome.value,
+        passed=outcome.passed,
+        threshold=outcome.threshold,
+        reason=outcome.reason,
+        unavailable_reason=outcome.unavailable_reason,
+        provenance=outcome.provenance,
+    )
+
+
+def coverage(session: Session, run: Run) -> dict[str, Any]:
+    """Per-metric counts over a run's cases, plus the measured-only mean."""
+    rows = list(session.scalars(select(CaseScore).where(CaseScore.run_id == run.id)))
+    per_metric: dict[str, dict[str, Any]] = {}
+    for metric_id in run.metrics:
+        spec = metrics_module.get(metric_id)
+        entry: dict[str, Any] = {
+            "metric": metric_id,
+            "kind": spec.kind if spec else "deterministic",
+            "version": metrics_module.METRIC_VERSION,
+            "measured": 0,
+            "passed": 0,
+            "failed": 0,
+            "unavailable": 0,
+            "reasons": [],
+            "mean": None,
+            "threshold": spec.default_threshold if spec else None,
+        }
+        per_metric[metric_id] = entry
+
+    values: dict[str, list[float]] = defaultdict(list)
+    reasons: dict[str, dict[str, int]] = defaultdict(dict)
+    for row in rows:
+        bucket = per_metric.get(row.metric)
+        if bucket is None:
+            continue  # a score whose metric is no longer in the run (should not happen)
+        if row.value is None:
+            bucket["unavailable"] += 1
+            bucket_reason = row.unavailable_reason or "(no reason)"
+            reasons[row.metric][bucket_reason] = reasons[row.metric].get(bucket_reason, 0) + 1
+            continue
+        bucket["measured"] += 1
+        values[row.metric].append(float(row.value))
+        if row.passed:
+            bucket["passed"] += 1
+        else:
+            bucket["failed"] += 1
+
+    for metric_id, summary in per_metric.items():
+        summary["mean"] = metrics_module.mean(values[metric_id])
+        summary["reasons"] = [
+            {"reason": reason, "cases": count}
+            for reason, count in sorted(reasons[metric_id].items(), key=lambda item: -item[1])
+        ]
+    return {
+        "runId": run.id,
+        "status": run.status,
+        "level": run.level,
+        "totalCases": run.total_cases,
+        "completedCases": run.completed_cases,
+        "failedCases": run.failed_cases,
+        "errorCases": run.error_cases,
+        "totalCostUsd": float(run.total_cost_usd or 0),
+        "metrics": list(per_metric.values()),
+    }
+
+
+def case_to_wire(case: RunCase, scores: list[CaseScore]) -> dict[str, Any]:
+    def iso(value: datetime | None) -> str | None:
+        return value.astimezone(UTC).isoformat() if value else None
+
+    return {
+        "id": case.id,
+        "lineNo": case.line_no,
+        "status": case.status,
+        "attempt": case.attempt,
+        "input": case.input,
+        "expectedOutput": case.expected_output,
+        "output": case.output,
+        "outputText": case.output_text,
+        "toolCalls": case.tool_calls,
+        "usage": case.usage,
+        "latencyMs": float(case.latency_ms) if case.latency_ms is not None else None,
+        "costUsd": float(case.cost_usd) if case.cost_usd is not None else None,
+        "errorClass": case.error_class,
+        "errorMessage": case.error_message,
+        "startedAt": iso(case.started_at),
+        "finishedAt": iso(case.finished_at),
+        "scores": [
+            {
+                "metric": score.metric,
+                "version": score.metric_version,
+                "kind": score.kind,
+                "value": float(score.value) if score.value is not None else None,
+                "passed": score.passed,
+                "threshold": float(score.threshold) if score.threshold is not None else None,
+                "reason": score.reason,
+                "unavailableReason": score.unavailable_reason,
+                "provenance": score.provenance,
+            }
+            for score in scores
+        ],
+    }

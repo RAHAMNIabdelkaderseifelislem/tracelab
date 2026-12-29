@@ -1,0 +1,131 @@
+"""Run endpoints: start, watch, cancel, read cases, read the metric catalog.
+
+``POST /v1/runs`` answers ``202`` with the run row and starts the engine in a
+background thread. Everything a client needs to follow progress is on that row, so
+polling is one cheap read (`GET /v1/runs/{id}`) rather than a stream, and a client
+that reloads the page mid-run loses nothing.
+
+Two responses are worth knowing about:
+
+* ``400 confirmation_required`` — the target is not a sandbox and the caller did not
+  say it understood. The message is the warning itself, not "bad request".
+* ``400 judge_not_configured`` — a model-graded metric was asked for while no judge
+  key exists. Refusing at creation beats 200 cases of "unavailable" that look like
+  the target's fault.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Query
+from fastapi.responses import JSONResponse
+from sqlalchemy import select
+
+from tracelab_server.api.deps import Auth, DbSession
+from tracelab_server.api.schemas_eval import RunCreate
+from tracelab_server.db.models import RunCase
+from tracelab_server.evaluation import metrics as metrics_module
+from tracelab_server.evaluation import service as scoring
+from tracelab_server.runs import engine
+
+router = APIRouter()
+
+
+@router.get("/v1/metrics")
+def list_metrics() -> dict[str, Any]:
+    """The metric catalog: what this build can score, and what each one needs."""
+    return {"version": metrics_module.METRIC_VERSION, "items": metrics_module.describe()}
+
+
+@router.post("/v1/runs", status_code=202)
+def create_run(payload: RunCreate, session: DbSession, auth: Auth) -> JSONResponse:
+    run = engine.create(
+        session,
+        auth,
+        dataset_version_id=payload.dataset_version_id,
+        target_version_id=payload.target_version_id,
+        metrics=payload.metrics,
+        concurrency=payload.concurrency,
+        retries=payload.retries,
+        cost_cap_usd=payload.cost_cap_usd,
+        confirm_side_effects=payload.confirm_side_effects,
+        judge_payload=payload.judge,
+        metric_params=payload.metric_params,
+    )
+    body = engine.to_wire(session, run)
+    if (run.config or {}).get("targetEnvironment") != "sandbox":
+        # The acknowledgement is recorded; the warning is still returned so a UI
+        # can keep showing what was acknowledged instead of forgetting it.
+        body["warning"] = engine.SIDE_EFFECT_WARNING
+    else:
+        body["warning"] = None
+    session.commit()
+    engine.start(run.id)
+    return JSONResponse(status_code=202, content=body)
+
+
+@router.get("/v1/runs")
+def list_runs(
+    session: DbSession,
+    auth: Auth,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> dict[str, Any]:
+    from tracelab_server.db.models import Run
+
+    rows = list(
+        session.scalars(
+            select(Run)
+            .where(Run.project_id == auth.project_id, Run.org_id == auth.org_id)
+            .order_by(Run.created_at.desc())
+            .limit(limit)
+        )
+    )
+    return {"items": [engine.to_wire(session, row) for row in rows]}
+
+
+@router.get("/v1/runs/{run_id}")
+def get_run(run_id: str, session: DbSession, auth: Auth) -> dict[str, Any]:
+    run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
+    body = engine.to_wire(session, run)
+    body["coverage"] = scoring.coverage(session, run)
+    return body
+
+
+@router.post("/v1/runs/{run_id}/cancel")
+def cancel_run(run_id: str, session: DbSession, auth: Auth) -> dict[str, Any]:
+    run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
+    return engine.to_wire(session, engine.cancel(session, run))
+
+
+@router.get("/v1/runs/{run_id}/cases")
+def list_cases(
+    run_id: str,
+    session: DbSession,
+    auth: Auth,
+    status: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict[str, Any]:
+    """Cases with their scores.
+
+    Self-contained on purpose (PR-M19-13): input, expected, output, error class,
+    latency and every per-metric outcome come back in one read, because judging a
+    failure is exactly when an operator has the least patience for a second request.
+    """
+    run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
+    query = select(RunCase).where(RunCase.run_id == run.id)
+    if status:
+        query = query.where(RunCase.status == status)
+    query = query.order_by(RunCase.line_no).offset(offset).limit(limit)
+    cases = list(session.scalars(query))
+    items = []
+    for case in cases:
+        scores = list(case.scores) if case.scores is not None else []
+        items.append(scoring.case_to_wire(case, scores))
+    return {
+        "items": items,
+        "total": run.total_cases,
+        "offset": offset,
+        "limit": limit,
+    }

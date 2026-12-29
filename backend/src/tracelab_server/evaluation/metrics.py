@@ -1,0 +1,521 @@
+"""The metric catalog: deterministic evaluators, ported and extended.
+
+``packages/evaluators/src/deterministic.ts`` is the reference for the six
+evaluators v0.1 shipped (exact-match, contains, regex, JSON-schema, numeric range,
+latency budget) and its normalisation rules are reproduced here: trim, collapse
+whitespace, lowercase unless asked otherwise, and a partial score where a partial
+answer is meaningful. The port is deliberate rather than incidental — two products
+that disagree about what "contains" means cannot compare numbers.
+
+Added for target evaluation, because a run over a *system* knows things a run over
+a single output does not: whether the expected tools were called, whether the
+answer stayed inside a cost or latency budget, whether an expected fact appears at
+all, and whether the reply was structurally valid JSON.
+
+**Unavailable is a first-class outcome.** A metric that cannot run — no expectation
+in the case, no usage metadata in the reply, no judge key configured — returns
+``value=None`` plus a reason, never ``0``. That is PR-M19-11 and it is the reason
+the scoring layer returns a small dataclass rather than a float.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Final
+
+# jsonschema ships no stubs, and its third-party stubs depend on rpds-py's, which
+# are written for Python 3.12+ (PEP 695 syntax) while this project targets 3.11.
+# The import is therefore untyped here; the behaviour it provides is covered by
+# tests rather than by a signature.
+from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
+from jsonschema.exceptions import SchemaError  # type: ignore[import-untyped]
+
+#: The metric versions this release ships. A version is bumped when the *scoring
+#: semantics* change, not when the code is refactored, because a stored score
+#: quotes it forever.
+METRIC_VERSION: Final = "1.0.0"
+
+#: Default pass thresholds, in the spirit of the specification: a metric passes at
+#: 0.5 unless it is monotone pass/fail, where the threshold is 1.0.
+DEFAULT_THRESHOLD: Final = 1.0
+
+
+@dataclass
+class Outcome:
+    """One metric's verdict on one case."""
+
+    value: float | None
+    passed: bool | None
+    reason: str | None = None
+    unavailable_reason: str | None = None
+    threshold: float | None = None
+    provenance: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # The invariant the database also enforces, refused earlier and with a
+        # better message: a measured score has a value, an unmeasured one has a
+        # reason, and neither has both.
+        if (self.value is None) == (self.unavailable_reason is None):
+            raise AssertionError(
+                "an outcome is either measured (value) or unavailable (reason), never both"
+            )
+        if self.value is not None and not 0.0 <= self.value <= 1.0:
+            raise AssertionError(f"value {self.value} outside [0, 1]")
+
+    @classmethod
+    def measured(cls, value: float, *, passed: bool | None = None, reason: str = "") -> Outcome:
+        return cls(value=round(value, 6), passed=passed, reason=reason or None, threshold=None)
+
+    @classmethod
+    def unavailable(cls, reason: str) -> Outcome:
+        return cls(value=None, passed=None, unavailable_reason=reason)
+
+
+@dataclass(frozen=True)
+class CaseView:
+    """What a metric sees. Small on purpose: a metric that needs more than this
+    needs a new kind of evidence, and that should be a visible change."""
+
+    output: Any
+    output_text: str | None
+    expected_output: Any
+    expected_tools: list[str]
+    expected_facts: list[str]
+    tool_calls: list[dict[str, Any]]
+    usage: dict[str, Any] | None
+    cost_usd: float | None
+    latency_ms: float | None
+    steps: int | None
+    status: str
+    error_class: str | None
+    tags: list[str]
+
+
+def as_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, sort_keys=True)
+
+
+def normalize_text(value: str) -> str:
+    """Trim, collapse whitespace, lowercase — the reference implementation's rule."""
+    return re.sub(r"\s+", " ", value.strip()).lower()
+
+
+def first_number(text: str) -> float | None:
+    match = re.search(r"-?\d+(?:\.\d+)?", text)
+    return float(match.group(0)) if match else None
+
+
+def _unit(value: float) -> float:
+    """Clamp and round to the 5 decimal places the database stores."""
+    return round(min(max(value, 0.0), 1.0), 6)
+
+
+Metric = Callable[[CaseView, dict[str, Any]], Outcome]
+
+
+@dataclass(frozen=True)
+class MetricSpec:
+    """A metric's identity and what it needs to be able to run.
+
+    ``requires_level`` is the honesty mechanism: a metric that reads tool calls
+    cannot score a target whose replies never revealed any, and it says so instead
+    of counting the absence as a failure.
+    """
+
+    id: str
+    summary: str
+    kind: str  # "deterministic" | "model_graded"
+    evaluate: Metric
+    requires_expected: bool = False
+    requires_level: str = "L0"
+    default_threshold: float = DEFAULT_THRESHOLD
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Deterministic metrics
+# ---------------------------------------------------------------------------
+
+
+def _status_ok(case: CaseView, _params: dict[str, Any]) -> Outcome:
+    if case.error_class:
+        return Outcome.measured(0.0, passed=False, reason=f"case failed: {case.error_class}")
+    return Outcome.measured(
+        1.0, passed=True, reason="case completed without a transport or contract error"
+    )
+
+
+def _output_exact(case: CaseView, params: dict[str, Any]) -> Outcome:
+    if case.expected_output is None:
+        return Outcome.unavailable("this case has no expectedOutput")
+    ignore_punctuation = bool(params.get("ignorePunctuation", False))
+    case_sensitive = bool(params.get("caseSensitive", False))
+
+    def prep(value: str) -> str:
+        text = re.sub(r"\s+", " ", value.strip())
+        if ignore_punctuation:
+            text = re.sub(r"[.,!?;:'\"()\[\]{}]", "", text)
+        return text if case_sensitive else text.lower()
+
+    left, right = (
+        prep(as_text(case.output_text or case.output)),
+        prep(as_text(case.expected_output)),
+    )
+    if left == right:
+        return Outcome.measured(1.0, passed=True, reason="identical after normalisation")
+    return Outcome.measured(
+        0.0,
+        passed=False,
+        reason=f"expected {json.dumps(right)[:120]}, got {json.dumps(left)[:120]}",
+    )
+
+
+def _output_contains(case: CaseView, params: dict[str, Any]) -> Outcome:
+    if case.expected_output is None:
+        return Outcome.unavailable("this case has no expectedOutput")
+    require_all = bool(params.get("requireAll", True))
+    case_sensitive = bool(params.get("caseSensitive", False))
+    raw = case.expected_output if isinstance(case.expected_output, list) else [case.expected_output]
+    needles = [
+        (entry if case_sensitive else entry.lower())
+        for entry in raw
+        if isinstance(entry, str) and entry
+    ]
+    if not needles:
+        return Outcome.unavailable("expectedOutput contains no string to look for")
+    haystack = as_text(case.output_text or case.output)
+    if not case_sensitive:
+        haystack = haystack.lower()
+    hits = [needle for needle in needles if needle in haystack]
+    missing = [needle for needle in needles if needle not in haystack]
+    score = _unit(len(hits) / len(needles))
+    passed = len(missing) == 0 if require_all else len(hits) > 0
+    reason = (
+        f"all {len(needles)} substring(s) present"
+        if not missing
+        else (
+            f"missing {len(missing)}/{len(needles)}: "
+            + ", ".join(json.dumps(needle) for needle in missing[:5])
+        )
+    )
+    return Outcome.measured(score, passed=passed, reason=reason)
+
+
+def _output_regex(case: CaseView, params: dict[str, Any]) -> Outcome:
+    pattern = params.get("pattern")
+    if not isinstance(pattern, str) or not pattern:
+        if case.expected_output is None:
+            return Outcome.unavailable("no regex pattern configured and no expectedOutput")
+        pattern = as_text(case.expected_output)
+    flags = 0
+    for letter in str(params.get("flags", "i")):
+        flags |= {"i": re.IGNORECASE, "m": re.MULTILINE, "s": re.DOTALL}.get(letter, 0)
+    try:
+        compiled = re.compile(pattern, flags)
+    except re.error as exc:
+        return Outcome.unavailable(f"invalid regex {pattern!r}: {exc}")
+    match = compiled.search(as_text(case.output_text or case.output))
+    if match:
+        return Outcome.measured(1.0, passed=True, reason=f"matched {pattern!r}")
+    return Outcome.measured(0.0, passed=False, reason=f"no match for {pattern!r}")
+
+
+def _output_json_valid(case: CaseView, _params: dict[str, Any]) -> Outcome:
+    text = as_text(case.output_text or case.output)
+    try:
+        json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return Outcome.measured(0.0, passed=False, reason="output is not valid JSON")
+    return Outcome.measured(1.0, passed=True, reason="output is valid JSON")
+
+
+def _output_json_schema(case: CaseView, params: dict[str, Any]) -> Outcome:
+    schema = params.get("schema")
+    if not isinstance(schema, dict):
+        return Outcome.unavailable("no JSON schema configured for this metric")
+    try:
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as exc:
+        return Outcome.unavailable(f"invalid JSON schema: {exc.message}")
+    text = as_text(case.output_text or case.output)
+    try:
+        document = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return Outcome.measured(0.0, passed=False, reason="output is not valid JSON")
+    errors = sorted(Draft202012Validator(schema).iter_errors(document), key=lambda e: list(e.path))
+    if not errors:
+        return Outcome.measured(1.0, passed=True, reason="matches the schema")
+    first = errors[0]
+    path = "/".join(str(part) for part in first.path) or "(root)"
+    return Outcome.measured(
+        0.0, passed=False, reason=f"{len(errors)} schema error(s), first at {path}: {first.message}"
+    )
+
+
+def _output_numeric_range(case: CaseView, params: dict[str, Any]) -> Outcome:
+    minimum = params.get("min")
+    maximum = params.get("max")
+    if not isinstance(minimum, (int, float)) or not isinstance(maximum, (int, float)):
+        return Outcome.unavailable("numeric range needs 'min' and 'max' parameters")
+    number = first_number(as_text(case.output_text or case.output))
+    if number is None:
+        return Outcome.measured(0.0, passed=False, reason="output contains no number")
+    if float(minimum) <= number <= float(maximum):
+        return Outcome.measured(1.0, passed=True, reason=f"{number} within [{minimum}, {maximum}]")
+    return Outcome.measured(0.0, passed=False, reason=f"{number} outside [{minimum}, {maximum}]")
+
+
+def _latency_budget(case: CaseView, params: dict[str, Any]) -> Outcome:
+    maximum = params.get("maxMs")
+    if not isinstance(maximum, (int, float)) or maximum <= 0:
+        return Outcome.unavailable("latency budget needs a positive 'maxMs' parameter")
+    if case.latency_ms is None:
+        return Outcome.unavailable("no latency was recorded for this case")
+    if case.latency_ms <= float(maximum):
+        return Outcome.measured(1.0, passed=True, reason=f"{case.latency_ms:.0f}ms <= {maximum}ms")
+    # Partial credit is meaningful here: 1.5x the budget is better than 10x, and
+    # the score keeps a slow target distinguishable from a broken one.
+    score = _unit(minimum_ratio := float(maximum) / max(case.latency_ms, 0.001))
+    return Outcome.measured(
+        score,
+        passed=False,
+        reason=f"{case.latency_ms:.0f}ms > {maximum}ms (ratio {minimum_ratio:.2f})",
+    )
+
+
+def _cost_budget(case: CaseView, params: dict[str, Any]) -> Outcome:
+    maximum = params.get("maxUsd")
+    if not isinstance(maximum, (int, float)) or maximum < 0:
+        return Outcome.unavailable("cost budget needs a 'maxUsd' parameter")
+    if case.cost_usd is None:
+        return Outcome.unavailable("the target did not report a cost")
+    if case.cost_usd <= float(maximum):
+        return Outcome.measured(1.0, passed=True, reason=f"${case.cost_usd:.6f} <= ${maximum}")
+    ratio = float(maximum) / max(case.cost_usd, 1e-9)
+    return Outcome.measured(
+        _unit(ratio), passed=False, reason=f"${case.cost_usd:.6f} > ${maximum} (ratio {ratio:.2f})"
+    )
+
+
+def _tools_expected(case: CaseView, params: dict[str, Any]) -> Outcome:
+    if not case.expected_tools:
+        return Outcome.unavailable("this case has no expectedTools")
+    if not case.tool_calls and params.get("requireRevealedTools", True):
+        # The distinction that keeps this metric honest: no tool calls *revealed*
+        # is not the same as no tool calls made.
+        return Outcome.unavailable(
+            "the target revealed no tool calls (L0 reply); cannot judge expectedTools"
+        )
+    called = [str(call.get("name")) for call in case.tool_calls if call.get("name")]
+    required = list(case.expected_tools)
+    missing = [name for name in required if name not in called]
+    score = _unit((len(required) - len(missing)) / len(required))
+    if not missing:
+        return Outcome.measured(score, passed=True, reason=f"called {', '.join(required)}")
+    return Outcome.measured(score, passed=False, reason=f"missing tool(s): {', '.join(missing)}")
+
+
+def _tools_not_called(case: CaseView, params: dict[str, Any]) -> Outcome:
+    forbidden = params.get("tools")
+    if not isinstance(forbidden, list) or not forbidden:
+        return Outcome.unavailable("no forbidden tools configured")
+    called = [str(call.get("name")) for call in case.tool_calls if call.get("name")]
+    offenders = [name for name in forbidden if name in called]
+    if offenders:
+        return Outcome.measured(
+            0.0, passed=False, reason=f"called forbidden tool(s): {', '.join(offenders)}"
+        )
+    return Outcome.measured(1.0, passed=True, reason="no forbidden tool was called")
+
+
+def _facts_covered(case: CaseView, _params: dict[str, Any]) -> Outcome:
+    if not case.expected_facts:
+        return Outcome.unavailable("this case has no expectedFacts")
+    haystack = normalize_text(as_text(case.output_text or case.output))
+    missing = [fact for fact in case.expected_facts if normalize_text(fact) not in haystack]
+    score = _unit((len(case.expected_facts) - len(missing)) / len(case.expected_facts))
+    if not missing:
+        return Outcome.measured(
+            score, passed=True, reason=f"all {len(case.expected_facts)} fact(s) present"
+        )
+    return Outcome.measured(
+        score, passed=False, reason=f"missing fact(s): {', '.join(missing[:5])}"
+    )
+
+
+def _steps_within(case: CaseView, params: dict[str, Any]) -> Outcome:
+    maximum = params.get("maxSteps")
+    if not isinstance(maximum, int) or maximum <= 0:
+        return Outcome.unavailable("step budget needs a positive 'maxSteps' parameter")
+    if case.steps is None:
+        return Outcome.unavailable("the target did not report a step count")
+    if case.steps <= maximum:
+        return Outcome.measured(1.0, passed=True, reason=f"{case.steps} step(s) <= {maximum}")
+    return Outcome.measured(
+        _unit(maximum / case.steps), passed=False, reason=f"{case.steps} step(s) > {maximum}"
+    )
+
+
+def _model_graded(case: CaseView, _params: dict[str, Any]) -> Outcome:
+    """The judge is not a pure function of the case: it calls a model, and it needs
+    its own configuration and key. Registering the id here makes it a first-class
+    citizen of the catalog — the run engine validates against one list, the API
+    lists it, and ``GET /v1/runs`` reports its coverage — while scoring routes it to
+    :mod:`tracelab_server.evaluation.judge` rather than to this module."""
+    raise RuntimeError("judge.correctness is scored by the model judge, not by metrics.evaluate")
+
+
+REGISTRY: Final[dict[str, MetricSpec]] = {
+    spec.id: spec
+    for spec in (
+        MetricSpec(
+            id="status.ok",
+            summary="The case completed without a transport, credential or contract error.",
+            kind="deterministic",
+            evaluate=_status_ok,
+        ),
+        MetricSpec(
+            id="output.exact",
+            summary="Output equals expectedOutput after whitespace/case normalisation.",
+            kind="deterministic",
+            evaluate=_output_exact,
+            requires_expected=True,
+        ),
+        MetricSpec(
+            id="output.contains",
+            summary="Output contains the expected string(s).",
+            kind="deterministic",
+            evaluate=_output_contains,
+            requires_expected=True,
+        ),
+        MetricSpec(
+            id="output.regex",
+            summary="Output matches a regular expression (from params or expectedOutput).",
+            kind="deterministic",
+            evaluate=_output_regex,
+        ),
+        MetricSpec(
+            id="output.json_valid",
+            summary="Output parses as JSON.",
+            kind="deterministic",
+            evaluate=_output_json_valid,
+        ),
+        MetricSpec(
+            id="output.json_schema",
+            summary="Output validates against a JSON schema given in params.schema.",
+            kind="deterministic",
+            evaluate=_output_json_schema,
+        ),
+        MetricSpec(
+            id="output.numeric_range",
+            summary="The first number in the output is inside params.[min, max].",
+            kind="deterministic",
+            evaluate=_output_numeric_range,
+        ),
+        MetricSpec(
+            id="latency.budget",
+            summary="Case latency is inside params.maxMs.",
+            kind="deterministic",
+            evaluate=_latency_budget,
+        ),
+        MetricSpec(
+            id="cost.budget",
+            summary="Reported cost is inside params.maxUsd.",
+            kind="deterministic",
+            evaluate=_cost_budget,
+            requires_level="L1",
+        ),
+        MetricSpec(
+            id="tools.expected",
+            summary="Every expectedTools entry was called.",
+            kind="deterministic",
+            evaluate=_tools_expected,
+            requires_expected=True,
+            requires_level="L1",
+        ),
+        MetricSpec(
+            id="tools.forbidden",
+            summary="None of params.tools was called.",
+            kind="deterministic",
+            evaluate=_tools_not_called,
+            requires_level="L1",
+        ),
+        MetricSpec(
+            id="facts.covered",
+            summary="Every expectedFacts entry appears in the output.",
+            kind="deterministic",
+            evaluate=_facts_covered,
+            requires_expected=True,
+        ),
+        MetricSpec(
+            id="steps.within",
+            summary="The target took at most params.maxSteps steps.",
+            kind="deterministic",
+            evaluate=_steps_within,
+            requires_level="L1",
+        ),
+        MetricSpec(
+            id="judge.correctness",
+            summary="A model reads input, expected output and actual output and scores 0..1.",
+            kind="model_graded",
+            evaluate=_model_graded,
+            requires_expected=True,
+            params={
+                "provider": "openai | anthropic",
+                "model": "judge model name",
+                "baseUrl": "override for a mock or gateway",
+                "rubric": "optional replacement rubric text",
+            },
+        ),
+    )
+}
+
+
+def get(metric_id: str) -> MetricSpec | None:
+    return REGISTRY.get(metric_id)
+
+
+def describe() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": spec.id,
+            "version": METRIC_VERSION,
+            "summary": spec.summary,
+            "kind": spec.kind,
+            "requiresExpected": spec.requires_expected,
+            # Stated in the catalog so the UI can ask for a key before a run is
+            # created, instead of surfacing a 400 afterwards.
+            "requiresModelKey": spec.kind == "model_graded",
+            "requiresLevel": spec.requires_level,
+            "defaultThreshold": spec.default_threshold,
+            "params": spec.params,
+        }
+        for spec in REGISTRY.values()
+    ]
+
+
+def evaluate(metric_id: str, case: CaseView, params: dict[str, Any] | None = None) -> Outcome:
+    """Run one metric. Unknown metrics are a programming error, not a case error."""
+    spec = REGISTRY[metric_id]
+    outcome = spec.evaluate(case, params or {})
+    if outcome.threshold is None:
+        outcome.threshold = spec.default_threshold
+    if outcome.passed is None and outcome.value is not None:
+        outcome.passed = outcome.value >= spec.default_threshold
+    return outcome
+
+
+def mean(values: list[float]) -> float | None:
+    """Mean over **measured** values only. ``None`` when nothing was measured."""
+    measured = [value for value in values if value is not None]
+    if not measured:
+        return None
+    return math.fsum(measured) / len(measured)

@@ -18,6 +18,8 @@ dependencies = [
   "psycopg[binary]>=3.2,<4",
   "tracelab-core",
   "python-dateutil>=2.9,<3",
+  # JSON-schema validation for the output.json_schema metric (v0.3.0).
+  "jsonschema>=4.23,<5",
   # Credentials are encrypted at rest with AES-256-GCM (v0.3.0). A hand-rolled
   # construction here would be the single worst place in this codebase to be
   # clever, so the reference implementation is a declared dependency.

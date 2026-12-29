@@ -1,0 +1,290 @@
+"""The model judge: two transports, full provenance, never a silent zero.
+
+A judge score is the one number in TraceLab that is not reproducible from the
+stored data alone, so the rule is: record everything it depended on. Every judge
+score carries ``provenance`` with the provider, the model, a prompt version, the
+temperature and every other parameter, the parsing rule, and a hash of the rubric.
+Two runs with different rubrics are then distinguishable in a report, which is the
+whole point (PR-M07-04).
+
+Two transports cover the field:
+
+``openai``
+    ``POST {base}/chat/completions`` — OpenAI, Azure, vLLM, Ollama, OpenRouter,
+    Together, Groq.
+``anthropic``
+    ``POST {base}/v1/messages`` — the Messages API.
+
+A judge that cannot run is **unavailable**, not zero: with no key configured a
+deterministic-only run still completes and reports coverage honestly, while a run
+that asked for judge metrics says so instead of scoring every case 0
+(PR-M07-07).
+
+The reply is parsed by one rule — a line matching ``SCORE: <number>`` — and a reply
+that does not match is ``parse_failed``: score 0 with the raw reply attached, and a
+flag in provenance. A judge whose replies are unparseable is broken, and pretending
+otherwise (retrying until it says something nice) would be worse than admitting it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any, Final
+
+from tracelab_server.config import get_settings
+from tracelab_server.connectors.base import ConnectorError, http_request, preview
+from tracelab_server.evaluation.metrics import CaseView, Outcome, as_text
+
+#: The prompt version is part of the score's provenance. Bump it when the wording
+#: changes, because the same model with a different rubric is a different judge.
+PROMPT_VERSION: Final = "judge.correctness@1"
+
+#: The one parsing rule, published so a human reading a score can re-derive it.
+PARSING_RULE: Final = r"^SCORE:\s*([0-9]+(?:\.[0-9]+)?)\s*$"
+
+_SCORE = re.compile(PARSING_RULE, re.IGNORECASE | re.MULTILINE)
+
+RUBRIC: Final = """You are grading one answer from an AI system against a reference.
+
+Question/input:
+{input}
+
+Reference answer (what a good answer should convey):
+{expected}
+
+System answer:
+{output}
+
+Score from 0 to 1:
+- 1 when the answer conveys the reference answer's content and is not contradicted by it;
+- 0 when it is missing the point, contradicts the reference, or refuses needlessly.
+Partial credit is allowed (for example 0.5) when the answer is partly right.
+
+Reply with exactly two lines:
+SCORE: <number>
+WHY: <one short sentence>"""
+
+
+@dataclass
+class JudgeConfig:
+    """Everything a judge call depends on. Stored on the run's ``config``."""
+
+    provider: str = "openai"
+    model: str = ""
+    base_url: str = ""
+    temperature: float = 0.0
+    api_key_env: str = "TRACELAB_JUDGE_API_KEY"
+    params: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_settings(cls) -> JudgeConfig:
+        settings = get_settings()
+        return cls(
+            provider=settings.judge_provider,
+            model=settings.judge_model,
+            base_url=settings.judge_base_url,
+            temperature=settings.judge_temperature,
+            api_key_env=settings.judge_api_key_env,
+        )
+
+    @classmethod
+    def from_wire(cls, payload: dict[str, Any] | None) -> JudgeConfig:
+        base = cls.from_settings()
+        if not payload:
+            return base
+        return cls(
+            provider=str(payload.get("provider", base.provider)),
+            model=str(payload.get("model", base.model)),
+            base_url=str(payload.get("baseUrl", base.base_url)),
+            temperature=float(payload.get("temperature", base.temperature)),
+            api_key_env=str(payload.get("apiKeyEnv", base.api_key_env)),
+            params=dict(payload.get("params") or {}),
+        )
+
+    def to_wire(self) -> dict[str, Any]:
+        return {
+            "provider": self.provider,
+            "model": self.model,
+            "baseUrl": self.base_url,
+            "temperature": self.temperature,
+            "apiKeyEnv": self.api_key_env,
+            "params": self.params,
+            "promptVersion": PROMPT_VERSION,
+        }
+
+    def rubric_hash(self) -> str:
+        return hashlib.sha256((RUBRIC + PARSING_RULE).encode("utf-8")).hexdigest()[:16]
+
+
+def _input_text(case: CaseView) -> str:
+    """The case input, when the caller attached one.
+
+    :class:`CaseView` deliberately carries only what metrics need, and the judge is
+    the one grader that benefits from seeing the question. The run engine passes it
+    as ``input_text``; this fallback keeps the function usable on its own.
+    """
+    return str(getattr(case, "input_text", "") or "")
+
+
+def _short_text(value: Any) -> str:
+    text = as_text(value)
+    return text if len(text) <= 4000 else text[:4000] + " …[truncated for the judge]"
+
+
+def parse_reply(reply: str) -> tuple[float | None, str | None]:
+    """``(score, why)`` from a judge reply, or ``(None, why)`` when unparseable."""
+    match = _SCORE.search(reply or "")
+    why_match = re.search(r"^WHY:\s*(.+)$", reply or "", re.IGNORECASE | re.MULTILINE)
+    why = why_match.group(1).strip() if why_match else None
+    if not match:
+        return None, why
+    try:
+        value = float(match.group(1))
+    except ValueError:  # pragma: no cover - the regex only matches numbers
+        return None, why
+    return min(max(value, 0.0), 1.0), why
+
+
+def _call_openai(config: JudgeConfig, prompt: str, api_key: str, timeout_ms: int) -> str:
+    body = {
+        "model": config.model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": config.temperature,
+        **config.params,
+    }
+    response, _ = http_request(
+        method="POST",
+        url=f"{config.base_url.rstrip('/')}/chat/completions",
+        headers={
+            "content-type": "application/json",
+            "accept": "application/json",
+            "authorization": f"Bearer {api_key}",
+        },
+        content=json.dumps(body).encode(),
+        timeout_ms=timeout_ms,
+        secret=api_key,
+    )
+    if response.status_code >= 400:
+        raise ConnectorError(
+            "auth_failed" if response.status_code in {401, 403} else "server_error",
+            f"judge model returned {response.status_code}",
+            status=response.status_code,
+            body_preview=preview(response.content, api_key),
+        )
+    document = json.loads(response.content or b"{}")
+    try:
+        return str(document["choices"][0]["message"]["content"])
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ConnectorError(
+            "contract_mismatch", "judge reply has no choices[0].message.content"
+        ) from exc
+
+
+def _call_anthropic(config: JudgeConfig, prompt: str, api_key: str, timeout_ms: int) -> str:
+    base = config.base_url.rstrip("/")
+    url = f"{base}/messages" if base.endswith("/v1") else f"{base}/v1/messages"
+    body = {
+        "model": config.model,
+        "max_tokens": int(config.params.get("maxTokens", 512)),
+        "temperature": config.temperature,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    response, _ = http_request(
+        method="POST",
+        url=url,
+        headers={
+            "content-type": "application/json",
+            "accept": "application/json",
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        },
+        content=json.dumps(body).encode(),
+        timeout_ms=timeout_ms,
+        secret=api_key,
+    )
+    if response.status_code >= 400:
+        raise ConnectorError(
+            "auth_failed" if response.status_code in {401, 403} else "server_error",
+            f"judge model returned {response.status_code}",
+            status=response.status_code,
+            body_preview=preview(response.content, api_key),
+        )
+    document = json.loads(response.content or b"{}")
+    try:
+        blocks = document["content"]
+        return "".join(block.get("text", "") for block in blocks if isinstance(block, dict))
+    except (KeyError, TypeError) as exc:
+        raise ConnectorError("contract_mismatch", "judge reply has no content blocks") from exc
+
+
+def judge(
+    case: CaseView,
+    config: JudgeConfig,
+    *,
+    api_key: str | None,
+    timeout_ms: int = 30_000,
+    input_text: str = "",
+) -> Outcome:
+    """Score one case with a model, or report why it could not."""
+    provenance = {
+        **config.to_wire(),
+        "rubricHash": config.rubric_hash(),
+        "parsingRule": PARSING_RULE,
+    }
+    if not api_key:
+        return Outcome(
+            value=None,
+            passed=None,
+            unavailable_reason=(f"judge is not configured: {config.api_key_env} is unset"),
+            provenance=provenance,
+        )
+    case_input = input_text or _input_text(case)
+    prompt = (
+        RUBRIC.replace("{input}", case_input)
+        .replace("{expected}", _short_text(case.expected_output))
+        .replace("{output}", _short_text(case.output_text or case.output))
+    )
+    try:
+        if config.provider == "anthropic":
+            reply = _call_anthropic(config, prompt, api_key, timeout_ms)
+        elif config.provider == "openai":
+            reply = _call_openai(config, prompt, api_key, timeout_ms)
+        else:
+            return Outcome(
+                value=None,
+                passed=None,
+                unavailable_reason=f"unknown judge provider {config.provider!r}",
+                provenance=provenance,
+            )
+    except ConnectorError as exc:
+        return Outcome(
+            value=None,
+            passed=None,
+            unavailable_reason=f"judge call failed: {exc.error_class}: {exc.message}",
+            provenance={**provenance, "errorClass": exc.error_class},
+        )
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return Outcome(
+            value=None,
+            passed=None,
+            unavailable_reason="judge call failed: the reply was not JSON",
+            provenance=provenance,
+        )
+
+    value, why = parse_reply(reply)
+    if value is None:
+        return Outcome(
+            value=0.0,
+            passed=False,
+            reason=f"parse_failed: {preview(reply, api_key)[:200]}",
+            provenance={**provenance, "parseFailed": True, "rawReply": preview(reply, api_key)},
+        )
+    return Outcome(
+        value=value,
+        passed=value >= 1.0,
+        reason=why or f"judge scored {value}",
+        provenance={**provenance, "rawReply": preview(reply, api_key)},
+    )

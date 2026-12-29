@@ -95,6 +95,9 @@ def get_target(
     body = service.to_wire(target, latest_digest=current.digest)
     body["versions"] = [
         {
+            # The row id is what a run pins, so it is part of the read: a client
+            # must not have to guess it from a version number.
+            "id": row.id,
             "version": row.version,
             "digest": row.digest,
             "createdAt": row.created_at.isoformat() if row.created_at else None,

@@ -130,3 +130,14 @@ class RunCreate(WireModel):
     confirm_side_effects: bool = False
     #: Judge configuration, validated against the metric set.
     judge: dict[str, Any] | None = None
+    #: Per-metric parameters, keyed by metric id: ``{"latency.budget": {"maxMs": 3000}}``.
+    #: Kept on the run so a stored score can be re-derived from the run alone.
+    metric_params: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
+class DatasetVersionCreate(WireModel):
+    """A new version of an existing dataset."""
+
+    format: Literal["jsonl", "csv"]
+    content: str = Field(min_length=1)
+    notes: str | None = Field(default=None, max_length=2000)

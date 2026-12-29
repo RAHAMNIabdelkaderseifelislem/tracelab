@@ -7,6 +7,7 @@ and costs a debugging framework it cannot afford.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -28,7 +29,18 @@ def _apply_sqlite_pragmas(engine: Engine) -> None:
         dbapi_connection.isolation_level = None  # type: ignore[attr-defined]
         cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
         cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.execute("PRAGMA journal_mode=WAL")
+        # Journal mode is a property of the *file*, not the connection, so setting
+        # it on every connect is only ever a no-op — except when two connections
+        # open at the same instant, where the switch needs a lock it cannot wait
+        # for and raises `database is locked`. That is what happened the first time
+        # a run engine opened several case sessions in parallel. Read it first and
+        # only write when it is not already WAL.
+        mode = cursor.execute("PRAGMA journal_mode").fetchone()
+        if not mode or str(mode[0]).lower() != "wal":
+            with contextlib.suppress(Exception):
+                # A losing race is harmless: journal mode is persistent, and the
+                # next connection to open will find it already WAL.
+                cursor.execute("PRAGMA journal_mode=WAL")
         # The dev stack runs the API and a worker against one SQLite file. Both
         # write, and SQLite refuses a second writer immediately unless it is told
         # to wait - which surfaced as `OperationalError: database is locked` and
