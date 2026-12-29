@@ -14,7 +14,12 @@ from fastapi import APIRouter, Query
 from fastapi.responses import PlainTextResponse
 
 from tracelab_server.api.deps import Auth, DbSession
-from tracelab_server.api.schemas_eval import DatasetFromFile, DatasetVersionCreate
+from tracelab_server.api.schemas_eval import (
+    DatasetFromFile,
+    DatasetPromoteRequest,
+    DatasetSplitsRequest,
+    DatasetVersionCreate,
+)
 from tracelab_server.datasets import service
 from tracelab_server.datasets.service import DatasetFormatError
 
@@ -145,3 +150,78 @@ def delete_version(dataset_id: str, version: int, session: DbSession, auth: Auth
     session.delete(row)
     session.flush()
     return {"deleted": True, "version": version}
+
+
+@router.post("/v1/datasets/{dataset_id}/versions/{version}/splits")
+def assign_splits(
+    dataset_id: str,
+    version: int,
+    payload: DatasetSplitsRequest,
+    session: DbSession,
+    auth: Auth,
+) -> dict[str, Any]:
+    """Assign dev/holdout (or any of the allowed names) by seed (PR-M08-06).
+
+    Assignment mutates the version's items, which is the one place immutability is
+    relaxed — and it is relaxed deliberately: a split is metadata about how the
+    version will be *used*, not part of its content, so the digest does not change
+    and re-importing the same file does not lose the split.
+    """
+    dataset = service.get(
+        session, org_id=auth.org_id, project_id=auth.project_id, dataset_id=dataset_id
+    )
+    row = service.get_version(session, dataset=dataset, version=version)
+    config = service.assign_splits(
+        session,
+        row,
+        seed=payload.seed,
+        splits=[{"name": item.name, "weight": item.weight} for item in payload.splits],
+    )
+    return {
+        "datasetVersionId": row.id,
+        "version": row.version,
+        "seed": config["seed"],
+        "splits": config["splits"],
+        "counts": config["counts"],
+    }
+
+
+@router.get("/v1/datasets/{dataset_id}/versions/{version}/splits")
+def get_splits(dataset_id: str, version: int, session: DbSession, auth: Auth) -> dict[str, Any]:
+    dataset = service.get(
+        session, org_id=auth.org_id, project_id=auth.project_id, dataset_id=dataset_id
+    )
+    row = service.get_version(session, dataset=dataset, version=version)
+    return {"datasetVersionId": row.id, "version": row.version, **service.split_summary(row)}
+
+
+@router.post("/v1/datasets/{dataset_id}/promote", status_code=201)
+def promote_traces(
+    dataset_id: str, payload: DatasetPromoteRequest, session: DbSession, auth: Auth
+) -> dict[str, Any]:
+    """Turn production traces into a new version of this dataset (PR-M08-07)."""
+    dataset = service.get(
+        session, org_id=auth.org_id, project_id=auth.project_id, dataset_id=dataset_id
+    )
+    version = service.promote(
+        session,
+        auth,
+        dataset,
+        # by_alias: the service speaks the wire names (traceId, expectedOutput), and a
+        # snake_case dump here would silently drop every field but `input`.
+        entries=[item.model_dump(by_alias=True) for item in payload.items],
+    )
+    session.commit()
+    return {
+        **service.to_wire(dataset, latest=version),
+        "version": service.version_to_wire(version),
+    }
+
+
+@router.get("/v1/datasets/{dataset_id}/lineage")
+def dataset_lineage(dataset_id: str, session: DbSession, auth: Auth) -> dict[str, Any]:
+    """Which runs used which version, and which items came from which trace."""
+    dataset = service.get(
+        session, org_id=auth.org_id, project_id=auth.project_id, dataset_id=dataset_id
+    )
+    return service.lineage(session, dataset)

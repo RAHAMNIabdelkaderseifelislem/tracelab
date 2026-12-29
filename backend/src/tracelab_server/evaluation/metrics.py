@@ -20,6 +20,8 @@ the scoring layer returns a small dataclass rather than a float.
 
 from __future__ import annotations
 
+import hashlib
+import inspect
 import json
 import math
 import re
@@ -97,6 +99,12 @@ class CaseView:
     #: reply was a body and nothing else, so an absence of tool calls is an absence
     #: of evidence rather than evidence of absence.
     level: str = "L0"
+    #: Documents the target said it retrieved. Empty means "not revealed", which is
+    #: why the retrieval metrics are unavailable rather than zero for a target that
+    #: reports nothing.
+    context: tuple[str, ...] = ()
+    #: Documents a correct answer should have been grounded in, from the dataset.
+    expected_context: tuple[str, ...] = ()
 
 
 def as_text(value: Any) -> str:
@@ -139,6 +147,10 @@ class MetricSpec:
     kind: str  # "deterministic" | "model_graded"
     evaluate: Metric
     requires_expected: bool = False
+    #: True when the metric needs the documents the target retrieved. Expressed as a
+    #: flag rather than a level because a target can reveal tool calls (L1) and still
+    #: hide its retrieval.
+    requires_context: bool = False
     requires_level: str = "L0"
     default_threshold: float = DEFAULT_THRESHOLD
     params: dict[str, Any] = field(default_factory=dict)
@@ -370,6 +382,64 @@ def _steps_within(case: CaseView, params: dict[str, Any]) -> Outcome:
     )
 
 
+def _document_matches(retrieved: str, expected: str) -> bool:
+    """Does a retrieved document satisfy an expectation?
+
+    Containment in both directions, because retrieval returns chunks: an expected
+    snippet ``"30 days"`` should match a retrieved chunk that contains it, and an
+    expected chunk should not be reported as missing because the target returned it
+    trimmed. Normalised, so whitespace and case are not what decides a score.
+    """
+    left = normalize_text(retrieved)
+    right = normalize_text(expected)
+    if not left or not right:
+        return False
+    return left == right or right in left or left in right
+
+
+def _retrieval_precision(case: CaseView, _params: dict[str, Any]) -> Outcome:
+    if not case.expected_context:
+        return Outcome.unavailable("this case has no expectedContext")
+    if not case.context:
+        return Outcome.unavailable(
+            "the target revealed no retrieved documents; map a contextPath to score retrieval"
+        )
+    relevant = sum(
+        1
+        for document in case.context
+        if any(_document_matches(document, expected) for expected in case.expected_context)
+    )
+    score = _unit(relevant / len(case.context))
+    return Outcome.measured(
+        score,
+        passed=score >= 1.0,
+        reason=f"{relevant}/{len(case.context)} retrieved document(s) were relevant",
+    )
+
+
+def _retrieval_recall(case: CaseView, _params: dict[str, Any]) -> Outcome:
+    if not case.expected_context:
+        return Outcome.unavailable("this case has no expectedContext")
+    if not case.context:
+        return Outcome.unavailable(
+            "the target revealed no retrieved documents; map a contextPath to score retrieval"
+        )
+    found = [
+        expected
+        for expected in case.expected_context
+        if any(_document_matches(document, expected) for document in case.context)
+    ]
+    score = _unit(len(found) / len(case.expected_context))
+    missing = [expected for expected in case.expected_context if expected not in found]
+    if not missing:
+        return Outcome.measured(1.0, passed=True, reason="every expected document was retrieved")
+    return Outcome.measured(
+        score,
+        passed=False,
+        reason=f"missing {len(missing)}/{len(case.expected_context)}: {', '.join(missing[:3])}",
+    )
+
+
 def _model_graded(case: CaseView, _params: dict[str, Any]) -> Outcome:
     """The judge is not a pure function of the case: it calls a model, and it needs
     its own configuration and key. Registering the id here makes it a first-class
@@ -469,6 +539,32 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             requires_level="L1",
         ),
         MetricSpec(
+            id="retrieval.context_precision",
+            summary="The documents the target retrieved were the ones a good answer needed.",
+            kind="deterministic",
+            evaluate=_retrieval_precision,
+            requires_expected=True,
+            requires_context=True,
+            requires_level="L1",
+        ),
+        MetricSpec(
+            id="retrieval.context_recall",
+            summary="The target retrieved every document a good answer needed.",
+            kind="deterministic",
+            evaluate=_retrieval_recall,
+            requires_expected=True,
+            requires_context=True,
+            requires_level="L1",
+        ),
+        MetricSpec(
+            id="judge.groundedness",
+            summary="A model checks whether the answer is supported by the retrieved documents.",
+            kind="model_graded",
+            evaluate=_model_graded,
+            requires_context=True,
+            requires_level="L1",
+        ),
+        MetricSpec(
             id="judge.correctness",
             summary="A model reads input, expected output and actual output and scores 0..1.",
             kind="model_graded",
@@ -500,6 +596,7 @@ def describe() -> list[dict[str, Any]]:
             # Stated in the catalog so the UI can ask for a key before a run is
             # created, instead of surfacing a 400 afterwards.
             "requiresModelKey": spec.kind == "model_graded",
+            "requiresContext": spec.requires_context,
             "requiresLevel": spec.requires_level,
             "defaultThreshold": spec.default_threshold,
             "params": spec.params,
@@ -525,3 +622,32 @@ def mean(values: list[float]) -> float | None:
     if not measured:
         return None
     return math.fsum(measured) / len(measured)
+
+
+def spec_fingerprint(spec: MetricSpec) -> str:
+    """A fingerprint of a metric's identity *and* its implementation.
+
+    Hashing the declared spec alone would miss the only thing worth guarding: the
+    evaluator function. ``inspect.getsource`` is stable for a given source and
+    changes the moment somebody edits the body, which is exactly the event
+    PR-M07-01 wants to make loud — a version string that stayed the same while its
+    meaning moved.
+    """
+    try:
+        body = inspect.getsource(spec.evaluate)
+    except (OSError, TypeError):  # pragma: no cover - builtins and generated callables
+        body = f"{spec.evaluate.__module__}.{getattr(spec.evaluate, '__qualname__', '?')}"
+    payload = {
+        "id": spec.id,
+        "version": METRIC_VERSION,
+        "summary": spec.summary,
+        "kind": spec.kind,
+        "requiresExpected": spec.requires_expected,
+        "requiresContext": spec.requires_context,
+        "requiresLevel": spec.requires_level,
+        "defaultThreshold": spec.default_threshold,
+        "params": spec.params,
+        "implementation": body,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()

@@ -133,6 +133,9 @@ class RunCreate(WireModel):
     #: Per-metric parameters, keyed by metric id: ``{"latency.budget": {"maxMs": 3000}}``.
     #: Kept on the run so a stored score can be re-derived from the run alone.
     metric_params: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    #: Restrict the run to one split of the dataset version. An unknown split name
+    #: yields zero cases, which is a 400 naming the split rather than an empty run.
+    split: str | None = Field(default=None, max_length=32)
 
 
 class DatasetVersionCreate(WireModel):
@@ -141,3 +144,41 @@ class DatasetVersionCreate(WireModel):
     format: Literal["jsonl", "csv"]
     content: str = Field(min_length=1)
     notes: str | None = Field(default=None, max_length=2000)
+
+
+class SplitDefinition(WireModel):
+    name: str = Field(min_length=1, max_length=32)
+    weight: float = Field(gt=0)
+
+
+class DatasetSplitsRequest(WireModel):
+    """Assign every item in a version to a split, deterministically, from a seed."""
+
+    seed: int = Field(ge=0, le=2**31 - 1)
+    splits: list[SplitDefinition] = Field(min_length=1, max_length=4)
+
+
+class PromotedItem(WireModel):
+    """One production trace promoted into the golden set.
+
+    ``input`` is required: promotion is curation, and an item with no stated input
+    is not a test case. The expectation may be filled in later versions.
+    """
+
+    trace_id: str = Field(min_length=1, max_length=64)
+    input: Any
+    expected_output: Any = None
+    expected_tools: list[str] = Field(default_factory=list)
+    expected_facts: list[str] = Field(default_factory=list)
+    expected_context: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+
+
+class DatasetPromoteRequest(WireModel):
+    items: list[PromotedItem] = Field(min_length=1, max_length=500)
+
+
+class MetricPublishRequest(WireModel):
+    """Pin the live metric catalog, or just the named metrics."""
+
+    metric_ids: list[str] = Field(default_factory=list, max_length=200)

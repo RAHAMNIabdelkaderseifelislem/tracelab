@@ -132,6 +132,7 @@ def create(
     confirm_side_effects: bool,
     judge_payload: dict[str, Any] | None,
     metric_params: dict[str, dict[str, Any]] | None = None,
+    split: str | None = None,
 ) -> Run:
     """Validate everything before a single request is sent.
 
@@ -190,10 +191,18 @@ def create(
                 },
             )
 
-    item_count = dataset_service.count_items(session, version)
+    cases_to_run = dataset_service.items_in_split(session, version, split)
+    item_count = len(cases_to_run)
     if item_count == 0:
+        # Two different empties: a version with no cases at all, and a split filter
+        # that matched none. The second is a configuration mistake worth naming.
+        message = (
+            f"This version has no cases in the {split!r} split"
+            if split
+            else "This version has no cases"
+        )
         raise invalid_payload(
-            [{"path": "datasetVersionId", "message": "This version has no cases"}]
+            [{"path": "split" if split else "datasetVersionId", "message": message}]
         )
 
     if pinned["environment"] != "sandbox" and not confirm_side_effects:
@@ -223,6 +232,7 @@ def create(
             "datasetDigest": version.digest,
             "targetDigest": pinned["digest"],
             "metricVersion": metrics_module.METRIC_VERSION,
+            "split": split,
         },
         metrics=list(metrics),
         concurrency=concurrency,
@@ -235,7 +245,7 @@ def create(
     session.flush()
     # One case row per item up front: progress is then a count of rows in a state,
     # and a cancelled run still shows what it was going to do.
-    for item in dataset_service.items_of(session, version):
+    for item in cases_to_run:
         session.add(
             RunCase(
                 id=new_id("rca"),
@@ -547,6 +557,7 @@ def _run_one_case(
             case.output = result.output
             case.output_text = result.output_text
             case.tool_calls = result.tool_calls
+            case.context = result.context
             usage = dict(result.usage or {})
             if result.steps is not None:
                 # Steps live inside usage because they are metadata the target

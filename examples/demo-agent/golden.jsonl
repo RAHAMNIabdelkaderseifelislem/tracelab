@@ -1,6 +1,6 @@
-{"input": "How long do refunds take?", "expectedOutput": "Refunds are available within 30 days of purchase.", "expectedFacts": ["30 days"], "tags": ["policy"]}
-{"input": "When will my order arrive?", "expectedOutput": "Orders ship from Rotterdam and arrive in 2-4 business days.", "expectedFacts": ["Rotterdam", "2-4 business days"], "tags": ["policy"]}
-{"input": "How much is the Pro plan?", "expectedOutput": "The Pro plan costs 49 EUR per month.", "expectedFacts": ["49 EUR"], "tags": ["pricing"]}
+{"input": "How long do refunds take?", "expectedOutput": "Refunds are available within 30 days of purchase.", "expectedFacts": ["30 days"], "expectedContext": ["Refunds are available within 30 days of purchase."], "tags": ["policy"]}
+{"input": "When will my order arrive?", "expectedOutput": "Orders ship from Rotterdam and arrive in 2-4 business days.", "expectedFacts": ["Rotterdam", "2-4 business days"], "expectedContext": ["Orders ship from Rotterdam and arrive in 2-4 business days."], "tags": ["policy"]}
+{"input": "How much is the Pro plan?", "expectedOutput": "The Pro plan costs 49 EUR per month.", "expectedFacts": ["49 EUR"], "expectedContext": ["The Pro plan costs 49 EUR per month."], "tags": ["pricing"]}
 {"input": "What is the status of order A-1001?", "expectedOutput": "Order A-1001 shipped from Rotterdam and is due in 2 days.", "expectedTools": ["lookup_order"], "expectedFacts": ["shipped", "Rotterdam"], "tags": ["tools"]}
 {"input": "What is the status of order A-9999?", "expectedOutput": "I could not find an order with that number.", "expectedTools": ["lookup_order"], "tags": ["tools", "edge"]}
 {"input": "Can I pay with bitcoin?", "expectedOutput": "I do not have that information.", "tags": ["refusal"]}

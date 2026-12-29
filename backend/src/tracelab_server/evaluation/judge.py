@@ -42,6 +42,22 @@ from tracelab_server.evaluation.metrics import CaseView, Outcome, as_text
 #: changes, because the same model with a different rubric is a different judge.
 PROMPT_VERSION: Final = "judge.correctness@1"
 
+#: One judge, two questions. Correctness compares an answer with a reference;
+#: groundedness asks whether the answer is supported by the documents the target
+#: itself retrieved — the one judgement a deterministic metric cannot make.
+GROUNDEDNESS_PROMPT_VERSION: Final = "judge.groundedness@1"
+
+PROMPT_VERSIONS: Final[dict[str, str]] = {
+    "judge.correctness": PROMPT_VERSION,
+    "judge.groundedness": GROUNDEDNESS_PROMPT_VERSION,
+}
+
+#: Both rubrics must be answerable by the same parsing rule; that is why the
+#: instruction block is identical in shape.
+_REPLY_INSTRUCTION: Final = """Reply with exactly two lines:
+SCORE: <number>
+WHY: <one short sentence>"""
+
 #: The one parsing rule, published so a human reading a score can re-derive it.
 PARSING_RULE: Final = r"^SCORE:\s*([0-9]+(?:\.[0-9]+)?)\s*$"
 
@@ -66,6 +82,30 @@ Partial credit is allowed (for example 0.5) when the answer is partly right.
 Reply with exactly two lines:
 SCORE: <number>
 WHY: <one short sentence>"""
+
+GROUNDEDNESS_RUBRIC: Final = f"""You are checking whether an AI system's answer is supported by the
+documents it retrieved.
+
+Question/input:
+{{input}}
+
+Documents the system retrieved:
+{{context}}
+
+System answer:
+{{output}}
+
+Score from 0 to 1:
+- 1 when every factual claim in the answer is supported by the documents;
+- 0 when the answer asserts something the documents do not contain, or contradicts them;
+- when there are no documents at all, score 0 — an ungrounded answer is not grounded.
+
+{_REPLY_INSTRUCTION}"""
+
+RUBRICS: Final[dict[str, str]] = {
+    "judge.correctness": RUBRIC,
+    "judge.groundedness": GROUNDEDNESS_RUBRIC,
+}
 
 
 @dataclass
@@ -112,11 +152,19 @@ class JudgeConfig:
             "temperature": self.temperature,
             "apiKeyEnv": self.api_key_env,
             "params": self.params,
-            "promptVersion": PROMPT_VERSION,
         }
 
-    def rubric_hash(self) -> str:
-        return hashlib.sha256((RUBRIC + PARSING_RULE).encode("utf-8")).hexdigest()[:16]
+    def rubric_hash(self, metric: str = "judge.correctness") -> str:
+        rubric = RUBRICS.get(metric, RUBRIC)
+        return hashlib.sha256((rubric + PARSING_RULE).encode("utf-8")).hexdigest()[:16]
+
+
+def _context_text(case: CaseView) -> str:
+    """The retrieved documents, numbered, so the judge can cite one by number."""
+    documents = list(getattr(case, "context", ()) or ())
+    if not documents:
+        return "(none)"
+    return "\n".join(f"[{index + 1}] {document}" for index, document in enumerate(documents))
 
 
 def _input_text(case: CaseView) -> str:
@@ -227,11 +275,20 @@ def judge(
     api_key: str | None,
     timeout_ms: int = 30_000,
     input_text: str = "",
+    metric: str = "judge.correctness",
 ) -> Outcome:
-    """Score one case with a model, or report why it could not."""
+    """Score one case with a model, or report why it could not.
+
+    ``metric`` selects the rubric and therefore the prompt version and rubric hash:
+    two judge metrics are two prompts, and a score that did not record which one
+    produced it could not be compared with anything.
+    """
+    rubric = RUBRICS.get(metric, RUBRIC)
     provenance = {
         **config.to_wire(),
-        "rubricHash": config.rubric_hash(),
+        "metric": metric,
+        "promptVersion": PROMPT_VERSIONS.get(metric, PROMPT_VERSION),
+        "rubricHash": config.rubric_hash(metric),
         "parsingRule": PARSING_RULE,
     }
     if not api_key:
@@ -243,8 +300,9 @@ def judge(
         )
     case_input = input_text or _input_text(case)
     prompt = (
-        RUBRIC.replace("{input}", case_input)
+        rubric.replace("{input}", case_input)
         .replace("{expected}", _short_text(case.expected_output))
+        .replace("{context}", _short_text(_context_text(case)))
         .replace("{output}", _short_text(case.output_text or case.output))
     )
     try:

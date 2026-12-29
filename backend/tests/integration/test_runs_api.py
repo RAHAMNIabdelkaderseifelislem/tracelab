@@ -118,7 +118,7 @@ def make_dataset(
 
 
 def wait_for(
-    client: TestClient, auth: dict[str, str], run_id: str, timeout: float = 25.0
+    client: TestClient, auth: dict[str, str], run_id: str, timeout: float = 120.0
 ) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

@@ -254,6 +254,15 @@ class DatasetVersion(Base):
     item_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     source_format: Mapped[str] = mapped_column(String(16), nullable=False, default="api")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: What the import found that the items do not show: duplicate lines that were
+    #: dropped, and the line each duplicated. Stored, not returned and forgotten, so
+    #: an old version can still explain why its item count is lower than its file
+    #: (PR-M08-08).
+    report: Mapped[dict[str, Any]] = mapped_column(JsonType, nullable=False, default=dict)
+    #: ``{"seed": 42, "splits": [{"name": "dev", "weight": 0.5}, …]}`` once splits are
+    #: assigned. The assignment itself lives on each item, so a query can filter
+    #: without recomputing a hash of hashes (PR-M08-06).
+    split_config: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     created_at = timestamp_column(server_default=func.now(), nullable=False)
 
     dataset: Mapped[Dataset] = relationship(back_populates="versions")
@@ -291,7 +300,17 @@ class DatasetItem(Base):
     expected_output: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     expected_tools: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
     expected_facts: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    #: The documents a correct answer should be grounded in. Retrieval metrics need
+    #: to know what *should* have been retrieved, and no amount of watching the
+    #: target tells you that (PR-M07-03).
+    expected_context: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
     tags: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    #: ``dev`` / ``holdout`` / whatever the version's split config named. NULL until
+    #: splits are assigned: "unsplit" is a state, not a split called "".
+    split: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: Set when the item was promoted from a production trace, so the golden set can
+    #: be audited back to what actually happened (PR-M08-07).
+    source_trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: SHA-256 of the item's canonical JSON: duplicate detection without a
     #: full-table comparison, and a stable identity across re-imports.
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -418,6 +437,10 @@ class RunCase(Base):
     output: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     output_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     tool_calls: Mapped[list[dict[str, Any]]] = mapped_column(JsonType, nullable=False, default=list)
+    #: Documents the target said it retrieved, when its reply reveals them. Empty
+    #: means "not revealed", which is why the retrieval metrics are unavailable
+    #: rather than zero for a target that reports no context.
+    context: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
     usage: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     latency_ms: Mapped[float | None] = mapped_column(Numeric(14, 3), nullable=True)
     cost_usd: Mapped[float | None] = mapped_column(Numeric(16, 8), nullable=True)
@@ -481,3 +504,37 @@ class CaseScore(Base):
     created_at = timestamp_column(server_default=func.now(), nullable=False)
 
     case: Mapped[RunCase] = relationship(back_populates="scores")
+
+
+# ---------------------------------------------------------------------------
+# Metric catalog pinning
+# ---------------------------------------------------------------------------
+
+
+class EvaluatorVersion(Base):
+    """A metric version, pinned when it is first used in anger.
+
+    The catalog is code (``evaluation/metrics.py``), which is the right place for it
+    — but code can be edited while a version string stays the same, and then two
+    runs labelled ``output.exact@1.0.0`` are not comparable. This table records the
+    fingerprint of the implementation at the moment it was pinned, so re-publishing
+    the same id and version with different logic is a loud 409 instead of a silent
+    redefinition (PR-M07-01).
+
+    Deliberately global rather than per-project: a metric means the same thing in
+    every project, and two projects disagreeing about what ``status.ok`` computes
+    would make cross-project comparison a fiction.
+    """
+
+    __tablename__ = "evaluator_versions"
+    __table_args__ = (
+        UniqueConstraint("metric_id", "version", name="uq_evaluator_versions_metric_version"),
+        CheckConstraint("length(spec_hash) = 64", name="spec_hash_sha256"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    metric_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: SHA-256 over the metric's declared spec *and* its implementation source.
+    spec_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    pinned_at = timestamp_column(server_default=func.now(), nullable=False)

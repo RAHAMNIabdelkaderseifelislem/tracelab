@@ -23,8 +23,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from tracelab_server.api.deps import Auth, DbSession
-from tracelab_server.api.schemas_eval import RunCreate
+from tracelab_server.api.schemas_eval import MetricPublishRequest, RunCreate
 from tracelab_server.db.models import RunCase
+from tracelab_server.evaluation import catalog
 from tracelab_server.evaluation import metrics as metrics_module
 from tracelab_server.evaluation import service as scoring
 from tracelab_server.runs import engine
@@ -36,6 +37,33 @@ router = APIRouter()
 def list_metrics() -> dict[str, Any]:
     """The metric catalog: what this build can score, and what each one needs."""
     return {"version": metrics_module.METRIC_VERSION, "items": metrics_module.describe()}
+
+
+@router.post("/v1/metrics/versions", status_code=201)
+def publish_metric_versions(
+    payload: MetricPublishRequest, session: DbSession, auth: Auth
+) -> dict[str, Any]:
+    """Pin the metric catalog so a version string cannot quietly change meaning.
+
+    Safe to call repeatedly: an unchanged implementation reports ``alreadyPinned``,
+    a changed one is a 409 naming both fingerprints. See
+    :mod:`tracelab_server.evaluation.catalog` for why this is explicit rather than
+    automatic at boot.
+    """
+    del auth  # the catalog is global; the key only gates who may pin it
+    result = catalog.publish(session, metric_ids=payload.metric_ids or None)
+    session.commit()
+    return {
+        "version": metrics_module.METRIC_VERSION,
+        "created": result["created"],
+        "alreadyPinned": result["alreadyPinned"],
+    }
+
+
+@router.get("/v1/metrics/versions")
+def list_metric_versions(session: DbSession, auth: Auth) -> dict[str, Any]:
+    del auth
+    return {"items": catalog.pinned(session)}
 
 
 @router.post("/v1/runs", status_code=202)
@@ -52,6 +80,7 @@ def create_run(payload: RunCreate, session: DbSession, auth: Auth) -> JSONRespon
         confirm_side_effects=payload.confirm_side_effects,
         judge_payload=payload.judge,
         metric_params=payload.metric_params,
+        split=payload.split,
     )
     body = engine.to_wire(session, run)
     if (run.config or {}).get("targetEnvironment") != "sandbox":

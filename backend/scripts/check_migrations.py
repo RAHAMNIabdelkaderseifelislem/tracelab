@@ -46,6 +46,7 @@ EXPECTED_TABLES = {
     "runs",
     "run_cases",
     "case_scores",
+    "evaluator_versions",
 }
 
 

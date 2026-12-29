@@ -46,6 +46,8 @@ def case_view(case: RunCase, item: DatasetItem | None) -> CaseView:
         error_class=case.error_class,
         tags=list(item.tags) if item else [],
         level=case.level or "L0",
+        context=tuple(case.context or ()),
+        expected_context=tuple(item.expected_context or []) if item else (),
     )
 
 
@@ -80,6 +82,7 @@ def score_case(
                 judge_config,
                 api_key=judge_key,
                 input_text=input_text,
+                metric=metric_id,
             )
         else:
             outcome = metrics_module.evaluate(metric_id, view, params_by_metric.get(metric_id))
@@ -198,6 +201,7 @@ def case_to_wire(case: RunCase, scores: list[CaseScore]) -> dict[str, Any]:
         "output": case.output,
         "outputText": case.output_text,
         "toolCalls": case.tool_calls,
+        "context": case.context,
         "usage": case.usage,
         "latencyMs": float(case.latency_ms) if case.latency_ms is not None else None,
         "costUsd": float(case.cost_usd) if case.cost_usd is not None else None,

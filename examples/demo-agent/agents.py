@@ -74,11 +74,21 @@ FAULTS: Final[dict[str, Fault]] = {
             "quality",
         ),
         Fault(
+            "bad_retrieval",
+            "The retriever returns the shipping policy for every question: a plausible answer "
+            "built on the wrong document.",
+            "quality",
+        ),
+        Fault(
             "slow",
             "Every agent adds 600ms, so the run is correct and too slow.",
             "quality",
         ),
-        Fault("flaky", "Every second request answers 500, so retries are what save the run.", "transport"),
+        Fault(
+            "flaky",
+            "Every second request answers 500, so retries are what save the run.",
+            "transport",
+        ),
         Fault("timeout", "The request sleeps far past any sane timeout.", "transport"),
         Fault("bad_json", "The reply is not JSON, so the contract cannot be read.", "transport"),
         Fault("auth", "The reply is 401, which must not be retried.", "transport"),
@@ -98,6 +108,11 @@ class Reply:
     input_tokens: int = 0
     output_tokens: int = 0
     volatilities: list[str] = field(default_factory=list)
+    #: The documents the retriever returned. Reported because a retrieval metric that
+    #: cannot see the retrieval can only guess, and because it makes the difference
+    #: between "the answer is wrong" and "the answer is right for the wrong reason"
+    #: visible in one run.
+    context: list[str] = field(default_factory=list)
 
     @property
     def cost_usd(self) -> float:
@@ -182,6 +197,7 @@ def run(query: str, *, fault: str = DEFAULT_FAULT) -> Reply:
     lane = route(query)
 
     text: str
+    context: list[str] = []
     if lane == "order":
         order_id = ORDER_ID.search(query)
         assert order_id is not None  # route() guarantees it
@@ -207,6 +223,10 @@ def run(query: str, *, fault: str = DEFAULT_FAULT) -> Reply:
             output_tokens += len(text.split())
     elif lane == "policy":
         docs = retrieve(query)
+        if fault == "bad_retrieval":
+            docs = [next(doc for doc in DOCS if doc["id"] == "policy/shipping.md")]
+            volatilities.append("retriever returned the shipping policy")
+        context = [doc["text"] for doc in docs]
         steps += 1
         input_tokens += sum(model.tokens(doc["text"]) for doc in docs)
         text = docs[0]["text"]
@@ -229,6 +249,7 @@ def run(query: str, *, fault: str = DEFAULT_FAULT) -> Reply:
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         volatilities=volatilities,
+        context=context,
     )
 
 
@@ -240,6 +261,7 @@ def to_wire(reply: Reply) -> dict[str, Any]:
     """
     return {
         "output": {"text": reply.text},
+        "context": reply.context,
         "toolCalls": reply.tool_calls,
         "usage": {"input": reply.input_tokens, "output": reply.output_tokens},
         "costUsd": reply.cost_usd,

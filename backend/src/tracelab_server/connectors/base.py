@@ -109,6 +109,10 @@ class ConnectorResult:
     level: str
     latency_ms: float
     body_preview: str | None = None
+    #: Documents the target said it retrieved, when its reply reveals them. Empty
+    #: means "not revealed", not "retrieved nothing" — which is why the retrieval
+    #: metrics treat it as an absence of evidence.
+    context: list[str] = field(default_factory=list)
 
     def to_case_fields(self) -> dict[str, Any]:
         return {
@@ -118,6 +122,7 @@ class ConnectorResult:
             "usage": self.usage,
             "cost_usd": self.cost_usd,
             "latency_ms": self.latency_ms,
+            "context": self.context,
         }
 
 

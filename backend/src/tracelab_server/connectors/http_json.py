@@ -41,7 +41,16 @@ from tracelab_server.core.jsonpath import MISSING, resolve
 
 ALLOWED_KEYS: Final = frozenset({"url", "method", "headers", "body", "response", "auth"})
 RESPONSE_KEYS: Final = frozenset(
-    {"outputPath", "textPath", "toolCallsPath", "usagePath", "costPath", "stepsPath", "spansPath"}
+    {
+        "outputPath",
+        "textPath",
+        "toolCallsPath",
+        "usagePath",
+        "costPath",
+        "stepsPath",
+        "spansPath",
+        "contextPath",
+    }
 )
 METHODS: Final = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 
@@ -168,8 +177,25 @@ class HttpJsonConnector(Connector):
             else MISSING
         )
 
+        context_value = (
+            resolve(document, response_config["contextPath"])
+            if response_config.get("contextPath")
+            else MISSING
+        )
+        context: list[str] = []
+        if isinstance(context_value, list):
+            for entry in context_value:
+                if isinstance(entry, str) and entry.strip():
+                    context.append(entry)
+                elif isinstance(entry, dict):
+                    # A document object is common; take its text-ish field rather
+                    # than stringifying the whole object into the judge prompt.
+                    text = entry.get("text") or entry.get("content") or entry.get("page_content")
+                    if isinstance(text, str) and text.strip():
+                        context.append(text)
+
         level = "L0"
-        if tool_calls or usage is not None or isinstance(steps_value, int):
+        if tool_calls or usage is not None or isinstance(steps_value, int) or context:
             level = "L1"
         if isinstance(spans_value, list) and spans_value:
             level = "L2"
@@ -183,6 +209,7 @@ class HttpJsonConnector(Connector):
             steps=steps_value if isinstance(steps_value, int) else None,
             level=level,
             latency_ms=latency_ms,
+            context=context,
             # No preview on success: the body is already summarised by the
             # mapped envelope, and keeping raw replies would double storage for
             # the one thing nobody reads twice.

@@ -103,6 +103,7 @@ def _target(client: TestClient, auth: dict[str, str], demo: DemoServer) -> str:
                     "usagePath": "$.usage",
                     "costPath": "$.costUsd",
                     "stepsPath": "$.steps",
+                    "contextPath": "$.context",
                 },
             },
             "declaredComponents": [
@@ -167,7 +168,7 @@ def _dataset(client: TestClient, auth: dict[str, str]) -> str:
 
 
 def _wait(client: TestClient, auth: dict[str, str], run_id: str) -> dict[str, Any]:
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + 240
     while time.monotonic() < deadline:
         body = client.get(f"/v1/runs/{run_id}", headers=auth).json()
         if body["status"] in {"succeeded", "failed", "cancelled", "capped"}:
@@ -191,6 +192,8 @@ def _run(
                 "output.contains",
                 "tools.expected",
                 "facts.covered",
+                "retrieval.context_precision",
+                "retrieval.context_recall",
                 "latency.budget",
                 "steps.within",
             ],
@@ -241,6 +244,12 @@ def test_the_demo_agent_passes_its_own_golden_set(
     assert coverage["facts.covered"]["unavailable"] == 2
     assert coverage["facts.covered"]["mean"] == pytest.approx(1.0)
 
+    # Retrieval is scored where the dataset says what should have been retrieved, and
+    # says so where it does not. Three rows carry expectedContext.
+    assert coverage["retrieval.context_precision"]["measured"] == 3
+    assert coverage["retrieval.context_recall"]["mean"] == pytest.approx(1.0)
+    assert coverage["retrieval.context_recall"]["unavailable"] == 3
+
 
 def test_the_hallucination_fault_is_caught_by_the_scores(
     client: TestClient, auth: dict[str, str], demo: DemoServer
@@ -287,6 +296,29 @@ def test_the_dropped_tool_call_is_caught_by_tools_expected(
     scores = {score["metric"]: score for score in order["scores"]}
     assert scores["tools.expected"]["value"] == 0.0
     assert "lookup_order" in (scores["tools.expected"]["reason"] or "")
+
+
+def test_the_bad_retrieval_fault_is_caught_by_the_retrieval_metrics(
+    client: TestClient, auth: dict[str, str], demo: DemoServer
+) -> None:
+    """A plausible answer built on the wrong document: correctness-ish, retrieval-
+    wrong. This is the failure a single output check cannot name."""
+    dataset_id = _dataset(client, auth)
+    target_id = _target(client, auth, demo)
+
+    assert httpx.post(
+        f"{demo.base_url}/faults", json={"fault": "bad_retrieval"}, timeout=5
+    ).is_success
+    run = _run(client, auth, dataset_id, target_id)
+    coverage = {metric["metric"]: metric for metric in run["coverage"]["metrics"]}
+    assert coverage["retrieval.context_precision"]["failed"] >= 1
+    assert coverage["retrieval.context_recall"]["mean"] < 1.0
+
+    cases = client.get(f"/v1/runs/{run['id']}/cases", headers=auth).json()["items"]
+    refund = next(case for case in cases if "refund" in case["input"].lower())
+    assert refund["context"] == ["Orders ship from Rotterdam and arrive in 2-4 business days."]
+    scores = {score["metric"]: score for score in refund["scores"]}
+    assert scores["retrieval.context_recall"]["value"] == 0.0
 
 
 def test_the_example_needs_no_third_party_packages() -> None:

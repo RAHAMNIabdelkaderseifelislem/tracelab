@@ -23,7 +23,15 @@ const API_URL = (
 ).replace(/\/+$/, '');
 const API_KEY = process.env.TRACELAB_API_KEY ?? '';
 
-/** `GET`/`POST` targets, restricted to what the wizard actually calls. */
+/**
+ * `GET`/`POST` targets, restricted to what the wizard actually calls.
+ *
+ * Deliberately **not** proxied (backend-only in v0.3.0): the split, duplicate,
+ * promote, lineage and metric-version endpoints. The wizard calls none of them, and
+ * an allow-list entry with no caller is a door with no handle on the inside — it only
+ * widens what a compromised page could reach. When the wizard grows a step that needs
+ * one, add the pattern here in the same commit that adds the caller.
+ */
 const GET_PATHS = [/^v1\/metrics$/, /^v1\/targets$/, /^v1\/targets\/[^/]+$/, /^v1\/datasets$/, /^v1\/runs\/[^/]+$/, /^v1\/runs\/[^/]+\/cases$/];
 const POST_PATHS = [
   /^v1\/targets$/,
