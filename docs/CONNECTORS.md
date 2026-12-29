@@ -82,7 +82,8 @@ while "12 cases: `auth_failed`" is an instruction to fix the key.
     "usagePath": "$.usage",
     "costPath": "$.costUsd",
     "stepsPath": "$.steps",
-    "spansPath": "$.spans"
+    "spansPath": "$.spans",
+    "contextPath": "$.retrieved"
   }
 }
 ```
@@ -96,6 +97,14 @@ while "12 cases: `auth_failed`" is an instruction to fix the key.
   non-strings, so a nested object never becomes Python `repr`.
 - `Host`, `content-length` and `transfer-encoding` may not be set by a template —
   `Host` belongs to the pinned connection (see §6).
+- `contextPath` (optional) names the documents the agent retrieved for this case.
+  Whatever it resolves to is stored on the case as `context` and is what the
+  retrieval metrics score: `retrieval.context_precision` and
+  `retrieval.context_recall` compare it against the item's `expectedContext`.
+  Omit it and those metrics report **unavailable with a reason** naming
+  `contextPath`; they do not quietly score 0.0, because a target that cannot show
+  its context has not been measured for retrieval quality — it has been measured
+  for nothing.
 - Unknown keys anywhere in the config are a **400 at registration**, not a
   surprise on case 12.
 

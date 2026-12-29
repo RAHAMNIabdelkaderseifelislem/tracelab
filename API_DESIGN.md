@@ -739,3 +739,61 @@ Every score row is one of two kinds and never both:
 constraint enforces it). `0.0` means measured and failed. A model-graded row carries
 `provenance: {provider, model, temperature, promptVersion, rubricHash, parsingRule}`,
 plus `parseFailed` and `rawReply` when the reply did not match the rule.
+
+### Dataset splits, duplicates, promote and lineage
+
+Added with the release-blocker pass. Splits are assigned at import (or re-assigned
+explicitly), promote rewrites failing production traces into a new dataset version,
+and lineage answers "which runs used this version, and where did its items come from".
+
+| Method | Path | Status | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/v1/datasets/{id}/versions/{n}/splits` | 200 | `{seed?, weights: {dev?, test?, holdout?, train?}}`; assigns every item, returns `summary` |
+| `GET` | `/v1/datasets/{id}/versions/{n}/splits` | 200 | `{seed, config, summary: {dev: n, …}, assigned: bool}` |
+| `GET` | `/v1/datasets/{id}/versions/{n}/duplicates` | 200 | `{duplicateGroups: [{contentHash, lineNos[]}], duplicateCount, uniqueCount}` |
+| `POST` | `/v1/datasets/{id}/promote` | 201 | `{datasetVersionId, traceIds[], name?}`; writes a new version, `report` says what moved |
+| `GET` | `/v1/datasets/{id}/lineage` | 200 | per version: `runs[]` (id, status, createdAt) and `promotedItems` |
+
+**Split names are a closed set**: `dev`, `test`, `holdout`, `train`. A name outside it
+is `400 invalid_payload` with `issues[].path: "split"` — a typo must not silently
+create a fifth split that no filter will ever match. Weights are positive floats
+normalised to cumulative edges; an item's bucket is
+`int(sha256(f"{seed}:{content_hash}")[:8], 16) / 0xFFFFFFFF`, so assignment depends on
+the item's content and the seed, never on row order: re-importing the same file with
+the same seed reproduces the same split, and a new seed reshuffles it deterministically.
+
+**Import never drops duplicates silently.** `dataset_versions.report.duplicates` names
+each repeated `contentHash` with the line numbers that share it, and every duplicate
+stays in the version with its original `lineNo`. Removing copies is a caller decision,
+not a side effect of parsing.
+
+`POST /v1/runs` now takes an optional `split`: the engine selects only the items in
+that split, and `400 invalid_payload` (`path: "split"`) is returned when the name is
+unknown or when the version has no split assignment.
+
+**Promote** reads the named traces from this project, turns each one's input into a
+dataset item and its graded output into `expectedOutput`, and appends a new dataset
+version tagged `promoted`. Each promoted item keeps `sourceTraceId` and the trace's
+`lineNo`, so `GET /v1/datasets/{id}/lineage` can show the provenance chain without a
+join table. An unknown or cross-project trace id is `400 invalid_payload` and
+**nothing is written** — promotion is all-or-nothing for the same reason import is.
+
+### Metric versions (re-publish guard)
+
+| Method | Path | Status | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/v1/metrics/versions` | 201 | `{metricIds?: string[]}`; pins the current spec of each catalog metric, returns `{versions: [{metric, version, created, alreadyPinned}]}` |
+| `GET` | `/v1/metrics/versions` | 200 | the pinned set, newest first |
+
+A row's `specHash` is SHA-256 over the metric's declaration plus
+`inspect.getsource(spec.evaluate)` — the code that decides the score, not just its
+name. Re-publishing an unchanged metric is idempotent (`created: false`,
+`alreadyPinned: true`). Re-publishing the same `metricId@version` with different code
+is **`409 evaluator_version_immutable`**, with `conflicts[]` naming `metric`,
+`version`, `pinnedHash` and `currentHash`.
+
+That refusal is the point: historical scores cite `metricId@version`, so changing what
+a version computes would silently rewrite the meaning of every score already stored.
+A changed metric has to ship as a new version. (v0.3.0 pins a single catalog version,
+`1.0.0`; no test can currently be invalidated by an in-place edit, which is exactly
+why the guard is enforced in the schema-backed store rather than by convention.)

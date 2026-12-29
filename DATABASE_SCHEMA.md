@@ -1378,3 +1378,36 @@ unmeasured-with-a-reason — the only two that exist.
 **`run_cases` unique `(run_id, line_no)`** is what makes incremental saving safe.
 A case is committed as it finishes; the database refuses a second row for the same
 item, so a retry that re-runs a case updates rather than duplicates.
+
+### 15.1 Migration `20261227_0004` — splits, context, pinning (as built)
+
+`tracelab-db check` reports 18 tables that upgrade, match the models and downgrade on
+both SQLite and PostgreSQL. Six columns are new, plus one table:
+
+| Table | New column | Type / default | Why it exists |
+| --- | --- | --- | --- |
+| `dataset_versions` | `report` | JSON, `NOT NULL`, default `{}` | the import report: duplicate groups, preserved line numbers, rejected rows |
+| `dataset_versions` | `split_config` | JSON, `NOT NULL`, default `{}` | the seed and weights that produced this version's split |
+| `dataset_items` | `expected_context` | JSON, nullable | the retrieved context a retrieval metric scores against |
+| `dataset_items` | `split` | text, nullable, indexed with the version | which split the item belongs to; `NULL` means unassigned |
+| `dataset_items` | `source_trace_id` | text, nullable | set only on promoted items — the trace they came from |
+| `run_cases` | `context` | JSON, nullable | the context the target actually returned (`L1` capture) |
+| `run_cases` | `level` | text, `NOT NULL`, default `'L0'` | which evidence level this case was captured at |
+
+```
+evaluator_versions  id · metric_id (idx) · version · spec_hash · pinned_at
+                    unique (metric_id, version)
+```
+
+`evaluator_versions` is the re-publish guard of §15 made durable: a metric version is
+pinned once with the hash of its declaration *and* of `evaluate()`, and the unique
+`(metric_id, version)` pair means a second pin of the same pair can only be a no-op or
+a conflict — never a silent overwrite. `run_cases.level` defaults to `L0` because every
+case captured before this migration was, in fact, an `L0` case; the default is the
+honest record of that, not a guess about what those rows would have been.
+
+Two nullable-by-design columns are worth naming: `dataset_items.split` is `NULL` until
+someone assigns splits, and a run that filters on a split therefore sees an empty
+selection rather than an invented one; `dataset_items.expected_context` is `NULL` for
+every dataset that never captured context, which is how the retrieval metrics decide
+to report `unavailable` with a reason instead of scoring zero.

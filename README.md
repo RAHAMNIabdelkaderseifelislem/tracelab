@@ -128,6 +128,38 @@ a **Test connection** button), paste a dataset, pick the metrics, start the run 
 read the cases. Writes go through a server-side route (`app/api/eval/.../route.ts`)
 that holds the project key, because a browser must never be given one.
 
+Beyond the four steps, the v0.3.0 API answers four questions the wizard does not yet
+ask, so they are backend-only (no proxy entry, no button):
+
+```bash
+# splits: dev/test/holdout/train, deterministic from a seed and the item's content
+curl -X POST localhost:8787/v1/datasets/dst_.../versions/1/splits \
+  -H "authorization: Bearer $TRACELAB_API_KEY" \
+  -d '{"seed": "run-2026", "weights": {"dev": 0.2, "test": 0.4, "holdout": 0.4}}'
+# then run only the holdout slice by adding "split": "holdout" to POST /v1/runs
+
+# duplicates: reported with the line numbers that share a hash, never dropped
+curl localhost:8787/v1/datasets/dst_.../versions/1/duplicates -H "authorization: Bearer $TRACELAB_API_KEY"
+
+# promote: a failing production trace becomes a dataset item, with provenance
+curl -X POST localhost:8787/v1/datasets/dst_.../promote \
+  -H "authorization: Bearer $TRACELAB_API_KEY" -d '{"datasetVersionId": "dsv_...", "traceIds": ["trc_..."]}'
+curl localhost:8787/v1/datasets/dst_.../lineage -H "authorization: Bearer $TRACELAB_API_KEY"
+
+# pin the metric catalog: re-publishing a used version with new logic is a 409
+curl -X POST localhost:8787/v1/metrics/versions -H "authorization: Bearer $TRACELAB_API_KEY" -d '{}'
+```
+
+Retrieval quality is measured, not inferred: give the target
+`config.response.contextPath` and the dataset items an `expectedContext`, and
+`retrieval.context_precision` / `retrieval.context_recall` score what the agent
+actually retrieved. Without both, they report *unavailable with a reason* — a target
+that cannot show its context has not been measured for retrieval.
+
+Import scale is a tested property rather than a hope: `backend/scripts/bench_import.py`
+imports 100,000 items and checks every line number and the digest (77 s on the
+reference container, budget 300 s).
+
 Run `POST /v1/targets/{id}/probe` before a dataset to find out whether the endpoint,
 the credential or the response mapping is the problem — a failed probe is a `200`
 with an error class, not an HTTP error.
@@ -177,12 +209,18 @@ hook so buffered telemetry is delivered.
 The full example lives in
 [`examples/python-agent/agent.py`](./examples/python-agent/agent.py).
 
-### Evaluate and gate (v0.3.0, TypeScript prototype)
+### Evaluate and gate (in-process, TypeScript)
 
-The evaluation surface below is the prototype's. It is scheduled for the Python
-backend in v0.3.0 with the target registry and golden datasets
-([ROADMAP.md](./ROADMAP.md)) — until then `/v1/eval-runs` does not exist and the
-dashboard has no evaluation pages.
+There are two evaluation surfaces, and they answer different questions. The one above
+is **black box**: TraceLab calls your HTTP endpoint and scores what comes back, which
+works on a system you did not build. The one below is **in-process**: it ships with
+the TypeScript packages and calls your function directly, which is the shorter loop
+when the code is yours and you want a gate in CI.
+
+The Python backend owns the black-box path (`/v1/targets`, `/v1/datasets`, `/v1/runs`,
+and `/evaluate` in the dashboard). The in-process surface stays in TypeScript for now;
+`/v1/eval-runs` does not exist in the Python API, and this snippet is not a description
+of it.
 
 ```ts
 import { exactMatch, llmJudge, runEval, assertNoRegression, formatRegressionReport } from '@tracelab/evaluators';
@@ -256,10 +294,13 @@ reference. One command starts the stack, and
 the dashboard. The record is in [docs/BASELINE.md](./docs/BASELINE.md); the
 comparison rules are in [PARITY.md](./PARITY.md).
 
-The TypeScript API and SDK still ship, and the TypeScript API is **the reference
-implementation** until the parity gate is retired in v0.3.0 — Python had to match
-its observable behaviour rather than invent new behaviour. Evaluation (targets,
-datasets, runs) is v0.3.0, the MVP, per
+The TypeScript API and SDK still ship, and the TypeScript API is **the parity
+reference** for everything both implement — Python had to match its observable
+behaviour rather than invent new behaviour. `0.3.0` is the MVP: the target registry,
+golden datasets, the run engine and scoring live in the Python backend, with the
+`/evaluate` wizard over them; what is still unbuilt (L2 span ingestion, the
+architecture map, localisation) is listed in
+[docs/RELEASE-0.3.0.md](./docs/RELEASE-0.3.0.md) and tracked in
 [ROADMAP.md](./ROADMAP.md). Deliberately **not** in the 0.x line: alerting and
 incidents, which move after 1.0 so their thresholds can be calibrated against the
 fault-injection benchmark ([ADR-0029](./docs/adr/0029-alerts-and-incidents-after-1-0.md)).

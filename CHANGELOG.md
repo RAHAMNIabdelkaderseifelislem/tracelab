@@ -12,11 +12,11 @@ the specification requirement it satisfies.
 
 ### Added
 
-- **Nine new tables** and two migrations (`0002_evaluation_spine`, plus
-  `0003_run_case_level` for the per-case level) for the
-  evaluation spine: `credentials`, `targets`, `target_versions`, `datasets`,
-  `dataset_versions`, `dataset_items`, `runs`, `run_cases`, `case_scores`.
-  `tracelab-db check` now asserts the exact table set (17) on both SQLite and
+- **Ten new tables** and three migrations (`0002_evaluation_spine`, `0003_run_case_level`,
+  and `0004_splits_context_pinning`) for the evaluation spine: `credentials`,
+  `targets`, `target_versions`, `datasets`, `dataset_versions`, `dataset_items`,
+  `runs`, `run_cases`, `case_scores`, `evaluator_versions`.
+  `tracelab-db check` now asserts the exact table set (18) on both SQLite and
   PostgreSQL, so an unlisted table fails the build.
 - **Credentials encrypted at rest.** AES-256-GCM with the key read from
   `TRACELAB_SECRET_KEY`, ciphertext bound to its own row by associated data. The
@@ -102,6 +102,38 @@ the specification requirement it satisfies.
   the real `serve.py` subprocess), plus unit suites for the metric catalog, the
   judge and the dataset parser.
 
+- **Dataset splits.** `POST /v1/datasets/{id}/versions/{n}/splits` assigns every item
+  to `dev`, `test`, `holdout` or `train` from a seed and the item's content hash
+  (`int(sha256("seed:hash")[:8], 16)` over cumulative weight edges), so the same file
+  and the same seed always produce the same split regardless of row order. The names
+  are a closed set: anything else is a 400 with `path: "split"`. `POST /v1/runs`
+  accepts `split` and runs only that slice.
+- **Duplicate detection without silent loss.** An import report names every repeated
+  `contentHash` with the line numbers that share it. Duplicates stay in the version
+  with their original line numbers; dropping copies is the caller's decision.
+- **Trace promotion and dataset lineage.** `POST /v1/datasets/{id}/promote` turns
+  failing production traces into a new dataset version (tagged `promoted`, each item
+  keeping `sourceTraceId`), all-or-nothing so a bad trace id writes nothing.
+  `GET /v1/datasets/{id}/lineage` answers which runs used a version and which items
+  were promoted into it.
+- **Retrieval evaluators**: `retrieval.context_precision` and
+  `retrieval.context_recall`. Both require a captured context on the case and a
+  `expectedContext` on the item; without either they report **unavailable with a
+  reason** (naming `context`/`contextPath` or `expectedContext`) rather than scoring
+  zero, because a missing context is not an empty one.
+- **Context capture (`L1`)**: a connector target can declare `config.response.contextPath`,
+  and whatever that path resolves to is stored on `run_cases.context` and echoed per
+  case by `GET /v1/runs/{id}/cases`.
+- **Metric re-publish guard**: `POST /v1/metrics/versions` pins the SHA-256 of a
+  metric's declaration *and* of `inspect.getsource(spec.evaluate)`. Re-pinning an
+  unchanged metric is idempotent; re-pinning a published `metricId@version` with
+  different code is **`409 evaluator_version_immutable`** naming both hashes, because
+  stored scores cite that version and must not change meaning underneath them.
+- **`scripts/bench_import.py`**: imports 100,000 items and verifies every line number
+  and the digest. Measured **77.1 s** on this container (parse 1.5 s, store 74.9 s,
+  verify 0.7 s) against a 300 s budget. The store step is chunked at 2,000 rows per
+  statement after a single 100k-row insert was OOM-killed on a 1.9 GB box.
+
 ### Changed
 
 - A run is `failed` only when it produced nothing usable; a run where some cases
@@ -134,8 +166,10 @@ the specification requirement it satisfies.
 
 ### Planned
 
-- v0.3.0 remains: the dashboard wizard (§7 — add target, upload dataset, run, read
-  results per case).
+- v0.3.0 is code-complete: the wizard (§7) landed, and the four items that were
+  carried as gaps — splits/lineage/duplicates, retrieval evaluators, the re-publish
+  guard and the 100k import benchmark — are built in this release rather than
+  deferred.
 - Later, per `ROADMAP.md`: deep tracing and the architecture map (0.4), the full
   metric catalog (0.5), fault localisation (0.6), the fault-injection benchmark
   and regression gate (0.7), multi-turn/safety/access control (0.8), hardening

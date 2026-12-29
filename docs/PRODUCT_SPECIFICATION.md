@@ -625,9 +625,9 @@ judgement.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M07-01 | Evaluator registry with stable id + semantic version; a version is immutable once used by a run | M | Attempting to re-publish `exact-match@1.2.0` with different logic → 409 `code: evaluator_version_immutable` | `I` | v0.4 (immutability guard); catalog v0.3 ✅  |
+| PR-M07-01 | Evaluator registry with stable id + semantic version; a version is immutable once used by a run | M | Attempting to re-publish `exact-match@1.2.0` with different logic → 409 `code: evaluator_version_immutable` | `I` | v0.3 ✅ (guard built: `POST /v1/metrics/versions`) |
 | PR-M07-02 | Deterministic evaluator suite: exact-match, contains, regex, JSON-schema, numeric-range, latency-budget, cost-budget | M | Golden tests: same input → byte-identical output and reason string across 100 repetitions | `C`,`F` | v0.1 ✅  |
-| PR-M07-03 | Retrieval evaluators: context precision, context recall, groundedness (judge-based) | M | Deterministic ones pass reference-value tests on hand-labelled fixtures | `U` | v0.4  |
+| PR-M07-03 | Retrieval evaluators: context precision, context recall, groundedness (judge-based) | M | Deterministic ones pass reference-value tests on hand-labelled fixtures | `U` | v0.3 ✅ (precision + recall; groundedness via `judge.groundedness`) |
 | PR-M07-04 | Model-graded evaluator ("judge") records model id, prompt version, temperature/params, and parsing rules | M | Stored judge score carries all four; two judges with different rubrics are distinguishable in reports | `I` | v0.3 ✅  |
 | PR-M07-05 | Judge calibration harness: agreement with a fixed human-labelled corpus, reported as κ or accuracy with sample size | M | Harness runs in CI; a judge drifting below the agreed threshold (κ < 0.60) fails a nightly job and is labelled *uncalibrated* in the UI | `Q` | v0.7 |
 | PR-M07-06 | Evaluator failure is recorded, never fatal | M | A throwing evaluator yields a failed score with `reason: evaluator error …`; run completes | `U` | v0.1 ✅  |
@@ -653,14 +653,20 @@ is the one list the run engine validates against, the API publishes
 every score row. Three deviations from the table above, recorded rather than
 smoothed over:
 
-* **PR-M07-01** — the catalog has a version and a per-score row records it, but
-  there is no API to re-publish a metric version, so the immutability *guard* is
-  unbuilt. It is a v0.4 item, and the caveat is that metrics are code, so changing
-  one without bumping `METRIC_VERSION` is a commit-review question, not a runtime
-  error.
-* **PR-M07-03** — retrieval evaluators (context precision/recall/groundedness) are
-  not implemented; `facts.covered` is the deterministic stand-in for groundedness
-  and says nothing about which document was retrieved.
+* **PR-M07-01** — the guard is built. `POST /v1/metrics/versions` pins the SHA-256 of
+  a metric's declaration plus `inspect.getsource(spec.evaluate)` in
+  `evaluator_versions`, and re-pinning a published `metricId@version` with different
+  code answers `409 evaluator_version_immutable` naming both hashes. v0.3.0 ships one
+  catalog version (`1.0.0`), so the 409 is proven by a test that mutates the registry
+  in process; the refusal itself is enforced by the stored row, not by convention.
+* **PR-M07-03** — `retrieval.context_precision` and `retrieval.context_recall` are
+  implemented and covered by hand-labelled fixtures in
+  `tests/unit/test_retrieval_and_pinning.py`; the demo agent's `bad_retrieval` fault
+  proves they catch a target that retrieves the wrong document. Both need a captured
+  case `context` (target `config.response.contextPath`) and an item `expectedContext`;
+  when either is missing they report *unavailable with a reason* instead of 0.0.
+  Groundedness ships as `judge.groundedness`, a model-graded metric with full
+  provenance.
 * **PR-M07-05/08/09/12** — calibration, online scoring, plugins and human
   annotation remain v0.7. The judge from PR-M07-04 is complete: provenance records
   provider, model, temperature, prompt version, rubric hash and parsing rule, and a
@@ -679,11 +685,11 @@ immutable, importable, auditable.
 | PR-M08-02 | Immutable versions with content digest; head edits create a new version | M | Editing an itemproduces v2 with a different digest; v1 remains queryable and unchanged | `I` | v0.3 ✅  |
 | PR-M08-03 | Experiments and runs reference a `DatasetVersion`, never a head pointer | M | API rejects a run creation that passes a dataset head instead of a version | `S`,`I` | v0.3 ✅  |
 | PR-M08-04 | JSONL and CSV import/export with schema validation and row-level error reporting | M | Round-trip export→import produces a byte-identical version digest | `E` | v0.3 ✅  |
-| PR-M08-05 | Import scale: 100,000 items within 5 minutes on the reference container | S | Benchmark meets budget with row errors reported per line | `P` | v0.4 (not benchmarked)  |
-| PR-M08-06 | Splits (e.g. `dev`, `holdout`) defined on a version, deterministic assignment by seed | M | Re-creating a split with the same seed assigns identical item ids | `F` | v0.4  |
-| PR-M08-07 | Promote a production trace into a dataset item with provenance link | S | Promoted item stores `sourceTraceId` and the resulting version digest changes | `I` | v0.4  |
-| PR-M08-08 | Duplicate detection on import (content hash) with a report | C | A file containing 10% duplicates reports them and does not silently double the dataset | `U` | v0.4 |
-| PR-M08-09 | Dataset lineage: which runs used which version, and which version promoted which traces | S | Lineage query returns the full chain for a given item | `I` | v0.4 |
+| PR-M08-05 | Import scale: 100,000 items within 5 minutes on the reference container | S | Benchmark meets budget with row errors reported per line | `P` | v0.3 ✅ (100,000 items in 77 s, budget 300 s) |
+| PR-M08-06 | Splits (e.g. `dev`, `holdout`) defined on a version, deterministic assignment by seed | M | Re-creating a split with the same seed assigns identical item ids | `F` | v0.3 ✅ |
+| PR-M08-07 | Promote a production trace into a dataset item with provenance link | S | Promoted item stores `sourceTraceId` and the resulting version digest changes | `I` | v0.3 ✅ |
+| PR-M08-08 | Duplicate detection on import (content hash) with a report | C | A file containing 10% duplicates reports them and does not silently double the dataset | `U` | v0.3 ✅ |
+| PR-M08-09 | Dataset lineage: which runs used which version, and which version promoted which traces | S | Lineage query returns the full chain for a given item | `I` | v0.3 ✅ |
 | PR-M08-10 | Deletion of a version is blocked while referenced by a retained run | M | Deleting a referenced version → 409 with the referencing run ids named | `I` | v0.3 ✅  |
 
 **Failure modes.** Partial import → transaction rolled back, per-line errors
@@ -697,9 +703,21 @@ version, and PR-M08-04's round-trip property is a test rather than an intention.
 file with any bad line is refused whole, with `line` and `field` on every issue and
 at most 50 issues before `truncated: true`. Blank JSONL lines are skipped while line
 numbers are preserved, so an error message points at the user's file. Splits
-(PR-M08-06), trace promotion (PR-M08-07), duplicate detection (PR-M08-08) and lineage
-(PR-M08-09) are **not built**; the 100k-item benchmark of PR-M08-05 has not been run
-and is therefore unclaimed.
+(PR-M08-06), trace promotion (PR-M08-07), duplicate detection (PR-M08-08), lineage
+(PR-M08-09) and the 100k-item benchmark of PR-M08-05 are built in this release
+(`scripts/bench_import.py`: 100,000 items in 77 s of a 300 s budget, every line number
+and the digest verified).
+
+Splits map `int(sha256("seed:" + content_hash)[:8], 16)` onto cumulative weight edges,
+so PR-M08-06's criterion — same seed, same items — holds by construction and is a
+test. The names are a closed set (`dev`, `test`, `holdout`, `train`); a typo is a 400
+with `path: "split"`, not a fifth split nothing filters on, and `POST /v1/runs` accepts
+`split` to run one slice. PR-M08-08 is deliberately **report-only**: the import report
+names every repeated `contentHash` with its line numbers and each copy keeps its
+original `lineNo`, because silently deduplicating would renumber the user's file.
+Promotion (PR-M08-07) writes a new version tagged `promoted` with `sourceTraceId` on
+every item and is all-or-nothing, and lineage (PR-M08-09) returns per version the runs
+that used it and the items promoted into it.
 
 ---
 
