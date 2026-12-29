@@ -106,11 +106,19 @@ probe, generic HTTP connector, black-box L0 runs, deterministic metric catalog v
 coverage, unavailable-with-reason, deterministic re-run, self-contained case
 evidence. M08 (PR-M08-01…05): datasets, immutable versions, JSONL import,
 digests. M07 (deterministic suite). M09 (runs pinned to versions). M11 (baseline
-storage only). M15 (run and case detail). Tables: `targets`, `target_versions`, `target_probes`,
-`datasets`, `dataset_versions`, `dataset_items`, `evaluation_runs`, `experiments`,
-`experiment_variants`, `experiment_variant_runs`,
-`evaluation_results`, `evaluation_result_scores`, `evaluators`,
-`evaluator_versions`.
+storage only). M15 (run and case detail).
+
+**Tables as shipped** — nine, not the thirteen this section first listed:
+`credentials`, `targets`, `target_versions`, `datasets`, `dataset_versions`,
+`dataset_items`, `runs`, `run_cases`, `case_scores`. Three changes from the
+original plan, recorded rather than edited away: probes are requests, not rows
+(a probe leaves no state, so `target_probes` became a URL and a response);
+`evaluation_runs`/`evaluation_results`/`evaluation_result_scores` shipped under the
+names `runs`/`run_cases`/`case_scores`, because a run *is* the evaluation and two
+names for it would have meant two report paths; and `experiments`,
+`experiment_variants` and the `evaluators` tables moved to v0.5 with the full
+metric catalog, since a variant of a run is only meaningful once there is more than
+one metric set worth comparing.
 
 **Exit criteria**
 
@@ -126,7 +134,19 @@ storage only). M15 (run and case detail). Tables: `targets`, `target_versions`, 
    counts per metric, and the mean score is computed over measured cases only
    (`I`).
 5. Re-running the same dataset version × target version × metric set reproduces
-   byte-identical deterministic scores and case order (`F`).
+   byte-identical deterministic scores and case order (`F`)
+
+**As built (on `feat/v0.3.0-targets`).** Criteria 2–5 are tests
+(`test_runs_api.py`, `test_datasets_api.py`, `test_metrics.py`). Criterion 1 is
+`scripts/timed_quickstart.sh`, which measures clone → finished run on the demo
+agent and fails above ten minutes; it reports **47 s** on the reference container,
+against a 10-case budget of 5 minutes. The wizard of M15 is the remaining item.
+
+**Deviation to note for v0.4.** The exit criteria assume a metric can only be
+scored when the evidence exists, and that assumption needed a column: `run_cases.level`
+(migration `0003`). "No tool calls revealed" and "no tool calls made" are different
+facts, and without the per-case level `tools.expected` had to either score a blind
+target 0 or abstain always..
 6. Editing a dataset creates version *n+1* with a new content digest while the
    existing run still resolves version *n* (`I`).
 7. A probe of an unreachable endpoint records `transport_error` and returns 200

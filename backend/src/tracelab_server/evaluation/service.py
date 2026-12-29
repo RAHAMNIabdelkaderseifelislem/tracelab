@@ -45,6 +45,7 @@ def case_view(case: RunCase, item: DatasetItem | None) -> CaseView:
         status=case.status,
         error_class=case.error_class,
         tags=list(item.tags) if item else [],
+        level=case.level or "L0",
     )
 
 
@@ -188,6 +189,9 @@ def case_to_wire(case: RunCase, scores: list[CaseScore]) -> dict[str, Any]:
         "id": case.id,
         "lineNo": case.line_no,
         "status": case.status,
+        # Per case, so a reader knows whether an empty toolCalls list means "none
+        # were called" or "none were visible".
+        "level": case.level or "L0",
         "attempt": case.attempt,
         "input": case.input,
         "expectedOutput": case.expected_output,

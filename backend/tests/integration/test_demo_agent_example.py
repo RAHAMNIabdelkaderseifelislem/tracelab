@@ -1,0 +1,306 @@
+"""The demo agent, end to end, through the real API — the ten-minute claim as a test.
+
+This drives ``examples/demo-agent/serve.py`` as a subprocess, so it also proves the
+example runs with a bare interpreter and no install step. If this test is green, a
+new user can follow the README and reach a finished run.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from tracelab_server.config import reset_settings_cache
+
+EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "demo-agent"
+GOLDEN = EXAMPLE / "golden.jsonl"
+
+
+class DemoServer:
+    """The demo agent, started the way the README starts it."""
+
+    def __init__(self) -> None:
+        self.process = subprocess.Popen(
+            [sys.executable, "serve.py", "--port", "0"],
+            cwd=str(EXAMPLE),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        self.port = self._read_port()
+        self.base_url = f"http://127.0.0.1:{self.port}"
+
+    def _read_port(self) -> int:
+        line: list[str] = []
+
+        def read() -> None:
+            assert self.process.stdout is not None
+            line.append(self.process.stdout.readline())
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        reader.join(20)
+        if not line or "listening on" not in line[0]:
+            self.close()
+            pytest.fail(f"demo agent did not start: {line!r}")
+        match = re.search(r"http://[^:]+:(\d+)", line[0])
+        if match is None:
+            self.close()
+            pytest.fail(f"demo agent announced no port: {line[0]!r}")
+        return int(match.group(1))
+
+    def close(self) -> None:
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=10)
+        except subprocess.TimeoutExpired:  # pragma: no cover - wedged interpreter
+            self.process.kill()
+
+
+@pytest.fixture(autouse=True)
+def _dev_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRACELAB_ALLOW_PRIVATE_TARGETS", "1")
+    reset_settings_cache()
+    yield
+    reset_settings_cache()
+
+
+@pytest.fixture
+def demo() -> DemoServer:
+    server = DemoServer()
+    yield server
+    server.close()
+
+
+def _target(client: TestClient, auth: dict[str, str], demo: DemoServer) -> str:
+    response = client.post(
+        "/v1/targets",
+        headers=auth,
+        json={
+            "name": "demo-agent",
+            "description": "router → retriever → tool agent → writer, with a mock model",
+            "environment": "sandbox",
+            "connectorKind": "http_json",
+            "config": {
+                "url": f"{demo.base_url}/run",
+                "method": "POST",
+                "body": {"input": "{{input}}"},
+                "response": {
+                    "outputPath": "$.output",
+                    "textPath": "$.output.text",
+                    "toolCallsPath": "$.toolCalls",
+                    "usagePath": "$.usage",
+                    "costPath": "$.costUsd",
+                    "stepsPath": "$.steps",
+                },
+            },
+            "declaredComponents": [
+                {
+                    "id": "router",
+                    "name": "Router",
+                    "kind": "agent",
+                    "description": "classifies the question",
+                },
+                {
+                    "id": "retriever",
+                    "name": "Retriever",
+                    "kind": "retriever",
+                    "description": "reads policy docs",
+                },
+                {
+                    "id": "order-agent",
+                    "name": "Order agent",
+                    "kind": "agent",
+                    "description": "calls lookup_order",
+                },
+                {
+                    "id": "writer",
+                    "name": "Writer",
+                    "kind": "agent",
+                    "description": "composes the answer",
+                },
+            ],
+            "declaredEdges": [
+                {"from": "router", "to": "retriever", "relation": "retrieves"},
+                {"from": "router", "to": "order-agent", "relation": "delegates"},
+                {"from": "retriever", "to": "writer", "relation": "supplies"},
+                {"from": "order-agent", "to": "writer", "relation": "supplies"},
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    target_id = response.json()["id"]
+
+    probe = client.post(f"/v1/targets/{target_id}/probe", headers=auth, json={})
+    assert probe.status_code == 200
+    assert probe.json()["ok"] is True, probe.text
+
+    detail = client.get(f"/v1/targets/{target_id}", headers=auth).json()
+    return str(detail["versions"][-1]["id"])
+
+
+def _dataset(client: TestClient, auth: dict[str, str]) -> str:
+    response = client.post(
+        "/v1/datasets",
+        headers=auth,
+        json={
+            "name": "demo-golden",
+            "format": "jsonl",
+            "content": GOLDEN.read_text(),
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["itemCount"] == 6
+    return str(body["version"]["id"])
+
+
+def _wait(client: TestClient, auth: dict[str, str], run_id: str) -> dict[str, Any]:
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        body = client.get(f"/v1/runs/{run_id}", headers=auth).json()
+        if body["status"] in {"succeeded", "failed", "cancelled", "capped"}:
+            return body
+        time.sleep(0.1)
+    pytest.fail("the demo run did not finish in a minute")
+
+
+def _run(
+    client: TestClient, auth: dict[str, str], dataset_id: str, target_id: str
+) -> dict[str, Any]:
+    response = client.post(
+        "/v1/runs",
+        headers=auth,
+        json={
+            "datasetVersionId": dataset_id,
+            "targetVersionId": target_id,
+            "metrics": [
+                "status.ok",
+                "output.exact",
+                "output.contains",
+                "tools.expected",
+                "facts.covered",
+                "latency.budget",
+                "steps.within",
+            ],
+            "metricParams": {"latency.budget": {"maxMs": 2000}, "steps.within": {"maxSteps": 5}},
+            "concurrency": 3,
+            "retries": 1,
+        },
+    )
+    assert response.status_code == 202, response.text
+    return _wait(client, auth, response.json()["id"])
+
+
+def test_the_demo_agent_passes_its_own_golden_set(
+    client: TestClient, auth: dict[str, str], demo: DemoServer
+) -> None:
+    dataset_id = _dataset(client, auth)
+    target_id = _target(client, auth, demo)
+    run = _run(client, auth, dataset_id, target_id)
+
+    assert run["status"] == "succeeded", run
+    assert run["completedCases"] == 6
+    assert run["errorCases"] == 0
+    # The demo reveals tool calls and usage, so no metric is starved of evidence.
+    assert run["level"] == "L1"
+    coverage = {metric["metric"]: metric for metric in run["coverage"]["metrics"]}
+    for metric in (
+        "status.ok",
+        "output.exact",
+        "output.contains",
+        "latency.budget",
+        "steps.within",
+    ):
+        row = coverage[metric]
+        assert row["measured"] == 6, (metric, row)
+        assert row["mean"] == pytest.approx(1.0), (metric, row)
+
+    # The two metrics that depend on the dataset's own fields are measured only
+    # where those fields exist, and say so for the rest — this is the honest
+    # coverage report, not a table of zeros.
+    assert coverage["tools.expected"]["measured"] == 2
+    assert coverage["tools.expected"]["mean"] == pytest.approx(1.0)
+    assert coverage["tools.expected"]["unavailable"] == 4
+    assert all(
+        "no expectedTools" in reason["reason"] for reason in coverage["tools.expected"]["reasons"]
+    )
+    # Four of the six rows carry expectedFacts.
+    assert coverage["facts.covered"]["measured"] == 4
+    assert coverage["facts.covered"]["unavailable"] == 2
+    assert coverage["facts.covered"]["mean"] == pytest.approx(1.0)
+
+
+def test_the_hallucination_fault_is_caught_by_the_scores(
+    client: TestClient, auth: dict[str, str], demo: DemoServer
+) -> None:
+    """The demo's reason to exist: a run that looks fine and is not."""
+    dataset_id = _dataset(client, auth)
+    target_id = _target(client, auth, demo)
+
+    switched = httpx.post(f"{demo.base_url}/faults", json={"fault": "hallucinate"}, timeout=5)
+    assert switched.status_code == 200
+    run = _run(client, auth, dataset_id, target_id)
+
+    # The transport was perfect...
+    assert run["status"] == "succeeded"
+    assert run["errorCases"] == 0
+    # ...and the answers were not.
+    assert run["failedCases"] >= 1
+    coverage = {metric["metric"]: metric for metric in run["coverage"]["metrics"]}
+    assert coverage["facts.covered"]["failed"] >= 1
+    assert coverage["facts.covered"]["mean"] < 1.0
+
+    cases = client.get(f"/v1/runs/{run['id']}/cases", headers=auth).json()["items"]
+    refund = next(case for case in cases if "refund" in case["input"].lower())
+    assert "90 days" in refund["output"]["text"]
+    missed = {score["metric"]: score for score in refund["scores"]}
+    assert missed["output.contains"]["value"] < 1.0
+    assert "30 days" in (missed["output.contains"]["reason"] or "")
+
+
+def test_the_dropped_tool_call_is_caught_by_tools_expected(
+    client: TestClient, auth: dict[str, str], demo: DemoServer
+) -> None:
+    dataset_id = _dataset(client, auth)
+    target_id = _target(client, auth, demo)
+
+    assert httpx.post(f"{demo.base_url}/faults", json={"fault": "drop_tool"}, timeout=5).is_success
+    run = _run(client, auth, dataset_id, target_id)
+    coverage = {metric["metric"]: metric for metric in run["coverage"]["metrics"]}
+    assert coverage["tools.expected"]["failed"] >= 1
+
+    cases = client.get(f"/v1/runs/{run['id']}/cases", headers=auth).json()["items"]
+    order = next(case for case in cases if "A-1001" in case["input"])
+    assert order["toolCalls"] == []
+    scores = {score["metric"]: score for score in order["scores"]}
+    assert scores["tools.expected"]["value"] == 0.0
+    assert "lookup_order" in (scores["tools.expected"]["reason"] or "")
+
+
+def test_the_example_needs_no_third_party_packages() -> None:
+    """`python serve.py` in a fresh clone, no `pip install`: the first minute of ten."""
+    completed = subprocess.run(
+        [sys.executable, "-S", "serve.py", "--once", "How long do refunds take?"],
+        cwd=str(EXAMPLE),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "PYTHONPATH": str(EXAMPLE)},
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(completed.stdout)
+    assert payload["output"]["text"] == "Refunds are available within 30 days of purchase."
+    assert payload["usage"]["input"] > 0

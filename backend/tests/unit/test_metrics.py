@@ -154,6 +154,16 @@ def test_expected_tools_distinguishes_unrevealed_from_uncalled() -> None:
     assert called.value == pytest.approx(0.5)
     assert "summarise" in (called.reason or "")
 
+    # ...and once the reply *did* reveal telemetry, an empty list is evidence: the
+    # tool was not called. This is the case the demo agent's drop_tool fault makes.
+    revealed_none = metrics.evaluate(
+        "tools.expected",
+        case(expected_tools=["search"], tool_calls=[], level="L1"),
+    )
+    assert revealed_none.value == 0.0
+    assert revealed_none.passed is False
+    assert "search" in (revealed_none.reason or "")
+
 
 def test_facts_covered_matches_case_insensitively() -> None:
     outcome = metrics.evaluate(

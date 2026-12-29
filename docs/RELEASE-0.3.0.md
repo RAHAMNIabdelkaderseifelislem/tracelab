@@ -11,14 +11,23 @@ progress on `feat/v0.3.0-targets`), **open** (not started).
 
 | # | Promise | Spec requirements | Status |
 | --- | --- | --- | --- |
-| 1 | Target registry: name, description, declared components and connections, environment, rate limit, timeout, budget | PR-M19-01, PR-M19-02, PR-M19-14 | staged |
-| 2 | Connectors behind one interface: OpenAI-compatible chat, generic HTTP with request template + JSONPath mapping, SSE streaming; test-connection button | PR-M19-04, PR-M19-05, PR-M19-06, PR-M19-03 | staged (contract, three transports and `POST /v1/targets/{id}/probe`; the button lands with the wizard) |
-| 3 | Security: credentials encrypted at rest with an environment key, write-only in the API, never in traces; SSRF blocked including redirects and DNS rebinding, with an explicit local-development allowlist | PR-M19-01, PR-M19-07, §9.5 | staged (sealing, fingerprints, env-ref denylist, the guard and its tests) |
-| 4 | Golden datasets: JSONL and CSV upload, schema validation with line-level errors, immutable versions, fields `input`/`expected`/`expectedTools`/`expectedFacts`/`tags` | PR-M08-01, PR-M08-02, PR-M08-03, PR-M08-04, PR-M08-10 | open |
-| 5 | Run engine: concurrency limit, retries, cancellation, cost cap, progress, incremental saving; side-effect warning and confirmation for non-sandbox targets | PR-M19-08, PR-M19-09, PR-M19-12, PR-M19-13, PR-M09-05 | open |
-| 6 | Scoring: port the deterministic evaluators and the model judge | PR-M07-02, PR-M07-03, PR-M07-04, PR-M07-06, PR-M07-07, PR-M19-11, PR-M19-18 | open |
+| 1 | Target registry: name, description, declared components and connections, environment, rate limit, timeout, budget | PR-M19-01, PR-M19-02, PR-M19-14 | done |
+| 2 | Connectors behind one interface: OpenAI-compatible chat, generic HTTP with request template + JSONPath mapping, SSE streaming; test-connection button | PR-M19-04, PR-M19-05, PR-M19-06, PR-M19-03 | done (three transports, contract tests, `POST /v1/targets/{id}/probe`; the button lands with the wizard) |
+| 3 | Security: credentials encrypted at rest with an environment key, write-only in the API, never in traces; SSRF blocked including redirects and DNS rebinding, with an explicit local-development allowlist | PR-M19-01, PR-M19-07, §9.5 | done |
+| 4 | Golden datasets: JSONL and CSV upload, schema validation with line-level errors, immutable versions, fields `input`/`expected`/`expectedTools`/`expectedFacts`/`tags` | PR-M08-01, PR-M08-02, PR-M08-03, PR-M08-04, PR-M08-10 | done |
+| 5 | Run engine: concurrency limit, retries, cancellation, cost cap, progress, incremental saving; side-effect warning and confirmation for non-sandbox targets | PR-M19-08, PR-M19-09, PR-M19-12, PR-M19-13, PR-M09-05 | done |
+| 6 | Scoring: port the deterministic evaluators and the model judge | PR-M07-02, PR-M07-03, PR-M07-04, PR-M07-06, PR-M07-07, PR-M19-11, PR-M19-18 | done (13 deterministic metrics; retrieval evaluators of PR-M07-03 deferred to v0.4 — see the spec note) |
 | 7 | UI wizard: add target, upload dataset, run, read results per case | PR-M15 (dashboard) | open |
-| 8 | `examples/demo-agent`: router, retriever, tool agent, writer running on a mock model, with a golden dataset and switchable injected faults | PR-M19-24 (precursor) | open |
+| 8 | `examples/demo-agent`: router, retriever, tool agent, writer running on a mock model, with a golden dataset and switchable injected faults | PR-M19-24 (precursor) | done |
+
+## Progress log
+
+| Stage | What landed | Evidence |
+| --- | --- | --- |
+| 1 | registry, credentials, connectors, probe, migration `0002` | SQLite 255 passed / 89 skipped; PostgreSQL 344 passed; `tracelab-db check` 17 tables on both |
+| 2 | datasets, metric catalog, judge, run engine, datasets + runs API, migration `0003` | SQLite 333 passed / 118 skipped; PostgreSQL 451 passed; ruff and mypy clean on 52 files |
+| 2 | the two bugs the Postgres leg found: lost counter increments under READ COMMITTED, and a session opened inside the closing transaction | `test_a_run_scores_every_case_and_reports_coverage[postgres]`, `test_a_cancellation_stops_scheduling...` |
+| 3 | `examples/demo-agent` (four agents, mock model, eight faults), `golden.jsonl`, `scripts/timed_quickstart.sh` | clone → finished run in **47 s** (budget 600 s) on this container; `test_demo_agent_example.py` drives the real `serve.py` subprocess |
 
 ## Release acceptance criteria
 

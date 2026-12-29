@@ -10,7 +10,7 @@ PIP := backend/.venv/bin/pip
 WEB := npm run dev --workspace @tracelab/web
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev api worker web migrate example example-fail up down logs test test-sqlite test-postgres parity migrations lint fmt check
+.PHONY: help install dev api worker web migrate example example-fail demo-agent quickstart-timed up down logs test test-sqlite test-postgres parity migrations lint fmt check
 
 help: ## show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -44,6 +44,12 @@ example: ## send a healthy trace to a running stack
 example-fail: ## send a trace whose tool call fails
 	@set -a; . ./.local/dev.env 2>/dev/null || { echo "start the stack first: make dev"; exit 1; }; set +a; \
 	$(PY) examples/python-agent/agent.py --fail
+
+demo-agent: ## run the demo agent on :8099 (no key, no install)
+	$(PY) examples/demo-agent/serve.py
+
+quickstart-timed: ## clone -> finished run on the demo agent, with a ten-minute budget
+	./scripts/timed_quickstart.sh
 
 up: ## docker compose up (Postgres + API + worker + dashboard)
 	docker compose up --build

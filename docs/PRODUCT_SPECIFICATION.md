@@ -625,17 +625,17 @@ judgement.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M07-01 | Evaluator registry with stable id + semantic version; a version is immutable once used by a run | M | Attempting to re-publish `exact-match@1.2.0` with different logic → 409 `code: evaluator_version_immutable` | `I` | v0.3 |
-| PR-M07-02 | Deterministic evaluator suite: exact-match, contains, regex, JSON-schema, numeric-range, latency-budget, cost-budget | M | Golden tests: same input → byte-identical output and reason string across 100 repetitions | `C`,`F` | v0.1 ✅ |
-| PR-M07-03 | Retrieval evaluators: context precision, context recall, groundedness (judge-based) | M | Deterministic ones pass reference-value tests on hand-labelled fixtures | `U` | v0.3 |
-| PR-M07-04 | Model-graded evaluator ("judge") records model id, prompt version, temperature/params, and parsing rules | M | Stored judge score carries all four; two judges with different rubrics are distinguishable in reports | `I` | v0.1 ✅ (partial) / v0.4 (full) |
+| PR-M07-01 | Evaluator registry with stable id + semantic version; a version is immutable once used by a run | M | Attempting to re-publish `exact-match@1.2.0` with different logic → 409 `code: evaluator_version_immutable` | `I` | v0.4 (immutability guard); catalog v0.3 ✅  |
+| PR-M07-02 | Deterministic evaluator suite: exact-match, contains, regex, JSON-schema, numeric-range, latency-budget, cost-budget | M | Golden tests: same input → byte-identical output and reason string across 100 repetitions | `C`,`F` | v0.1 ✅  |
+| PR-M07-03 | Retrieval evaluators: context precision, context recall, groundedness (judge-based) | M | Deterministic ones pass reference-value tests on hand-labelled fixtures | `U` | v0.4  |
+| PR-M07-04 | Model-graded evaluator ("judge") records model id, prompt version, temperature/params, and parsing rules | M | Stored judge score carries all four; two judges with different rubrics are distinguishable in reports | `I` | v0.3 ✅  |
 | PR-M07-05 | Judge calibration harness: agreement with a fixed human-labelled corpus, reported as κ or accuracy with sample size | M | Harness runs in CI; a judge drifting below the agreed threshold (κ < 0.60) fails a nightly job and is labelled *uncalibrated* in the UI | `Q` | v0.7 |
-| PR-M07-06 | Evaluator failure is recorded, never fatal | M | A throwing evaluator yields a failed score with `reason: evaluator error …`; run completes | `U` | v0.1 ✅ |
-| PR-M07-07 | Deterministic-only runs execute with zero model credentials present | M | In an environment with no API keys, a deterministic run completes successfully | `E` | v0.3 |
+| PR-M07-06 | Evaluator failure is recorded, never fatal | M | A throwing evaluator yields a failed score with `reason: evaluator error …`; run completes | `U` | v0.1 ✅  |
+| PR-M07-07 | Deterministic-only runs execute with zero model credentials present | M | In an environment with no API keys, a deterministic run completes successfully | `E` | v0.3 ✅  |
 | PR-M07-08 | Online evaluation of live traces (continuous scoring), separate from offline dataset runs | M | A rule "score N% of live traces with evaluator X" produces scores linked to real trace ids | `I` | v0.7 |
 | PR-M07-09 | Custom evaluator plugin interface (in-process, versioned, sandboxed to no network by default) | S | A user-supplied evaluator runs from a file path without modifying TraceLab source | `I` | v0.7 |
-| PR-M07-10 | Per-case pass criteria: case passes when the configured aggregation of its evaluator scores ≥ threshold | M | Threshold and aggregation are stored on the run and re-derivable after the fact | `U` | v0.1 ✅ |
-| PR-M07-11 | Evaluator provenance in every score: `evaluatorId`, `version`, `kind` | M | Querying scores returns provenance for 100% of rows (schema-level NOT NULL constraint) | `S` | v0.5 |
+| PR-M07-10 | Per-case pass criteria: case passes when the configured aggregation of its evaluator scores ≥ threshold | M | Threshold and aggregation are stored on the run and re-derivable after the fact | `U` | v0.3 ✅  |
+| PR-M07-11 | Evaluator provenance in every score: `evaluatorId`, `version`, `kind` | M | Querying scores returns provenance for 100% of rows (schema-level NOT NULL constraint) | `S` | v0.3 ✅  |
 | PR-M07-12 | Human annotation produces `source: human` scores with reviewer identity | M | An annotation is distinguishable from an evaluator score in every aggregation and report | `I` | v0.7 |
 
 **Failure modes.** Judge transport error → score recorded as failed with reason,
@@ -644,6 +644,27 @@ raw reply attached and a `parse_failed` flag; evaluator version missing →
 rejected.
 
 **Excluded.** Training evaluators/classifiers; automatic prompt optimisation.
+
+**As built in v0.3.0.** The metric catalog is `evaluation/metrics.py`: thirteen
+deterministic metrics with `requiresLevel`, `requiresExpected` and a default
+threshold, plus `judge.correctness` as the only `model_graded` entry, so the catalog
+is the one list the run engine validates against, the API publishes
+(`GET /v1/metrics`) and coverage is computed from. `METRIC_VERSION` is stored on
+every score row. Three deviations from the table above, recorded rather than
+smoothed over:
+
+* **PR-M07-01** — the catalog has a version and a per-score row records it, but
+  there is no API to re-publish a metric version, so the immutability *guard* is
+  unbuilt. It is a v0.4 item, and the caveat is that metrics are code, so changing
+  one without bumping `METRIC_VERSION` is a commit-review question, not a runtime
+  error.
+* **PR-M07-03** — retrieval evaluators (context precision/recall/groundedness) are
+  not implemented; `facts.covered` is the deterministic stand-in for groundedness
+  and says nothing about which document was retrieved.
+* **PR-M07-05/08/09/12** — calibration, online scoring, plugins and human
+  annotation remain v0.7. The judge from PR-M07-04 is complete: provenance records
+  provider, model, temperature, prompt version, rubric hash and parsing rule, and a
+  missing key yields *unavailable*, never a zero.
 
 ---
 
@@ -654,20 +675,31 @@ immutable, importable, auditable.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M08-01 | Dataset CRUD with items carrying `input`, optional `expected`, `metadata`, stable item id | M | Creating, listing, updating head, deleting a dataset all have integration tests | `I` | v0.3 |
-| PR-M08-02 | Immutable versions with content digest; head edits create a new version | M | Editing an itemproduces v2 with a different digest; v1 remains queryable and unchanged | `I` | v0.3 |
-| PR-M08-03 | Experiments and runs reference a `DatasetVersion`, never a head pointer | M | API rejects a run creation that passes a dataset head instead of a version | `S`,`I` | v0.3 |
-| PR-M08-04 | JSONL and CSV import/export with schema validation and row-level error reporting | M | Round-trip export→import produces a byte-identical version digest | `E` | v0.3 |
-| PR-M08-05 | Import scale: 100,000 items within 5 minutes on the reference container | S | Benchmark meets budget with row errors reported per line | `P` | v0.3 |
-| PR-M08-06 | Splits (e.g. `dev`, `holdout`) defined on a version, deterministic assignment by seed | M | Re-creating a split with the same seed assigns identical item ids | `F` | v0.3 |
-| PR-M08-07 | Promote a production trace into a dataset item with provenance link | S | Promoted item stores `sourceTraceId` and the resulting version digest changes | `I` | v0.3 |
+| PR-M08-01 | Dataset CRUD with items carrying `input`, optional `expected`, `metadata`, stable item id | M | Creating, listing, updating head, deleting a dataset all have integration tests | `I` | v0.3 ✅  |
+| PR-M08-02 | Immutable versions with content digest; head edits create a new version | M | Editing an itemproduces v2 with a different digest; v1 remains queryable and unchanged | `I` | v0.3 ✅  |
+| PR-M08-03 | Experiments and runs reference a `DatasetVersion`, never a head pointer | M | API rejects a run creation that passes a dataset head instead of a version | `S`,`I` | v0.3 ✅  |
+| PR-M08-04 | JSONL and CSV import/export with schema validation and row-level error reporting | M | Round-trip export→import produces a byte-identical version digest | `E` | v0.3 ✅  |
+| PR-M08-05 | Import scale: 100,000 items within 5 minutes on the reference container | S | Benchmark meets budget with row errors reported per line | `P` | v0.4 (not benchmarked)  |
+| PR-M08-06 | Splits (e.g. `dev`, `holdout`) defined on a version, deterministic assignment by seed | M | Re-creating a split with the same seed assigns identical item ids | `F` | v0.4  |
+| PR-M08-07 | Promote a production trace into a dataset item with provenance link | S | Promoted item stores `sourceTraceId` and the resulting version digest changes | `I` | v0.4  |
 | PR-M08-08 | Duplicate detection on import (content hash) with a report | C | A file containing 10% duplicates reports them and does not silently double the dataset | `U` | v0.4 |
 | PR-M08-09 | Dataset lineage: which runs used which version, and which version promoted which traces | S | Lineage query returns the full chain for a given item | `I` | v0.4 |
-| PR-M08-10 | Deletion of a version is blocked while referenced by a retained run | M | Deleting a referenced version → 409 with the referencing run ids named | `I` | v0.3 |
+| PR-M08-10 | Deletion of a version is blocked while referenced by a retained run | M | Deleting a referenced version → 409 with the referencing run ids named | `I` | v0.3 ✅  |
 
 **Failure modes.** Partial import → transaction rolled back, per-line errors
 returned; encoding issues → rejected with row numbers; oversized item → field
 truncated with marker and a warning row.
+
+**As built in v0.3.0.** `datasets/service.py` parses JSONL and CSV into a canonical
+form (`json.dumps(sort_keys=True, separators=(",", ":"))`), which is what the digest
+is computed over — so an export re-imports to the same digest and mints no new
+version, and PR-M08-04's round-trip property is a test rather than an intention. A
+file with any bad line is refused whole, with `line` and `field` on every issue and
+at most 50 issues before `truncated: true`. Blank JSONL lines are skipped while line
+numbers are preserved, so an error message points at the user's file. Splits
+(PR-M08-06), trace promotion (PR-M08-07), duplicate detection (PR-M08-08) and lineage
+(PR-M08-09) are **not built**; the 100k-item benchmark of PR-M08-05 has not been run
+and is therefore unclaimed.
 
 ---
 
@@ -914,26 +946,26 @@ for the regression gate.
 
 | ID | Requirement | Pri | Acceptance criterion | Verify | Rel |
 | --- | --- | --- | --- | --- | --- |
-| PR-M19-01 | Register a target with name, connector kind, endpoint/config, credential **reference** and declared architecture | M | Create/read/update round-trip; the stored row contains no secret value, only an env-var name; a target without a credential reference works for unauthenticated endpoints | `S`,`I` | v0.3 |
-| PR-M19-02 | Targets are versioned; runs pin a target version | M | Editing the connector or declared architecture creates version *n+1*; an existing run still resolves version *n* and reports it | `I` | v0.3 |
-| PR-M19-03 | Probe a target without creating a run | M | Probe of an unreachable endpoint records `transport_error` and returns 200 with a failed probe; a declared level is never trusted over the observed one | `U`,`I` | v0.3 |
-| PR-M19-04 | Connector contract is documented and validated | M | A response missing the documented envelope produces a case error with a named class, never an exception; a conforming fixture round-trips | `C` | v0.3 |
-| PR-M19-05 | Generic HTTP JSON connector: method, path, headers, body template, response path mapping | M | Two targets with different request shapes evaluate the same dataset; the template is validated before the first call, not during the run | `I` | v0.3 |
-| PR-M19-06 | OpenAI-compatible connector usable against any gateway (chat completions) | S | The same dataset runs against a mock provider and a live-compatible gateway fixture without code change | `C` | v0.4 |
-| PR-M19-07 | Connector credentials resolve by reference at call time | M | A named-but-unset secret fails loudly, names the variable, and never sends an unauthenticated request | `U` | v0.3 |
-| PR-M19-08 | Connector timeouts, bounded concurrency and retry only on idempotent failures | M | A 20-case run against a 3 s-per-case target completes within the configured budget; a timeout is recorded as a case error, not a run failure | `P`,`I` | v0.3 |
-| PR-M19-09 | Black-box run: dataset version × target version × metric set | M | Per-case output, latency, status and configured metrics are persisted and readable; the report claims L0 only | `E` | v0.3 |
-| PR-M19-10 | Instrumented run: metadata and spans raise the observable level | M | A target returning `toolCalls`/`usage`/`steps`, or emitting OTel spans, unlocks the metrics that declare L1/L2; the run level is the **weakest** case level | `I` | v0.4 |
-| PR-M19-11 | No claim beyond the evidence: unavailable metrics carry a reason | M | For every metric that cannot run, the stored score has `value = NULL` plus a non-empty reason; no path returns `0` or a pass for an unmeasured metric; enforced by a database constraint and a test on real run output | `U`,`E` | v0.3 |
-| PR-M19-12 | Deterministic re-run | M | The same dataset version, target version, metric set and configuration reproduce byte-identical deterministic scores and the same case order | `F` | v0.3 |
-| PR-M19-13 | Case-level evidence is self-contained | M | Input, expected, output, error class, latency and per-metric outcome are all returned in one case read; no second request is needed to judge a failure | `I` | v0.3 |
-| PR-M19-14 | Declared architecture map: components and edges, versioned with the target | M | Declaring planner→retriever→generator renders as a graph with stable ids; a target version keeps its map after edits | `I` | v0.4 |
+| PR-M19-01 | Register a target with name, connector kind, endpoint/config, credential and declared architecture | M | Create/read/update round-trip; the stored row contains no secret value, only an env-var name; a target with no credential works for unauthenticated endpoints | `S`,`I` | v0.3 ✅  |
+| PR-M19-02 | Targets are versioned; runs pin a target version | M | Editing the connector or declared architecture creates version *n+1*; an existing run still resolves version *n* and reports it | `I` | v0.3 ✅  |
+| PR-M19-03 | Probe a target without creating a run | M | Probe of an unreachable endpoint records `transport_error` and returns 200 with a failed probe; a declared level is never trusted over the observed one | `U`,`I` | v0.3 ✅  |
+| PR-M19-04 | Connector contract is documented and validated | M | A response missing the documented envelope produces a case error with a named class, never an exception; a conforming fixture round-trips | `C` | v0.3 ✅  |
+| PR-M19-05 | Generic HTTP JSON connector: method, path, headers, body template, response path mapping | M | Two targets with different request shapes evaluate the same dataset; the template is validated before the first call, not during the run | `I` | v0.3 ✅  |
+| PR-M19-06 | OpenAI-compatible connector usable against any gateway (chat completions) | S | The same dataset runs against a mock provider and a live-compatible gateway fixture without code change | `C` | v0.3 ✅  |
+| PR-M19-07 | Connector credentials resolve by reference at call time | M | A named-but-unset secret fails loudly, names the variable, and never sends an unauthenticated request | `U` | v0.3 ✅  |
+| PR-M19-08 | Connector timeouts, bounded concurrency and retry only on idempotent failures | M | A 20-case run against a 3 s-per-case target completes within the configured budget; a timeout is recorded as a case error, not a run failure | `P`,`I` | v0.3 ✅  |
+| PR-M19-09 | Black-box run: dataset version × target version × metric set | M | Per-case output, latency, status and configured metrics are persisted and readable; the report claims L0 only | `E` | v0.3 ✅  |
+| PR-M19-10 | Instrumented run: metadata and spans raise the observable level | M | A target returning `toolCalls`/`usage`/`steps`, or emitting OTel spans, unlocks the metrics that declare L1/L2; the run level is the **weakest** case level | `I` | v0.3 ✅ (L1) / v0.4 (OTel spans)  |
+| PR-M19-11 | No claim beyond the evidence: unavailable metrics carry a reason | M | For every metric that cannot run, the stored score has `value = NULL` plus a non-empty reason; no path returns `0` or a pass for an unmeasured metric; enforced by a database constraint and a test on real run output | `U`,`E` | v0.3 ✅  |
+| PR-M19-12 | Deterministic re-run | M | The same dataset version, target version, metric set and configuration reproduce byte-identical deterministic scores and the same case order | `F` | v0.3 ✅  |
+| PR-M19-13 | Case-level evidence is self-contained | M | Input, expected, output, error class, latency and per-metric outcome are all returned in one case read; no second request is needed to judge a failure | `I` | v0.3 ✅  |
+| PR-M19-14 | Declared architecture map: components and edges, versioned with the target | M | Declaring planner→retriever→generator renders as a graph with stable ids; a target version keeps its map after edits | `I` | v0.3 ✅ (data + API) / v0.4 (rendered graph)  |
 | PR-M19-15 | Observed versus declared is rendered explicitly | M | A declared component with no evidence renders as *declared, unverified*; a component with span or tool-call evidence renders as *observed*; never silently upgraded | `U`,`E` | v0.4 |
 | PR-M19-16 | Map-to-metric linkage | M | Each component lists the metrics it unlocks at each level; a metric requiring an unobserved component is unavailable with that reason, and the UI/API says which component would unlock it | `I` | v0.5 |
-| PR-M19-17 | Metric catalog is versioned data, not code constants | M | Each metric declares `requiresLevel`, `requiresExpected`, determinism class and default threshold; the catalog version is stored on every run | `S`,`U` | v0.5 |
-| PR-M19-18 | Deterministic metric suite covers status, output, structure, budget and behaviour | M | `status_ok`, error-class, exact/contains/regex, JSON validity, numeric range, latency budget, token budget, expected-tool-called and step-count metrics all pass their fixtures | `U` | v0.5 |
-| PR-M19-19 | Coverage reporting per metric | M | Every run reports measured / passed / failed / unavailable counts per metric plus the distinct reasons, and the mean score is computed over measured cases only | `E` | v0.5 |
-| PR-M19-20 | Judge metrics carry provenance and are never mixed into deterministic scores | M | A judge score records model id, prompt version, parameters and parsing rules; a report labels it `model_graded`, and deleting the judge leaves deterministic results unchanged | `I` | v0.7 |
+| PR-M19-17 | Metric catalog is versioned data, not code constants | M | Each metric declares `requiresLevel`, `requiresExpected`, determinism class and default threshold; the catalog version is stored on every run | `S`,`U` | v0.3 ✅ (catalog in code, version per score)  |
+| PR-M19-18 | Deterministic metric suite covers status, output, structure, budget and behaviour | M | `status_ok`, error-class, exact/contains/regex, JSON validity, numeric range, latency budget, token budget, expected-tool-called and step-count metrics all pass their fixtures | `U` | v0.3 ✅  |
+| PR-M19-19 | Coverage reporting per metric | M | Every run reports measured / passed / failed / unavailable counts per metric plus the distinct reasons, and the mean score is computed over measured cases only | `E` | v0.3 ✅  |
+| PR-M19-20 | Judge metrics carry provenance and are never mixed into deterministic scores | M | A judge score records model id, prompt version, parameters and parsing rules; a report labels it `model_graded`, and deleting the judge leaves deterministic results unchanged | `I` | v0.3 ✅  |
 | PR-M19-21 | Findings are ranked hypotheses with resolvable evidence | M | Each finding carries ≥1 evidence reference that resolves to a stored artifact; an unresolvable reference is rejected at write time | `U`,`I` | v0.6 |
 | PR-M19-22 | Localisation is bounded by the observability level | M | At L0 only endpoint, credentials, contract and visible behaviour may be named; naming an internal component requires L1/L2 evidence, proven by a negative fixture | `U` | v0.6 |
 | PR-M19-23 | `inconclusive` is a first-class outcome | M | With no matching rule a case yields `inconclusive` plus the reason, never a guess; identical inputs produce identical findings and ordering | `F`,`U` | v0.6 |
@@ -958,6 +990,37 @@ for the regression gate.
 the target's own unit tests; auto-instrumenting arbitrary libraries without
 opt-in; claiming L2 when only HTTP responses were seen; correcting the target's
 architecture map from guesses.
+
+**As built in v0.3.0.** The registry, both connectors, the probe, the run engine,
+scoring and coverage reporting ship; the map rendering, localisation and fault
+benchmark (PR-M19-14…16, 21…26) do not. Six decisions are worth recording because
+they change what the text above means:
+
+1. **Credentials are two kinds, not one.** PR-M19-01 said *references only*; the
+   shipped model is discriminated by `kind`: `encrypted` (AES-GCM, key from
+   `TRACELAB_SECRET_KEY`, write-only in the API, never in traces or probe output)
+   and `env_ref` (a variable name, no secret in the database). The reference-only
+   wording is superseded; a deployment with no key configured answers
+   `503 credential_key_unavailable` rather than degrading to plaintext.
+2. **`tools.expected` needs the level.** A target that reveals no tool calls is
+   indistinguishable from one that called none, so `run_cases.level` is stored per
+   case: at L0 the metric is *unavailable with that reason*, at L1 an empty list is
+   evidence and scores 0. Without that column the metric had to either lie or
+   abstain always — it caught neither a dropped tool call nor a blind target.
+3. **Stopping is decided per case, not per submit.** The pool queues every case
+   immediately, so cancellation and the cost cap are re-read before each attempt;
+   cases that never ran are `skipped`/`cancelled`, not failed.
+4. **Counters move in SQL.** `UPDATE … SET n = n + 1`: read-modify-write in Python
+   lost increments under PostgreSQL's READ COMMITTED while SQLite's
+   `BEGIN IMMEDIATE` hid the bug. The same class of bug is why the closing
+   transaction may not open a second session on SQLite.
+5. **PR-M19-12 (deterministic re-run)** is verified by a test that runs the same
+   dataset version against the same target version twice and compares every score
+   and the case order.
+6. **Model judge transports** are OpenAI-compatible chat completions and Anthropic
+   Messages, with one parsing rule (`^SCORE:\s*([0-9]+(?:\.[0-9]+)?)\s*$`). A reply
+   that does not parse is stored as 0 with `parseFailed` and the raw reply in
+   provenance — never silently retried into a better sample.
 
 ---
 

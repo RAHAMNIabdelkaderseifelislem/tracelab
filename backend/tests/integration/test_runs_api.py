@@ -513,6 +513,51 @@ def test_progress_counters_advance_while_running(client: TestClient, auth: dict[
     assert run["completedCases"] == 3
 
 
+def test_a_deterministic_re_run_reproduces_every_score(
+    client: TestClient, auth: dict[str, str], server: LocalServer
+) -> None:
+    """PR-M19-12: same dataset version, same target version, same numbers.
+
+    A report nobody can reproduce is an anecdote, so this compares the whole case
+    list — order, status, and every metric's value — across two runs.
+    """
+    target = make_target(client, auth, server)
+    dataset = make_dataset(client, auth)
+    version_id = _target_version_id(client, auth, target)
+    metrics = ["status.ok", "output.exact", "tools.expected", "facts.covered", "steps.within"]
+
+    fingerprints = []
+    for _ in range(2):
+        run = wait_for(
+            client,
+            auth,
+            start_run(
+                client,
+                auth,
+                dataset_version_id=dataset["version"]["id"],
+                target_version_id=version_id,
+                metrics=metrics,
+                metric_params={"steps.within": {"maxSteps": 4}},
+            ).json()["id"],
+        )
+        cases = client.get(f"/v1/runs/{run['id']}/cases", headers=auth).json()["items"]
+        fingerprints.append(
+            [
+                (
+                    case["lineNo"],
+                    case["status"],
+                    [
+                        (score["metric"], score["value"], score["passed"])
+                        for score in case["scores"]
+                    ],
+                )
+                for case in cases
+            ]
+        )
+
+    assert fingerprints[0] == fingerprints[1]
+
+
 def test_runs_and_their_inputs_are_project_scoped(
     client: TestClient, auth: dict[str, str], server: LocalServer, engine: Any
 ) -> None:

@@ -93,6 +93,10 @@ class CaseView:
     status: str
     error_class: str | None
     tags: list[str]
+    #: What the reply revealed, as reported by the connector. ``L0`` means the
+    #: reply was a body and nothing else, so an absence of tool calls is an absence
+    #: of evidence rather than evidence of absence.
+    level: str = "L0"
 
 
 def as_text(value: Any) -> str:
@@ -308,9 +312,11 @@ def _cost_budget(case: CaseView, params: dict[str, Any]) -> Outcome:
 def _tools_expected(case: CaseView, params: dict[str, Any]) -> Outcome:
     if not case.expected_tools:
         return Outcome.unavailable("this case has no expectedTools")
-    if not case.tool_calls and params.get("requireRevealedTools", True):
+    if not case.tool_calls and case.level == "L0":
         # The distinction that keeps this metric honest: no tool calls *revealed*
-        # is not the same as no tool calls made.
+        # is not the same as no tool calls made. The reply's level is what tells
+        # them apart — at L0 there is no evidence either way, and at L1 an empty
+        # list is the evidence.
         return Outcome.unavailable(
             "the target revealed no tool calls (L0 reply); cannot judge expectedTools"
         )

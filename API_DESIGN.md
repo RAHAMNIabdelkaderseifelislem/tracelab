@@ -670,3 +670,72 @@ A probe failure is **not** an HTTP error: `200 {ok: false, errorClass, message}`
 The classes are the connector vocabulary in `docs/CONNECTORS.md` §2, so a client
 can distinguish "your key is wrong" (`auth_failed`) from "your target is down"
 (`transport_error`) from "TraceLab refused that address" (`ssrf_blocked`).
+
+## 15. v0.3.0 endpoints (datasets, runs, scoring)
+
+Added with the evaluation spine. The v0.3.0 sections appear after §19 because they
+were appended as the code landed; §10 describes the *intended* evaluation API, and
+where the two differ, this section is what the build actually answers.
+
+### Datasets and versions
+
+| Method | Path | Status | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/v1/datasets` | 201 | `{name, format: jsonl\|csv, content}`; parses, validates, creates v1 |
+| `GET` | `/v1/datasets` | 200 | `{items: [{id, name, currentVersion, itemCount, digest, …}]}` |
+| `GET` | `/v1/datasets/{id}` | 200 | the dataset plus its version list, newest last |
+| `POST` | `/v1/datasets/{id}/versions` | 201 | `{format, content}`; `created: false` when the digest is unchanged |
+| `GET` | `/v1/datasets/{id}/versions/{n}` | 200 | `?includeItems=true` adds `items[]` with `lineNo` |
+| `GET` | `/v1/datasets/{id}/versions/{n}/export` | 200 | `?format=jsonl\|csv`; JSONL is `application/x-ndjson` |
+| `DELETE` | `/v1/datasets/{id}/versions/{n}` | 200 | 409 `conflict` while a run pins it |
+
+A rejected import answers `400 invalid_dataset_file` with `issues[]`, each carrying
+`line`, `field` and `message`, capped at 50 with `truncated: true`. **Nothing is
+written** — the whole file is refused, because a half-imported dataset is worse than
+none. The canonical form is `json.dumps(sort_keys=True, separators=(",", ":"))`;
+the digest is SHA-256 over it, which is what makes export → import a fixed point.
+
+### Runs
+
+| Method | Path | Status | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/v1/metrics` | 200 | the metric catalog: `id`, `version`, `kind`, `requiresLevel`, `requiresExpected`, `requiresModelKey`, `defaultThreshold`, `params` |
+| `POST` | `/v1/runs` | 202 | `{datasetVersionId, targetVersionId, metrics[], metricParams?, judge?, concurrency?, retries?, costCapUsd?, confirmSideEffects?}` |
+| `GET` | `/v1/runs` | 200 | newest first; `?status=`, `?targetId=`, `?limit=` |
+| `GET` | `/v1/runs/{id}` | 200 | includes `coverage` (per metric: measured / passed / failed / unavailable + reasons + measured-only mean) |
+| `POST` | `/v1/runs/{id}/cancel` | 200 | sets `cancelRequestedAt`; 403 if the run already finished |
+| `GET` | `/v1/runs/{id}/cases` | 200 | self-contained: input, expected, output, tool calls, usage, latency, error class and every score |
+
+`POST /v1/runs` returns **202 before any target call happens**: the run row and one
+`run_cases` row per dataset item are committed first, then execution starts on a
+thread. A client polls `GET /v1/runs/{id}` and watches `completedCases` climb, which
+is why progress is a counter and not a spinner.
+
+Refusals at creation, before anything runs:
+
+| Code | Status | When |
+| --- | --- | --- |
+| `confirmation_required` | 400 | target environment is not `sandbox` and `confirmSideEffects` is not `true`; the body repeats the side-effect warning and names the environment |
+| `judge_not_configured` | 400 | a `model_graded` metric was asked for and its key variable is unset; the message names the variable |
+| `invalid_payload` | 400 | unknown metric (`issues[].path: "metrics"`), unknown dataset/target version in this project, empty dataset |
+
+A `202` body carrying a `warning` means the run was confirmed and is still worth
+reading twice: `confirmedSideEffects: true` is recorded on the run, so a report can
+say which results came from a target with real consequences.
+
+### Score shape
+
+Every score row is one of two kinds and never both:
+
+```json
+{"metric": "tools.expected", "version": "1.0.0", "kind": "deterministic",
+ "value": null, "passed": null, "threshold": 1.0,
+ "reason": null,
+ "unavailableReason": "this case has no expectedTools",
+ "provenance": {}}
+```
+
+`value: null` **if and only if** `unavailableReason` is set (a database check
+constraint enforces it). `0.0` means measured and failed. A model-graded row carries
+`provenance: {provider, model, temperature, promptVersion, rubricHash, parsingRule}`,
+plus `parseFailed` and `rawReply` when the reply did not match the rule.

@@ -8,7 +8,7 @@ quality regressions before they reach users — self-hosted, MIT licensed.
 
 [![CI](https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/actions/workflows/ci.yml/badge.svg)](https://github.com/RAHAMNIabdelkaderseifelislem/tracelab/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![Status: alpha](https://img.shields.io/badge/status-0.2.0%20alpha-orange.svg)](./CHANGELOG.md)
+[![Status: alpha](https://img.shields.io/badge/status-0.3.0%20alpha-orange.svg)](./CHANGELOG.md)
 
 ---
 
@@ -72,6 +72,60 @@ process you start in that shell can send telemetry:
 set -a; . .local/dev.env; set +a
 python my_agent.py
 ```
+
+### Evaluate a system you did not instrument
+
+This is the v0.3.0 path, and it needs nothing from the SDK: point TraceLab at an
+HTTP endpoint, give it a golden dataset, and read the result per case.
+
+```bash
+scripts/timed_quickstart.sh      # clone → finished run on the demo agent, timed
+```
+
+That script does the whole loop on `examples/demo-agent` — a four-agent system
+(router → retriever → tool agent → writer) on a mock model, with a golden dataset
+and eight switchable faults — and fails if it takes more than ten minutes. On a
+clean container it takes about a minute.
+
+By hand, it is four requests:
+
+```bash
+# 1. the target: how to call it, and how to read the reply
+curl -X POST localhost:8787/v1/targets -H "authorization: Bearer $TRACELAB_API_KEY" -d '{
+  "name": "demo-agent", "environment": "sandbox", "connectorKind": "http_json",
+  "config": {"url": "http://127.0.0.1:8099/run", "method": "POST",
+    "body": {"input": "{{input}}"},
+    "response": {"outputPath": "$.output", "textPath": "$.output.text",
+      "toolCallsPath": "$.toolCalls", "usagePath": "$.usage",
+      "costPath": "$.costUsd", "stepsPath": "$.steps"}}}'
+
+# 2. the dataset: JSONL or CSV, validated line by line, immutable once imported
+curl -X POST localhost:8787/v1/datasets -H "authorization: Bearer $TRACELAB_API_KEY" \
+  -d '{"name": "golden", "format": "jsonl", "content": "{\"input\": \"...\"}"}'
+
+# 3. the run: a dataset version × a target version × a metric set
+curl -X POST localhost:8787/v1/runs -H "authorization: Bearer $TRACELAB_API_KEY" -d '{
+  "datasetVersionId": "dsv_...", "targetVersionId": "tgtv_...",
+  "metrics": ["status.ok", "output.exact", "facts.covered", "tools.expected"],
+  "concurrency": 3, "retries": 1}'
+
+# 4. the evidence: every case, with every metric's verdict and reason
+curl localhost:8787/v1/runs/run_.../cases -H "authorization: Bearer $TRACELAB_API_KEY"
+```
+
+Two things behave differently from what you may expect, on purpose:
+
+- **A metric that cannot run is `null` with a reason, never `0`.** `facts.covered`
+  on a case with no `expectedFacts` is *unavailable*; the run reports
+  `measured 4/6, unavailable 2` rather than averaging in two zeros. A target that
+  reveals no tool calls cannot be scored on `expectedTools` at all.
+- **A target outside `sandbox` needs confirmation.** `POST /v1/runs` answers
+  `400 confirmation_required` and repeats the warning; the same request with
+  `"confirmSideEffects": true` proceeds, and the run records that it was confirmed.
+
+Run `POST /v1/targets/{id}/probe` before a dataset to find out whether the endpoint,
+the credential or the response mapping is the problem — a failed probe is a `200`
+with an error class, not an HTTP error.
 
 ### Docker, on Postgres
 

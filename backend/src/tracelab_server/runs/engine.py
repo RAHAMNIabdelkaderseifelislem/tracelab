@@ -543,6 +543,7 @@ def _run_one_case(
         case.finished_at = datetime.now(UTC)
         if result is not None:
             case.status = "succeeded"
+            case.level = result.level
             case.output = result.output
             case.output_text = result.output_text
             case.tool_calls = result.tool_calls

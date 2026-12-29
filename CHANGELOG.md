@@ -12,7 +12,8 @@ the specification requirement it satisfies.
 
 ### Added
 
-- **Nine new tables** and one migration (`0002_evaluation_spine`) for the
+- **Nine new tables** and two migrations (`0002_evaluation_spine`, plus
+  `0003_run_case_level` for the per-case level) for the
   evaluation spine: `credentials`, `targets`, `target_versions`, `datasets`,
   `dataset_versions`, `dataset_items`, `runs`, `run_cases`, `case_scores`.
   `tracelab-db check` now asserts the exact table set (17) on both SQLite and
@@ -53,14 +54,69 @@ the specification requirement it satisfies.
   request, because the operator needs the class, not a 500.
 - **`GET /v1/connectors`**, so the wizard offers exactly what the server can call.
 
+- **Golden datasets with immutable, content-addressed versions.** `POST
+  /v1/datasets` imports JSONL or CSV and validates line by line; one bad line
+  refuses the whole file with `line` and `field` on every issue, because a
+  partially imported dataset is worse than none. The digest is SHA-256 over the
+  canonical JSONL, so an export re-imports to the same digest and mints no new
+  version. A version a run pins cannot be deleted (409).
+- **A metric catalog with an honesty rule.** Thirteen deterministic metrics plus
+  `judge.correctness`, each declaring `requiresLevel`, `requiresExpected` and a
+  default threshold; `GET /v1/metrics` publishes the catalog and
+  `covered`-style aggregates are computed from the rows, never from constants. A
+  metric that cannot run stores `value = NULL` **and** a reason — never a zero —
+  enforced by a database check constraint as well as a test.
+- **The model judge**: OpenAI-compatible chat completions and Anthropic Messages
+  behind one interface, one parsing rule (`SCORE: <n>`), and provenance on every
+  score (provider, model, temperature, prompt version, rubric hash, parsing rule).
+  No key means *unavailable*, not zero; an unparseable reply is a zero carrying
+  `parseFailed` and the raw reply. `POST /v1/runs` refuses a judge metric with no
+  key (`400 judge_not_configured`) instead of scoring a run at zero.
+- **The black-box run engine**: bounded concurrency, retries on retryable classes
+  only, a token bucket from the target's rate limit, a cost cap, cancellation, and
+  one `run_cases` row written per case as it finishes. `POST /v1/runs` answers
+  `202` before any target call happens, so progress is a counter a client polls.
+  Non-sandbox targets need `confirmSideEffects: true`; the run records that it was
+  given, and the response repeats the side-effect warning either way.
+- **Per-case observability level** (`run_cases.level`, migration
+  `0003_run_case_level`). Without it `tools.expected` could not tell "the reply
+  revealed no tool calls" from "the tool was not called": at L0 it is unavailable
+  with that reason, at L1 an empty list is evidence and scores 0.
+- **`examples/demo-agent`**: router → retriever → tool agent → writer on a
+  deterministic mock model, with a six-row golden dataset and eight switchable
+  faults (`hallucinate`, `drop_tool`, `slow`, `flaky`, `timeout`, `bad_json`,
+  `auth`), switchable at runtime. Stdlib only: `python serve.py` works in a fresh
+  clone with no install step.
+- **`scripts/timed_quickstart.sh`**: times clone → finished run on the demo agent
+  and fails if it exceeds ten minutes. Measured on this container: **47 seconds**.
+- New integration suites: `test_datasets_api.py`, `test_runs_api.py` (create,
+  cancel, cap, retries, tenancy, determinism), `test_demo_agent_example.py` (drives
+  the real `serve.py` subprocess), plus unit suites for the metric catalog, the
+  judge and the dataset parser.
+
 ### Changed
 
+- A run is `failed` only when it produced nothing usable; a run where some cases
+  errored and others completed is `succeeded` with `errorCases > 0`. `failedCases`
+  counts cases that ran and missed a check, which is now a different number from
+  `errorCases` by construction.
 - `tracelab_core.ids` gains the v0.3.0 prefixes (`cred`, `tgt`, `tgtv`, `dst`,
   `dsv`, `dit`, `evr`, `rca`, `csc`), reusing the TypeScript reference's `dst` and
   `dit` where it already had them.
 
 ### Fixed
 
+- **Run counters lost increments under PostgreSQL.** `completed_cases` was
+  incremented read-modify-write in Python, so two cases finishing at once could
+  both read 1 and write 2. SQLite's `BEGIN IMMEDIATE` serialised writers and hid
+  it completely; the Postgres leg of the suite reported 2 of 3 cases completed.
+  Counters and cost now move with `UPDATE … SET n = n + 1`.
+- **The run engine deadlocked against SQLite.** The closing transaction called a
+  stop check that opened its own session, which waited on the write lock the
+  closing transaction held until the busy timeout expired — every run answered
+  `503 database_busy`. Stop conditions are read before the transaction opens, and
+  again per case (which also made cancellation and the cost cap effective, since
+  the pool had already queued every case).
 - `as_text` and the response mapping no longer leak the internal `MISSING`
   sentinel into JSON serialisation; a absent mapped field is a
   `contract_mismatch` naming the path.
@@ -70,8 +126,8 @@ the specification requirement it satisfies.
 
 ### Planned
 
-- v0.3.0 remains: datasets (§4), the run engine (§5), scoring (§6), the wizard
-  (§7) and `examples/demo-agent` (§8).
+- v0.3.0 remains: the dashboard wizard (§7 — add target, upload dataset, run, read
+  results per case).
 - Later, per `ROADMAP.md`: deep tracing and the architecture map (0.4), the full
   metric catalog (0.5), fault localisation (0.6), the fault-injection benchmark
   and regression gate (0.7), multi-turn/safety/access control (0.8), hardening

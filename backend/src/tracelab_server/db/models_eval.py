@@ -407,6 +407,11 @@ class RunCase(Base):
     )
     line_no: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    #: What *this reply* revealed: L0 body only, L1 tool calls/usage/cost/steps,
+    #: L2 spans. Recorded per case because it decides whether an absent signal is
+    #: evidence: a case at L0 that shows no tool calls cannot be scored on
+    #: expectedTools, while a case at L1 that shows none has genuinely called none.
+    level: Mapped[str] = mapped_column(String(2), nullable=False, default="L0", server_default="L0")
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     input: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
     expected_output: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
