@@ -392,3 +392,87 @@ commands for each step, because at 03:00 nobody wants to derive them.
 Any claim beyond this table would violate the project's own rule about not
 claiming unverified things — applied to security marketing as strictly as to
 integrations.
+
+---
+
+## 14. Target credentials and outbound requests (v0.3.0)
+
+Calling a target means calling a URL that a user typed and presenting a secret
+that a user supplied. Both are new attack surface, and both are handled here
+rather than in the routes.
+
+### 14.1 Credentials at rest
+
+A credential row holds **either** an AES-256-GCM ciphertext **or** the name of an
+environment variable, never both (a CHECK constraint enforces the shape).
+
+- The key comes from `TRACELAB_SECRET_KEY` (base64, 32 bytes) and from nowhere
+  else. A short key or a passphrase is refused at use, not stretched: a KDF from a
+  human-chosen string would make every stored credential only as strong as that
+  string, and the warning would be seen once, in a log nobody reads.
+- The ciphertext is bound to its row by associated data (`credential:<id>`), so a
+  value copied from one row — or from another deployment — fails to open instead
+  of authenticating as somebody else.
+- Every decryption failure is the same error with the same message. Distinguishing
+  "wrong key" from "tampered ciphertext" tells an attacker which guess was closer.
+
+### 14.2 Write-only by construction
+
+The API has no route that returns a secret, and `CredentialRead` has no field that
+could carry one. Reads expose `kind`, `envVar` and a fingerprint:
+`HMAC-SHA256(server_key, secret)[:12]`, so two credentials can be told apart and a
+rotation confirmed — without the fingerprint becoming an offline oracle for a
+stolen database (a plain digest would be).
+
+### 14.3 Secrets never reach storage
+
+A secret is placed in a request header at call time and nowhere else. It is not in
+the stored target config, not in the case record, not in an error message: every
+string the connector produces has been through `scrub()`, which replaces the live
+value if a target echoes it back (real targets do, in error pages).
+`tests/integration/test_credentials_api.py` scans stored rows and every response
+body for the plaintext, and `test_connector_contract.py` does the same for a
+target that echoes the `Authorization` header in a 400.
+
+### 14.4 The env-ref denylist
+
+`env_ref` means "send the value of this variable to my endpoint". Left
+unrestricted, a tenant with an API key could name `TRACELAB_SECRET_KEY` and
+receive this deployment's master key at a server they control. Platform,
+cloud-provider, database and package-registry prefixes are therefore refused, and
+the refusal names the rule rather than the value.
+
+### 14.5 Outbound request safety (SSRF)
+
+Four techniques, four defences:
+
+| Technique | Defence |
+| --- | --- |
+| address literals, including `2130706433`, `0x7f000001`, `017700000001`, `127.1` | parsed explicitly; `ipaddress` alone accepts none of them |
+| DNS pointing at a private address | every address in the record set is classified; **one** bad answer refuses the host |
+| DNS rebinding (a second answer after the check) | the connection is pinned to the validated address; the name goes in `Host` and TLS SNI, so the certificate is still checked against the name |
+| open redirect to `169.254.169.254` | redirects are not followed by the HTTP client; each `Location` is re-validated, maximum three hops |
+
+Blocked ranges include loopback, RFC1918, link-local (instance metadata), CGNAT,
+multicast, unspecified, reserved, benchmarking, documentation, and the IPv6 forms
+that embed a v4 address (IPv4-mapped, NAT64, 6to4) — unwrapped and classified as
+what they stand for.
+
+Local development is explicit: `TRACELAB_ALLOW_PRIVATE_TARGETS=1` admits loopback
+and RFC1918, and `TRACELAB_TARGET_ALLOWLIST=host:port,...` admits named hosts.
+Neither relaxes the scheme rule, and **link-local is refused even with the switch
+on**: "allow private targets" must never mean "allow the metadata API".
+
+### 14.6 What this does not do (honest limits)
+
+- The guard runs in the API process. A deployment that puts an egress proxy in
+  front of TraceLab should enforce the same rules there; belt and braces, not
+  either/or.
+- `env_ref` resolution reads the API process's environment, which is why the
+  denylist exists. A deployment that sets unrelated secrets in that environment is
+  still exposed to a *guessed* variable name not on the list; the list is a
+  mitigation, not a proof.
+- Credential rotation re-seals with the current key. Two keys are not supported
+  simultaneously in v0.3.0: rotating `TRACELAB_SECRET_KEY` requires re-sealing,
+  and until that is done the old rows report `undecryptable` rather than failing
+  silently.

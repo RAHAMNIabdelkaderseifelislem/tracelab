@@ -1,13 +1,21 @@
-"""ORM models for v0.2.0.
+"""ORM models.
 
-**Eight tables, not forty-three.** ADR-0028 says a table exists only once a
-release queries it, so this release creates exactly what it reads and writes:
+**Every table here is one a release reads and writes.** ADR-0028 says a table
+exists only once a release queries it, so v0.2.0 shipped the tracing core
 
     organizations -> workspaces -> projects -> api_keys
                                      |
                                      +-> traces -> spans
                                      +-> scores
                                      +-> jobs (the worker's queue)
+
+and v0.3.0 adds the evaluation spine
+
+    projects
+      +-> credentials                 (sealed secrets, or env-var references)
+      +-> targets -> target_versions  (what a run calls, and the exact shape)
+      +-> datasets -> dataset_versions -> dataset_items
+      +-> runs -> run_cases -> case_scores
 
 Everything else in ``DATABASE_SCHEMA.md`` (datasets, evaluation runs, prompts,
 metrics, alerts) arrives with the release that queries it. A reviewer sees a
@@ -281,3 +289,40 @@ class Job(Base):
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at = timestamp_column(server_default=func.now(), nullable=False)
     updated_at = timestamp_column(server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+# Imported for their side effect: registering the v0.3.0 evaluation tables on
+# ``Base.metadata`` so ``create_all`` (tests) and Alembic (deployments) see the
+# same schema. Placed last because they are a separate module only to keep this
+# file readable, not to introduce a layer.
+from tracelab_server.db.models_eval import (  # noqa: E402
+    CaseScore,
+    Credential,
+    Dataset,
+    DatasetItem,
+    DatasetVersion,
+    Run,
+    RunCase,
+    Target,
+    TargetVersion,
+)
+
+__all__ = [
+    "ApiKey",
+    "CaseScore",
+    "Credential",
+    "Dataset",
+    "DatasetItem",
+    "DatasetVersion",
+    "Job",
+    "Organization",
+    "Project",
+    "Run",
+    "RunCase",
+    "Score",
+    "Span",
+    "Target",
+    "TargetVersion",
+    "Trace",
+    "Workspace",
+]

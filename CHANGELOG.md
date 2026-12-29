@@ -6,12 +6,72 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Nothing yet.
+v0.3.0 — targets, golden datasets and black-box runs. In progress on
+`feat/v0.3.0-targets`; `docs/RELEASE-0.3.0.md` tracks every promised item against
+the specification requirement it satisfies.
+
+### Added
+
+- **Nine new tables** and one migration (`0002_evaluation_spine`) for the
+  evaluation spine: `credentials`, `targets`, `target_versions`, `datasets`,
+  `dataset_versions`, `dataset_items`, `runs`, `run_cases`, `case_scores`.
+  `tracelab-db check` now asserts the exact table set (17) on both SQLite and
+  PostgreSQL, so an unlisted table fails the build.
+- **Credentials encrypted at rest.** AES-256-GCM with the key read from
+  `TRACELAB_SECRET_KEY`, ciphertext bound to its own row by associated data. The
+  API is write-only: reads return a keyed fingerprint, never the value, and there
+  is no endpoint that could. `kind=env_ref` stores the *name* of an environment
+  variable instead, so a deployment that does not want secrets in the database has
+  a supported option.
+- **An env-ref denylist.** `env_ref` means "send this variable to my endpoint", so
+  `TRACELAB_*`, cloud-provider and package-registry prefixes are refused: without
+  that rule a tenant could name this deployment's master key and have it delivered
+  to a server they control.
+- **Target registry with immutable versions.** Creating or editing a target's
+  callable shape mints a version; editing only the description does not. Every
+  version carries a SHA-256 digest over exactly what a call depends on.
+- **Three connectors behind one interface**: `http_json` (request template +
+  JSONPath mapping), `openai_chat`, `sse_stream`. Configuration is validated by
+  the connector that will perform the call, so a bad template is a 400 at
+  registration instead of a `contract_mismatch` on case 12.
+- **A classified failure vocabulary** (`transport_error`, `timeout`,
+  `auth_failed`, `rate_limited`, `server_error`, `client_error`, `invalid_json`,
+  `empty_response`, `contract_mismatch`, `ssrf_blocked`,
+  `credential_unresolved`) stored on the case, so a report can say *why*.
+- **Observability levels computed from evidence**: `L0` for a mapped output, `L1`
+  when the reply revealed tool calls/usage/cost/steps, `L2` when it revealed
+  spans. A run's level is the weakest case's level.
+- **SSRF protection**: scheme allowlist, legacy IPv4 forms (`2130706433`,
+  `0x7f000001`, `127.1`), IPv4-mapped/NAT64/6to4 unwrapping, whole-record-set
+  classification, per-hop redirect validation, and **DNS pinning** — the socket
+  is opened to the validated address with the operator's name in `Host` and TLS
+  SNI, so a second DNS answer cannot redirect it. Private targets require
+  `TRACELAB_ALLOW_PRIVATE_TARGETS` or an explicit `TRACELAB_TARGET_ALLOWLIST`
+  entry; link-local (instance metadata) stays refused even then.
+- **`POST /v1/targets/{id}/probe`**, the test-connection endpoint: 200 with
+  `{ok, level, latencyMs, errorClass, message}` — a failed probe is a successful
+  request, because the operator needs the class, not a 500.
+- **`GET /v1/connectors`**, so the wizard offers exactly what the server can call.
+
+### Changed
+
+- `tracelab_core.ids` gains the v0.3.0 prefixes (`cred`, `tgt`, `tgtv`, `dst`,
+  `dsv`, `dit`, `evr`, `rca`, `csc`), reusing the TypeScript reference's `dst` and
+  `dit` where it already had them.
+
+### Fixed
+
+- `as_text` and the response mapping no longer leak the internal `MISSING`
+  sentinel into JSON serialisation; a absent mapped field is a
+  `contract_mismatch` naming the path.
+- A host that resolves to both an IPv6 and an IPv4 address no longer fails when
+  the first family is unreachable: the guard returns every validated address and
+  the transport falls back across them.
 
 ### Planned
 
-- v0.3.0 — the MVP: target registry, HTTP connector, black-box runs, golden
-  datasets, the documented core metric catalog.
+- v0.3.0 remains: datasets (§4), the run engine (§5), scoring (§6), the wizard
+  (§7) and `examples/demo-agent` (§8).
 - Later, per `ROADMAP.md`: deep tracing and the architecture map (0.4), the full
   metric catalog (0.5), fault localisation (0.6), the fault-injection benchmark
   and regression gate (0.7), multi-turn/safety/access control (0.8), hardening

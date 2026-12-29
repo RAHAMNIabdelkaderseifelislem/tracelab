@@ -15,7 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from tracelab_server import VERSION
 from tracelab_server.api.deps import bearer_token
-from tracelab_server.api.routes import health, ingest, jobs, traces
+from tracelab_server.api.routes import credentials, health, ingest, jobs, targets, traces
 from tracelab_server.config import get_settings
 from tracelab_server.core.errors import ApiError, payload_too_large
 from tracelab_server.db.session import session_scope
@@ -242,6 +242,9 @@ def create_app() -> FastAPI:
     app.include_router(ingest.router)
     app.include_router(traces.router)
     app.include_router(jobs.router)
+    # v0.3.0: the evaluation spine.
+    app.include_router(credentials.router)
+    app.include_router(targets.router)
     return app
 
 

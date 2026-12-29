@@ -21,7 +21,13 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
+#: Every table the migrations create, in the order the releases added them: the
+#: v0.2.0 tracing core, then the v0.3.0 evaluation spine. Kept explicit rather
+#: than derived from ``Base.metadata`` on purpose - a table that appears in both
+#: the models and the migrations but was never intended to ship is exactly the
+#: mistake this list exists to catch, and deriving it would hide that.
 EXPECTED_TABLES = {
+    # v0.2.0
     "organizations",
     "workspaces",
     "projects",
@@ -30,6 +36,16 @@ EXPECTED_TABLES = {
     "spans",
     "scores",
     "jobs",
+    # v0.3.0
+    "credentials",
+    "targets",
+    "target_versions",
+    "datasets",
+    "dataset_versions",
+    "dataset_items",
+    "runs",
+    "run_cases",
+    "case_scores",
 }
 
 
@@ -84,6 +100,11 @@ def main() -> int:
     missing = EXPECTED_TABLES - after_upgrade
     if missing:
         print(f"upgrade did not create {sorted(missing)}", file=sys.stderr)
+        return 1
+    unexpected = after_upgrade - EXPECTED_TABLES - {"alembic_version"}
+    if unexpected:
+        # A table nobody queries is a table nobody maintains (ADR-0028).
+        print(f"upgrade created unlisted tables {sorted(unexpected)}", file=sys.stderr)
         return 1
 
     print("2/4 models match migrations")

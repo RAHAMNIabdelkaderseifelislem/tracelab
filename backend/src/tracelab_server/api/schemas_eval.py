@@ -1,0 +1,132 @@
+"""Wire schemas for v0.3.0: credentials, targets, datasets, runs.
+
+Same rules as :mod:`tracelab_server.api.schemas` — camelCase on the wire,
+``extra="forbid"`` — because a client that misspells ``credentialId`` and gets a
+silently unauthenticated target is the kind of bug that costs a day.
+
+Two schemas exist where one might do:
+
+``CredentialCreate``
+    has a ``value`` field.
+``CredentialRead``
+    does not, and is what every response is built from. Oral tradition is not a
+    security control; the type has no field that could carry a secret.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import Field, field_validator
+
+from tracelab_server.api.schemas import WireModel
+
+ConnectorKind = Literal["http_json", "openai_chat", "sse_stream"]
+Environment = Literal["sandbox", "dev", "staging", "production"]
+CredentialKind = Literal["encrypted", "env_ref"]
+
+
+class CredentialCreate(WireModel):
+    name: str = Field(min_length=1, max_length=200)
+    kind: CredentialKind
+    #: The secret itself, for ``kind=encrypted``. Write-only: no endpoint, ever,
+    #: returns this back.
+    value: str | None = Field(default=None, min_length=1, max_length=8192)
+    #: For ``kind=env_ref``: the name of an environment variable the operator
+    #: sets in their own deployment.
+    env_var: str | None = Field(default=None, max_length=128)
+
+
+class ComponentIn(WireModel):
+    id: str = Field(min_length=1, max_length=64)
+    kind: Literal["agent", "tool", "retriever", "memory", "model"]
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class EdgeIn(WireModel):
+    from_: str = Field(alias="from", min_length=1, max_length=64)
+    to: str = Field(min_length=1, max_length=64)
+    relation: str | None = Field(default=None, max_length=64)
+
+
+class TargetCreate(WireModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    environment: Environment = "sandbox"
+    connector_kind: ConnectorKind
+    #: Connector-specific; validated by the connector that will use it.
+    config: dict[str, Any]
+    credential_id: str | None = None
+    rate_limit_per_minute: int | None = Field(default=None, ge=1, le=100_000)
+    timeout_ms: int = Field(default=30_000, ge=100, le=600_000)
+    budget_usd: float | None = Field(default=None, ge=0)
+    declared_components: list[ComponentIn] = Field(default_factory=list)
+    declared_edges: list[EdgeIn] = Field(default_factory=list)
+
+
+class TargetUpdate(WireModel):
+    """A partial edit.
+
+    ``credentialId`` follows PATCH semantics *with an explicit escape hatch*: omit
+    it to leave the credential alone, send ``null`` to clear it. That is why the
+    route reads ``model_fields_set`` rather than treating ``None`` as "unchanged".
+    """
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    environment: Environment | None = None
+    connector_kind: ConnectorKind | None = None
+    config: dict[str, Any] | None = None
+    credential_id: str | None = None
+    rate_limit_per_minute: int | None = Field(default=None, ge=1, le=100_000)
+    timeout_ms: int | None = Field(default=None, ge=100, le=600_000)
+    budget_usd: float | None = Field(default=None, ge=0)
+    declared_components: list[ComponentIn] | None = None
+    declared_edges: list[EdgeIn] | None = None
+
+
+class ProbeRequest(WireModel):
+    #: What to send as the probe's input. Targets with a rigid request shape need
+    #: a real shape here; the default is fine for anything that accepts a string.
+    input: Any = "ping"
+
+
+class DatasetFromFile(WireModel):
+    """A dataset import, sent as JSON rather than multipart.
+
+    The file is the client's business: a browser reads the upload and posts its
+    text, which keeps the server free of multipart parsing, of a temp directory and
+    of the encoding detection that comes with it.
+    """
+
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    format: Literal["jsonl", "csv"]
+    content: str = Field(min_length=1)
+    #: Optional human note recorded on the version ("baseline after prompt v4").
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("content")
+    @classmethod
+    def _no_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("NUL bytes are not accepted in a dataset file")
+        return value
+
+
+class RunCreate(WireModel):
+    dataset_version_id: str = Field(min_length=1)
+    target_version_id: str | None = None
+    #: The metrics to score. Empty means the run records outputs and scores nothing,
+    #: which is a legitimate way to collect a baseline.
+    metrics: list[str] = Field(default_factory=list)
+    concurrency: int = Field(default=4, ge=1, le=32)
+    retries: int = Field(default=2, ge=0, le=5)
+    cost_cap_usd: float | None = Field(default=None, ge=0)
+    #: Required to be ``true`` for a target whose ``environment`` is not
+    #: ``sandbox``: the caller states that it knows the target may have real side
+    #: effects.
+    confirm_side_effects: bool = False
+    #: Judge configuration, validated against the metric set.
+    judge: dict[str, Any] | None = None

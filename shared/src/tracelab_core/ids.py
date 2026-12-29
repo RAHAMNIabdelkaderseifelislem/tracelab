@@ -17,7 +17,30 @@ from typing import Final
 _ALPHABET: Final = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # Crockford base32
 _ENCODED_LEN: Final = 26
 
-PREFIXES: Final = frozenset({"org", "wsp", "prj", "key", "trc", "spn", "scr", "job"})
+PREFIXES: Final = frozenset(
+    {
+        # v0.2.0
+        "org",
+        "wsp",
+        "prj",
+        "key",
+        "trc",
+        "spn",
+        "scr",
+        "job",
+        # v0.3.0 evaluation spine. ``tgtv``/``dsv`` are version rows and get their
+        # own prefix so an id in a log says what it is without a join.
+        "cred",
+        "tgt",
+        "tgtv",
+        "dst",
+        "dsv",
+        "dit",
+        "evr",
+        "rca",
+        "csc",
+    }
+)
 
 
 def _encode(value: int, length: int) -> str:

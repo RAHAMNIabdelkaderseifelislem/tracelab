@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tracelab-server"
-version = "0.2.0"
-description = "TraceLab API and worker: tenancy, ingestion, query and statistics over Postgres"
+version = "0.3.0"
+description = "TraceLab API and worker: tenancy, ingestion, query, targets and evaluation runs"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
@@ -18,6 +18,10 @@ dependencies = [
   "psycopg[binary]>=3.2,<4",
   "tracelab-core",
   "python-dateutil>=2.9,<3",
+  # Credentials are encrypted at rest with AES-256-GCM (v0.3.0). A hand-rolled
+  # construction here would be the single worst place in this codebase to be
+  # clever, so the reference implementation is a declared dependency.
+  "cryptography>=43,<46",
 ]
 
 [project.optional-dependencies]

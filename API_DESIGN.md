@@ -635,3 +635,38 @@ compatibility shim is built — recorded as ADR-0018.
 | Contract tests | `schemathesis` against integration stack | Property-based: no 5xx for valid shapes |
 | Mock server | `prism` from `openapi.json` | Frontend work unblocked before backend |
 | Docs | Scalar/Redoc page generated from the spec | Published with each release |
+
+---
+
+## 14. v0.3.0 endpoints (targets, credentials, connectors)
+
+Implemented in `backend/src/tracelab_server/api/routes/{credentials,targets}.py`.
+All require a bearer API key; all are project-scoped (the key's project) and
+`projectId` may be passed to be *checked*, never to be switched.
+
+| Method | Path | Status | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/v1/credentials` | 201 | `{name, kind, value \| envVar}`; the value is write-only |
+| `GET` | `/v1/credentials` | 200 | `{items: [{id, name, kind, envVar, fingerprint, …}]}` — no value, ever |
+| `DELETE` | `/v1/credentials/{id}` | 200 | revokes; the row stays so old runs still resolve history |
+| `POST` | `/v1/credentials/{id}/verify` | 200 | `{ok, reason, message}` — can this be resolved right now? never echoes the value |
+| `GET` | `/v1/connectors` | 200 | what this server can call, for the wizard |
+| `POST` | `/v1/targets` | 201 | validated by the connector; `X-Tracelab-Target-Version: 1` |
+| `GET` | `/v1/targets` | 200 | `?projectId=` checked against the key |
+| `GET` | `/v1/targets/{id}` | 200 | `?version=n` pins a read; returns `versions[]` with digests |
+| `PATCH` | `/v1/targets/{id}` | 200 | new version when the callable shape changes; `newVersionCreated` says which |
+| `POST` | `/v1/targets/{id}/probe` | 200 | `{input}`; a failed probe is 200 with `ok: false` |
+
+### Error codes added in v0.3.0
+
+| Code | Status | When |
+| --- | --- | --- |
+| `invalid_payload` | 400 | connector config invalid (path is `config.<field>`), unknown credential, bad env-var name |
+| `not_found` | 404 | unknown target or credential *in your project* |
+| `credential_key_unavailable` | 503 | `TRACELAB_SECRET_KEY` unset or malformed — refusing the write beats storing plaintext |
+| `database_busy` | 503 | unchanged from v0.2.0; still `Retry-After: 1` |
+
+A probe failure is **not** an HTTP error: `200 {ok: false, errorClass, message}`.
+The classes are the connector vocabulary in `docs/CONNECTORS.md` §2, so a client
+can distinguish "your key is wrong" (`auth_failed`) from "your target is down"
+(`transport_error`) from "TraceLab refused that address" (`ssrf_blocked`).

@@ -8,6 +8,7 @@ operators, ``ON CONFLICT``, timestamptz precision and ``SKIP LOCKED``.
 
 from __future__ import annotations
 
+import base64
 import os
 import tempfile
 from collections.abc import Iterator
@@ -25,6 +26,11 @@ from tracelab_server.db.session import create_db_engine, dispose_engines, sessio
 from tracelab_server.tenancy.service import bootstrap
 
 BACKENDS = ["sqlite", "postgres"]
+
+#: A sealing key for the suite: 32 bytes of 0x05, base64. It protects nothing but
+#: test fixtures, and it is set here rather than in each module so a test that
+#: stores a credential never depends on test *ordering*.
+os.environ.setdefault("TRACELAB_SECRET_KEY", base64.b64encode(b"\x05" * 32).decode())
 
 
 @pytest.fixture(params=BACKENDS)

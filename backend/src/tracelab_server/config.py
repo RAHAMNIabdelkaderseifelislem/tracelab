@@ -44,6 +44,38 @@ class Settings(BaseSettings):
     job_lease_seconds: int = 60
     cors_allow_origins: str = Field(default="*")
 
+    # -- v0.3.0: targets, credentials, runs ---------------------------------
+    #: Master key for credentials encrypted at rest, base64 of 32 bytes
+    #: (``python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"``).
+    #: Unset means encrypted credentials are refused, not stored in the clear.
+    secret_key: str | None = None
+    #: Rotates with the key so a ciphertext says which key sealed it.
+    secret_key_id: str = "k1"
+    #: Used to derive non-reversible fingerprints for write-only credentials.
+    #: Falls back to ``secret_key``; a fingerprint is never reversible either way.
+    fingerprint_key: str | None = None
+    #: Allow targets on private/loopback networks - local development only.
+    #: Deliberate, documented, and off by default: see SECURITY_MODEL.md S7.
+    allow_private_targets: bool = False
+    #: Host:port pairs always permitted even when the above is off, for the
+    #: demo agent (``127.0.0.1:8811``) and similar single-purpose exceptions.
+    target_allowlist: str = ""
+    #: Run engine defaults; overridable per run.
+    run_concurrency: int = 4
+    run_retries: int = 2
+    run_cost_cap_usd: float | None = None
+    run_case_timeout_ms: int = 30_000
+    #: Largest dataset upload accepted, in bytes.
+    max_dataset_bytes: int = 32 * 1024 * 1024
+    #: Model judge defaults. The judge is opt-in: with no key configured a run
+    #: that asks for judge metrics is rejected rather than silently scored by a
+    #: deterministic stand-in.
+    judge_provider: str = "openai"
+    judge_model: str = "gpt-4o-mini"
+    judge_base_url: str = "https://api.openai.com/v1"
+    judge_api_key_env: str = "TRACELAB_JUDGE_API_KEY"
+    judge_temperature: float = 0.0
+
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")

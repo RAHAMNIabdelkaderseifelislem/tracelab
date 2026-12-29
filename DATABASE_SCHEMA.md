@@ -1338,3 +1338,43 @@ default workspace, one `production` environment, one owner user (password from
 env or printed one-time to stderr), one admin API key printed exactly once.
 Bootstrap is idempotent — running it twice is a no-op, which matters for Compose
 restarts.
+
+---
+
+## 15. v0.3.0 evaluation spine (as built)
+
+Nine tables, added by migration `0002_evaluation_spine` and verified by
+`tracelab-db check` on SQLite and PostgreSQL. This section is the as-built record;
+the design rationale for the full evaluation plane (§8) still describes where this
+is going.
+
+```
+credentials                              one per secret or per env reference
+targets -> target_versions               what a run calls, pinned per version
+datasets -> dataset_versions -> dataset_items
+runs -> run_cases -> case_scores
+```
+
+| Table | Key columns | Invariant enforced in the schema |
+| --- | --- | --- |
+| `credentials` | `kind`, `env_var`, `ciphertext`, `nonce`, `key_id`, `fingerprint` | `kind_shape`: `encrypted` has ciphertext+nonce+key and no `env_var`; `env_ref` is the reverse. Never both. |
+| `targets` | `connector_kind`, `config` (JSON), `credential_id`, `timeout_ms`, `budget_usd`, `declared_components`, `current_version` | `connector_kind` and `environment` are closed sets; `timeout_ms > 0`; `current_version > 0` |
+| `target_versions` | `version`, `digest`, `config`, `connector_kind`, `credential_id` | unique `(target_id, version)`; append-only — nothing updates a row |
+| `datasets` | `name`, `current_version` | unique `(project_id, name)` |
+| `dataset_versions` | `version`, `digest`, `item_count`, `source_format` | unique `(dataset_id, version)`; `source_format IN (jsonl, csv, api)` |
+| `dataset_items` | `line_no`, `input`, `expected_output`, `expected_tools`, `expected_facts`, `tags`, `content_hash` | unique `(dataset_version_id, line_no)` — the user's file line, preserved for line-level errors |
+| `runs` | `target_version_id`, `dataset_version_id`, `status`, `config`, `metrics`, counters, `cost_cap_usd`, `confirmed_side_effects`, `level` | status is a closed set; concurrency ≥ 1; counters ≥ 0 |
+| `run_cases` | `line_no`, `status`, `attempt`, `output`, `tool_calls`, `usage`, `latency_ms`, `cost_usd`, `error_class` | unique `(run_id, line_no)` — one case per item, so a retry cannot duplicate |
+| `case_scores` | `metric`, `metric_version`, `kind`, `value`, `passed`, `reason`, `unavailable_reason`, `provenance` | `unavailable_has_reason`: `value IS NULL` **iff** `unavailable_reason` is set |
+
+Two of those deserve a sentence more than a table row:
+
+**`case_scores.unavailable_has_reason`** is PR-M19-11 in the schema. A metric that
+could not run must not be stored as a zero: a mean over zeros is a lie about the
+target, and no amount of care in the reporting layer repairs data that was wrong
+when it was written. The constraint makes the two states — measured, and
+unmeasured-with-a-reason — the only two that exist.
+
+**`run_cases` unique `(run_id, line_no)`** is what makes incremental saving safe.
+A case is committed as it finishes; the database refuses a second row for the same
+item, so a retry that re-runs a case updates rather than duplicates.
