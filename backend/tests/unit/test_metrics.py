@@ -131,7 +131,9 @@ def test_a_metric_that_cannot_run_is_unavailable_with_a_reason() -> None:
     assert no_expectation.value is None
     assert "no expectedOutput" in (no_expectation.unavailable_reason or "")
 
-    no_cost = metrics.evaluate("cost.budget", case(cost_usd=None), {"maxUsd": 1})
+    # level="L1" so the level gate passes and it is cost.budget's own
+    # cost-absence check being exercised, not the gate.
+    no_cost = metrics.evaluate("cost.budget", case(cost_usd=None, level="L1"), {"maxUsd": 1})
     assert no_cost.value is None
     assert "did not report a cost" in (no_cost.unavailable_reason or "")
 
@@ -145,11 +147,19 @@ def test_expected_tools_distinguishes_unrevealed_from_uncalled() -> None:
     """The distinction that stops a metric lying about an L0 target."""
     invisible = metrics.evaluate("tools.expected", case(expected_tools=["search"], tool_calls=[]))
     assert invisible.value is None
-    assert "L0 reply" in (invisible.unavailable_reason or "")
+    # The reason is the gate's: it names the requirement and the actual level.
+    assert "needs a L1 reply" in (invisible.unavailable_reason or "")
+    assert "is L0" in (invisible.unavailable_reason or "")
 
+    # level="L1": a reply that revealed tool calls *is* an L1 reply; the old
+    # fixture left the default L0, which the gate now (correctly) refuses.
     called = metrics.evaluate(
         "tools.expected",
-        case(expected_tools=["search", "summarise"], tool_calls=[{"name": "search"}]),
+        case(
+            expected_tools=["search", "summarise"],
+            tool_calls=[{"name": "search"}],
+            level="L1",
+        ),
     )
     assert called.value == pytest.approx(0.5)
     assert "summarise" in (called.reason or "")
@@ -190,6 +200,57 @@ def test_catalog_is_self_describing() -> None:
     assert catalogue["tools.expected"]["requiresLevel"] == "L1"
     assert catalogue["output.exact"]["requiresExpected"] is True
     assert all(entry["version"] == metrics.METRIC_VERSION for entry in catalogue.values())
+
+
+def test_below_the_declared_level_is_unavailable_never_a_pass() -> None:
+    """v0.5.0 criterion 1: the declaration is enforced, uniformly.
+
+    ``tools.forbidden`` is the case that matters: at L0 its subject (which
+    tools were called) was never revealed, so scoring 1.0 for "none called"
+    was a pass manufactured from ignorance. Unavailable is the only honest
+    verdict; at L1 the same empty list is evidence and passes.
+    """
+    blind = metrics.evaluate("tools.forbidden", case(level="L0"), {"tools": ["search"]})
+    assert blind.value is None
+    assert "needs a L1 reply" in (blind.unavailable_reason or "")
+
+    revealed_none = metrics.evaluate(
+        "tools.forbidden", case(level="L1", tool_calls=[]), {"tools": ["search"]}
+    )
+    assert revealed_none.value == 1.0 and revealed_none.passed is True
+
+    caught = metrics.evaluate(
+        "tools.forbidden",
+        case(level="L1", tool_calls=[{"name": "search"}]),
+        {"tools": ["search"]},
+    )
+    assert caught.value == 0.0 and caught.passed is False
+
+
+def test_the_context_requirement_is_gated_too() -> None:
+    """requires_context is a declared requirement like requires_level."""
+    no_docs = metrics.evaluate(
+        "retrieval.context_precision",
+        case(level="L1", expected_context=("Paris doc",), context=()),
+    )
+    assert no_docs.value is None
+    assert "documents the target retrieved" in (no_docs.unavailable_reason or "")
+
+    with_docs = metrics.evaluate(
+        "retrieval.context_precision",
+        case(level="L1", expected_context=("Paris doc",), context=("Paris doc",)),
+    )
+    assert with_docs.value == 1.0
+
+
+def test_the_gate_applies_to_every_declared_level() -> None:
+    """One assertion per L1 metric: at L0 each is unavailable, none measured."""
+    l1_metrics = [entry["id"] for entry in metrics.describe() if entry["requiresLevel"] == "L1"]
+    assert l1_metrics  # the catalog really does declare some
+    for metric_id in l1_metrics:
+        outcome = metrics.evaluate(metric_id, case(level="L0"), {})
+        assert outcome.value is None, metric_id
+        assert "needs a L1 reply" in (outcome.unavailable_reason or ""), metric_id
 
 
 def test_mean_is_taken_over_measured_values_only() -> None:

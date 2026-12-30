@@ -718,6 +718,10 @@ def to_wire(session: Session, run: Run) -> dict[str, Any]:
         "level": evidence_summary["level"],
         "evidence": evidence_summary,
         "metrics": run.metrics,
+        # Stamped into config at creation (v0.3.0); surfaced here so a reader
+        # does not have to know to look inside config for the catalog version
+        # every stored case score quotes.
+        "metricVersion": (run.config or {}).get("metricVersion"),
         "totalCases": run.total_cases,
         "completedCases": run.completed_cases,
         "failedCases": run.failed_cases,

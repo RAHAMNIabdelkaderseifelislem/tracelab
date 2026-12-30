@@ -39,7 +39,17 @@ from jsonschema.exceptions import SchemaError  # type: ignore[import-untyped]
 #: The metric versions this release ships. A version is bumped when the *scoring
 #: semantics* change, not when the code is refactored, because a stored score
 #: quotes it forever.
-METRIC_VERSION: Final = "1.0.0"
+#:
+#: 1.1.0 (v0.5.0): declared requirements are enforced centrally — a metric whose
+#: ``requires_level``/``requires_context`` the reply does not meet is now
+#: *unavailable* with that reason, where 1.0.0 left most of it to per-metric
+#: checks (and ``tools.forbidden`` scored a pass from absent evidence at L0).
+METRIC_VERSION: Final = "1.1.0"
+
+#: Observation levels, weakest first. Duplicated from ``runs/evidence.py`` on
+#: purpose: the catalog must not import the run engine (the engine imports this
+#: module), and three string literals are cheaper than a cycle.
+LEVEL_ORDER: Final = {"L0": 0, "L1": 1, "L2": 2}
 
 #: Default pass thresholds, in the spirit of the specification: a metric passes at
 #: 0.5 unless it is monotone pass/fail, where the threshold is 1.0.
@@ -324,14 +334,10 @@ def _cost_budget(case: CaseView, params: dict[str, Any]) -> Outcome:
 def _tools_expected(case: CaseView, params: dict[str, Any]) -> Outcome:
     if not case.expected_tools:
         return Outcome.unavailable("this case has no expectedTools")
-    if not case.tool_calls and case.level == "L0":
-        # The distinction that keeps this metric honest: no tool calls *revealed*
-        # is not the same as no tool calls made. The reply's level is what tells
-        # them apart — at L0 there is no evidence either way, and at L1 an empty
-        # list is the evidence.
-        return Outcome.unavailable(
-            "the target revealed no tool calls (L0 reply); cannot judge expectedTools"
-        )
+    # No L0 guard here any more: gate() refuses the metric below L1 before this
+    # body runs, which is what stops no-tool-calls-*revealed* being scored as
+    # no-tool-calls-*made*. At L1 an empty list is the evidence, and the score
+    # below is honestly zero.
     called = [str(call.get("name")) for call in case.tool_calls if call.get("name")]
     required = list(case.expected_tools)
     missing = [name for name in required if name not in called]
@@ -605,9 +611,37 @@ def describe() -> list[dict[str, Any]]:
     ]
 
 
+def gate(spec: MetricSpec, case: CaseView) -> Outcome | None:
+    """The catalog's declared requirements, enforced in one place.
+
+    ``requires_level`` / ``requires_context`` used to be documentation that each
+    metric function re-implemented (or, for ``tools.forbidden``, did not — it
+    scored 1.0 at L0, where an empty tool-call list is the absence of evidence
+    dressed as evidence of absence). One gate means a declaration in the
+    catalog is a promise the engine keeps for every metric, judge included:
+    below the declared level the metric is *unavailable, with that reason*,
+    never zero and never a pass.
+    """
+    actual_level = case.level or "L0"
+    if LEVEL_ORDER.get(actual_level, 0) < LEVEL_ORDER.get(spec.requires_level, 0):
+        return Outcome.unavailable(
+            f"{spec.id} needs a {spec.requires_level} reply; this reply is {actual_level}"
+        )
+    if spec.requires_context and not case.context:
+        return Outcome.unavailable(
+            f"{spec.id} needs the documents the target retrieved; "
+            "this reply revealed none (map a contextPath to score it)"
+        )
+    return None
+
+
 def evaluate(metric_id: str, case: CaseView, params: dict[str, Any] | None = None) -> Outcome:
     """Run one metric. Unknown metrics are a programming error, not a case error."""
     spec = REGISTRY[metric_id]
+    gated = gate(spec, case)
+    if gated is not None:
+        gated.threshold = spec.default_threshold
+        return gated
     outcome = spec.evaluate(case, params or {})
     if outcome.threshold is None:
         outcome.threshold = spec.default_threshold

@@ -76,7 +76,14 @@ def score_case(
         spec = metrics_module.get(metric_id)
         if spec is None:  # pragma: no cover - validated at run creation
             continue
-        if spec.kind == "model_graded":
+        gated = metrics_module.gate(spec, view)
+        if gated is not None:
+            # Below the declared level (or with no retrieved documents where the
+            # rubric needs them) the metric is unavailable — decided here so a
+            # judge call is never paid for to learn nothing.
+            gated.threshold = spec.default_threshold
+            outcome = gated
+        elif spec.kind == "model_graded":
             outcome = judge_module.judge(
                 view,
                 judge_config,
@@ -136,7 +143,10 @@ def coverage(session: Session, run: Run) -> dict[str, Any]:
         entry: dict[str, Any] = {
             "metric": metric_id,
             "kind": spec.kind if spec else "deterministic",
-            "version": metrics_module.METRIC_VERSION,
+            # The version the run actually used (stamped into config at
+            # creation), not the live one: after a catalog bump an old run's
+            # report must still quote the version its stored scores quote.
+            "version": (run.config or {}).get("metricVersion") or metrics_module.METRIC_VERSION,
             "measured": 0,
             "passed": 0,
             "failed": 0,
