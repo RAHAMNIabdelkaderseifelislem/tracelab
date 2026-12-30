@@ -1,0 +1,7 @@
+# The LangGraph example's own dependencies. The demo agent needs none of
+# these (it proves the loop with the stdlib); this one exists to prove that a
+# real framework + a real OpenTelemetry SDK exporter land in the same place.
+langgraph>=0.2
+opentelemetry-api>=1.2
+opentelemetry-sdk>=1.2
+opentelemetry-exporter-otlp-proto-http>=1.2

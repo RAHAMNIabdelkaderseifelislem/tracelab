@@ -28,9 +28,11 @@ specification requirement it satisfies.
   four separate findings — `missing`, `neverExercised`, `unexpected`, and
   `unobservedEdges`. `spans.component_id` (migration `0007`) is what makes a span
   name a component.
-- **An instrumented example**: `examples/demo-agent/tracing.py`, a stdlib-only OTLP
-  sender, and a demo agent whose span tree has exactly the shape its declared
-  architecture claims. Off by default; `TRACELAB_OTLP_URL` turns it on.
+- **Instrumented examples**: `examples/demo-agent/tracing.py`, a stdlib-only OTLP
+  sender (JSON), and `examples/langgraph-agent`, a LangGraph `StateGraph` traced by a
+  real OpenTelemetry SDK exporter (protobuf) — each with a span tree that has exactly
+  the shape its declared architecture claims, and each asserted end to end. Off by
+  default; `TRACELAB_OTLP_URL` turns them on.
 - **Slow-transaction logging** (`tracelab.db`): a transaction that holds SQLite's
   single write lock for over a second logs how long and which frame opened it,
   because that lock is what every other writer is waiting on.

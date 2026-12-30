@@ -20,7 +20,7 @@ merges first, the branch is rebased rather than re-derived.
 | 1 | OTLP/HTTP trace ingestion at `/v1/ingest/otlp/v1/traces`, JSON and protobuf, gzip tolerated | PR-M19-10, §4.4 | **done** |
 | 2 | A **versioned** mapping of OpenTelemetry GenAI attributes onto TraceLab's fields, which keeps every attribute it does not understand | PR-M19-10 | **done** |
 | 3 | W3C `traceparent` on every test request, so a target's spans join the case that caused them | PR-M19-10, PR-M19-13 | **done** |
-| 4 | Instrumentation examples for plain Python and for LangGraph | PR-M19-21 | **staged** — the demo agent is instrumented and its graph is asserted; LangGraph example next |
+| 4 | Instrumentation examples for plain Python and for LangGraph | PR-M19-21 | **done** — `examples/demo-agent` (stdlib sender, JSON) and `examples/langgraph-agent` (real SDK exporter, protobuf), each with its full graph asserted end to end |
 | 5 | Span kinds: agent, model, tool, retrieval, memory, guardrail, handoff | PR-M19-15 | **done** |
 | 6 | An architecture graph built from **observed** spans, compared with the declared components: missing, unexpected, never exercised | PR-M19-14, PR-M19-16 | **done** |
 | 7 | Dashboard: graph view, waterfall, span inspector with redacted input and output | PR-M15, §9.5 | open |
@@ -57,12 +57,20 @@ Status: **1, 2 and 3 are met.** 1 and 2 were first demonstrated on a synthetic t
 - `scripts/timed_quickstart.sh` now registers the declaration, starts the demo with
   `TRACELAB_OTLP_URL`, and *fails the quickstart* if the finished run's graph is not
   complete — the promise is checked by the same script that times the ten minutes.
+- The LangGraph example proves criterion 1 from the other direction:
+  `tests/integration/test_langgraph_example.py` runs `examples/langgraph-agent`
+  (a `StateGraph` traced by a real SDK exporter, protobuf on the wire) and asserts
+  the same completeness over five components — including `lookup-order` as its own
+  component and the writer parented to whichever lane supplied its input. Its
+  sibling test proves the same agent without an endpoint stays `L0`. Skipped where
+  `langgraph` is not installed: it is the example's dependency, not the server's.
 
-Evidence (this branch): SQLite `436 passed, 156 skipped`; PostgreSQL per file —
+Evidence (this branch): SQLite suite green including the new
+`test_langgraph_example.py` (2 passed); PostgreSQL per file —
 `test_otlp_ingest.py` 26, `test_targets_api.py` 44, `test_demo_agent_example.py` 11,
-`test_architecture_api.py` 10, `test_span_join.py` 9, `test_runs_api.py` 30,
-`test_ingest_and_query.py` 22; quickstart 5/5 consecutive passes at concurrency 3
-(44–53 s), each printing `4 observed of 4 declared, 18 spans`.
+`test_langgraph_example.py` 4, `test_architecture_api.py` 10, `test_span_join.py` 9,
+`test_runs_api.py` 30, `test_ingest_and_query.py` 22; quickstart 5/5 consecutive
+passes at concurrency 3 (44–53 s), each printing `4 observed of 4 declared, 18 spans`.
 
 Stage 5 (the dashboard) is what remains.
 

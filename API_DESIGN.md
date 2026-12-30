@@ -862,3 +862,32 @@ same way.
 A target that declares nothing cannot be `complete`, however tidy its observed
 graph looks: there is nothing to check it against, and calling that a match is the
 opposite of the truth.
+
+### Implementation invariants for ingest-shaped routes
+
+Three rules, each bought with a production-shaped failure on SQLite (one write
+lock for the whole file, so a held transaction is a held API):
+
+1. **An `async def` route never runs blocking database work.** SQLAlchemy sync
+   calls on the event loop freeze every other request in the process for as
+   long as the call waits — one contended write stalled the entire API, and
+   each queued request then failed on the same lock. Reading the body may stay
+   async; storing goes to the threadpool (`run_in_threadpool`).
+2. **An ingest door owns its transaction.** It must not borrow the
+   request-scoped session: if the client disconnects mid-request (an exporter
+   giving up is the normal case), that session can be torn down without the
+   rollback that releases the write lock, and the lock then stays held for the
+   session's lifetime — lost span batches, and `database_busy` 503s on unrelated
+   reads. The door opens `session_scope()` itself and retries a busy lock a few
+   times inside the request (`_store_with_retry` in `api/routes/ingest.py`;
+   guarded by `tests/unit/test_ingest_transactions.py`).
+3. **Never make a network call inside a write transaction.** A request-scoped
+   session holds the write lock from its first write until commit, so a probe
+   that called a target's URL mid-transaction blocked every other writer for
+   the length of the call — and on a cancelled request, indefinitely. Commit
+   before the network, reopen after.
+
+Corollary for reads: on a single SQLite file a read should not request the
+write lock at all, which is why sessions open with `BEGIN IMMEDIATE` only on
+the write path (`SQLITE_BUSY_TIMEOUT_MS` and the slow-transaction log in
+`db/session.py` make the remaining waits visible rather than mysterious).

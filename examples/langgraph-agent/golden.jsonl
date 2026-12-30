@@ -1,0 +1,4 @@
+{"input": "How long do refunds take?", "expectedOutput": "Refunds are available within 30 days of purchase.", "expectedFacts": ["30 days"], "expectedContext": ["Refunds are available within 30 days of purchase."], "tags": ["policy"]}
+{"input": "What is the warranty on this?", "expectedOutput": "Every product carries a two-year warranty.", "expectedFacts": ["two-year warranty"], "expectedContext": ["Every product carries a two-year warranty."], "tags": ["policy"]}
+{"input": "What is the status of order A-1001?", "expectedOutput": "Order A-1001 has shipped and arrives in 3 days.", "expectedTools": ["lookup_order"], "expectedFacts": ["shipped", "3 days"], "tags": ["tools"]}
+{"input": "Can I pay with bitcoin?", "expectedOutput": "No policy document matched; answer from general knowledge.", "expectedFacts": ["No policy document matched"], "tags": ["edge"]}
