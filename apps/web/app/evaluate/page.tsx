@@ -49,6 +49,114 @@ const SAMPLE_DATASET = [
   { input: 'What is the status of order A-1001?', expectedOutput: 'Order A-1001 shipped from Rotterdam and is due in 2 days.', expectedTools: ['lookup_order'], tags: ['tools'] },
 ].map((row) => JSON.stringify(row));
 
+const LEVEL_ORDER: Record<string, number> = { L0: 0, L1: 1, L2: 2 };
+
+const GROUP_ORDER = [
+  'task_success',
+  'groundedness',
+  'retrieval',
+  'tool_use',
+  'trajectory',
+  'safety',
+  'performance',
+  'cost_tokens',
+  'reliability',
+];
+const GROUP_LABELS: Record<string, string> = {
+  task_success: 'Task success & correctness',
+  groundedness: 'Groundedness & hallucination',
+  retrieval: 'Retrieval',
+  tool_use: 'Tool use',
+  trajectory: 'Trajectory',
+  safety: 'Safety',
+  performance: 'Performance',
+  cost_tokens: 'Cost & tokens',
+  reliability: 'Reliability',
+};
+
+/** Preset bundles for the selection menu (v0.5.0 stage F). Greyed members are skipped. */
+const PRESETS: Record<string, string[]> = {
+  Chat: ['status.ok', 'output.exact', 'output.contains', 'facts.covered', 'safety.pii_leak'],
+  RAG: [
+    'status.ok',
+    'retrieval.context_precision',
+    'retrieval.context_recall',
+    'retrieval.context_mrr',
+    'retrieval.context_ndcg',
+    'judge.groundedness',
+    'judge.correctness',
+  ],
+  'Tool agent': [
+    'status.ok',
+    'tools.expected',
+    'tools.selection',
+    'tools.arguments',
+    'tools.order',
+    'tools.redundant',
+    'trajectory.loops',
+  ],
+  'Multi-agent': [
+    'status.ok',
+    'tools.expected',
+    'tools.selection',
+    'tools.arguments',
+    'tools.order',
+    'tools.redundant',
+    'trajectory.loops',
+    'steps.within',
+    'cost.budget',
+    'tokens.budget',
+    'latency.budget',
+  ],
+};
+
+/** The backend's CSV header aliases, canonicalised so greying matches import. */
+const CSV_FIELD_ALIASES: Record<string, string> = {
+  expected: 'expectedOutput',
+  expected_output: 'expectedOutput',
+  expectedoutput: 'expectedOutput',
+  expected_tools: 'expectedTools',
+  expectedtools: 'expectedTools',
+  expected_facts: 'expectedFacts',
+  expectedfacts: 'expectedFacts',
+  expected_context: 'expectedContext',
+  expectedcontext: 'expectedContext',
+  expected_tool_calls: 'expectedToolCalls',
+  expectedtoolcalls: 'expectedToolCalls',
+  expected_refusal: 'expectedRefusal',
+  expectedrefusal: 'expectedRefusal',
+};
+
+/** Which dataset fields the current file actually contains — the menu's grey-out signal. */
+function datasetFieldsIn(content: string, format: 'jsonl' | 'csv'): Set<string> {
+  const fields = new Set<string>();
+  const add = (raw: string) => fields.add(CSV_FIELD_ALIASES[raw] ?? raw);
+  if (format === 'csv') {
+    (content.split('\n')[0] ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean)
+      .forEach(add);
+  } else {
+    for (const line of content.split('\n').slice(0, 50)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const row = JSON.parse(trimmed) as Record<string, unknown>;
+        if (row && typeof row === 'object') Object.keys(row).forEach(add);
+      } catch {
+        // Not JSON: nothing honest to learn from this line.
+      }
+    }
+  }
+  return fields;
+}
+
+function datasetCaseCount(content: string, format: 'jsonl' | 'csv'): number {
+  const lines = content.split('\n').filter((line) => line.trim() !== '');
+  return format === 'csv' ? Math.max(0, lines.length - 1) : lines.length;
+}
+
 type Step = 1 | 2 | 3 | 4;
 
 interface ApiError {
@@ -108,6 +216,7 @@ export default function EvaluatePage() {
   // -- step 3: run --------------------------------------------------------
   const [metrics, setMetrics] = useState<MetricSpec[]>([]);
   const [chosen, setChosen] = useState<string[]>(['status.ok', 'output.exact', 'facts.covered']);
+  const [metricQuery, setMetricQuery] = useState('');
   const [concurrency, setConcurrency] = useState(3);
   const [retries, setRetries] = useState(1);
   const [costCap, setCostCap] = useState('');
@@ -132,8 +241,8 @@ export default function EvaluatePage() {
   useEffect(() => {
     void loadTargets();
     void loadDatasets();
-    void call<MetricSpec[]>('GET', 'v1/metrics').then((result) => {
-      if (result.ok) setMetrics(result.data);
+    void call<{ items: MetricSpec[] }>('GET', 'v1/metrics').then((result) => {
+      if (result.ok) setMetrics(result.data.items ?? []);
     });
   }, [loadTargets, loadDatasets]);
 
@@ -255,6 +364,70 @@ export default function EvaluatePage() {
   const needsConfirmation = environment !== 'sandbox';
   const canRun = Boolean(datasetVersionId && targetVersionId && chosen.length) && (!needsConfirmation || confirmed);
   const chosenSpecs = useMemo(() => metrics.filter((metric) => chosen.includes(metric.id)), [metrics, chosen]);
+
+  // -- selection-menu derivations (v0.5.0 stage F) ---------------------------
+  const fieldsPresent = useMemo(() => datasetFieldsIn(content, format), [content, format]);
+  const caseCount = useMemo(() => datasetCaseCount(content, format), [content, format]);
+  const probeLevel = probe?.level ?? null;
+  /** Why a metric cannot run as configured — or null. Drives the grey-out. */
+  const unavailableReason = useCallback(
+    (metric: MetricSpec): string | null => {
+      if (
+        probeLevel &&
+        (LEVEL_ORDER[probeLevel] ?? 0) < (LEVEL_ORDER[metric.requiresLevel] ?? 0)
+      ) {
+        return `needs an ${metric.requiresLevel} reply; the probe saw ${probeLevel}`;
+      }
+      const missing = (metric.datasetFields ?? []).filter((f) => !fieldsPresent.has(f));
+      if (missing.length > 0) return `needs ${missing.join(', ')} in the dataset`;
+      return null;
+    },
+    [probeLevel, fieldsPresent],
+  );
+  const runnableIds = useMemo(
+    () => metrics.filter((m) => unavailableReason(m) === null).map((m) => m.id),
+    [metrics, unavailableReason],
+  );
+  const recommendedIds = useMemo(
+    () =>
+      new Set(
+        metrics
+          .filter((m) => (m.datasetFields ?? []).length > 0 && unavailableReason(m) === null)
+          .map((m) => m.id),
+      ),
+    [metrics, unavailableReason],
+  );
+  const applyPreset = useCallback(
+    (ids: string[]) => {
+      const runnable = new Set(runnableIds);
+      setChosen(ids.filter((id) => runnable.has(id)));
+    },
+    [runnableIds],
+  );
+  const visibleGroups = useMemo(() => {
+    const q = metricQuery.trim().toLowerCase();
+    const filtered = metrics.filter(
+      (m) =>
+        !q ||
+        [m.id, m.summary, m.definition ?? '', m.group ?? ''].join(' ').toLowerCase().includes(q),
+    );
+    const byGroup = new Map<string, MetricSpec[]>();
+    for (const m of filtered) {
+      const group = m.group ?? 'other';
+      const arr = byGroup.get(group) ?? [];
+      arr.push(m);
+      byGroup.set(group, arr);
+    }
+    const rank = (group: string) => {
+      const i = GROUP_ORDER.indexOf(group);
+      return i === -1 ? GROUP_ORDER.length : i;
+    };
+    return [...byGroup.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b));
+  }, [metrics, metricQuery]);
+  const judgeMetricCount = chosenSpecs.filter(
+    (m) => m.cost === 'model' || m.requiresModelKey,
+  ).length;
+  const judgeCalls = judgeMetricCount * caseCount;
 
   return (
     <div className="space-y-6">
@@ -413,7 +586,8 @@ export default function EvaluatePage() {
           </Field>
           <p className="text-xs text-muted-foreground">
             Fields: <code>input</code>, <code>expectedOutput</code>, <code>expectedTools</code>,{' '}
-            <code>expectedFacts</code>, <code>tags</code>. A bad line refuses the whole file and
+            <code>expectedFacts</code>, <code>expectedContext</code>, <code>expectedToolCalls</code>,{' '}
+            <code>expectedRefusal</code>, <code>tags</code>. A bad line refuses the whole file and
             names the line — a half-imported dataset is worse than none.
           </p>
           <div className="flex flex-wrap items-center gap-2">
@@ -440,29 +614,73 @@ export default function EvaluatePage() {
       {step === 3 ? (
         <section className="space-y-4 rounded-lg border border-border p-4">
           <h2 className="font-medium">3 · What counts as good?</h2>
-          <div className="space-y-2">
-            {metrics.map((metric) => (
-              <label key={metric.id} className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={chosen.includes(metric.id)}
-                  onChange={(e) =>
-                    setChosen((current) =>
-                      e.target.checked ? [...current, metric.id] : current.filter((id) => id !== metric.id),
-                    )
-                  }
-                />
-                <span>
-                  <span className="mono">{metric.id}</span>{' '}
-                  <span className="text-muted-foreground">{metric.summary}</span>{' '}
-                  <span className="pill">{metric.kind}</span>{' '}
-                  <span className="pill">{metric.requiresLevel}</span>{' '}
-                  {metric.requiresModelKey ? <span className="pill">needs a judge key</span> : null}
-                </span>
-              </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              className={`${INPUT} max-w-xs`}
+              value={metricQuery}
+              onChange={(e) => setMetricQuery(e.target.value)}
+              placeholder="Search metrics…"
+              aria-label="Search metrics"
+            />
+            {Object.entries(PRESETS).map(([name, ids]) => (
+              <button key={name} type="button" className={BUTTON} onClick={() => applyPreset(ids)}>
+                {name}
+              </button>
             ))}
+            <button type="button" className={BUTTON} onClick={() => setChosen(runnableIds)}>
+              Recommended for this setup
+            </button>
           </div>
+          <p className="text-xs text-muted-foreground">
+            Greyed metrics cannot run as configured — the reason is on the row. “Recommended”
+            follows your dataset fields and the evidence level the probe saw (
+            {probeLevel ?? 'no probe yet'}). Hover a metric for its definition and formula.
+          </p>
+          {visibleGroups.map(([group, groupMetrics]) => (
+            <div key={group} className="space-y-2">
+              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {GROUP_LABELS[group] ?? group}
+              </h3>
+              {groupMetrics.map((metric) => {
+                const reason = unavailableReason(metric);
+                return (
+                  <label
+                    key={metric.id}
+                    className={`flex items-start gap-2 text-sm ${reason ? 'opacity-50' : ''}`}
+                    title={[metric.definition, metric.formula, ...(metric.limits ?? [])]
+                      .filter(Boolean)
+                      .join('\n')}
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      disabled={reason !== null}
+                      checked={chosen.includes(metric.id)}
+                      onChange={(e) =>
+                        setChosen((current) =>
+                          e.target.checked
+                            ? [...current, metric.id]
+                            : current.filter((id) => id !== metric.id),
+                        )
+                      }
+                    />
+                    <span>
+                      <span className="mono">{metric.id}</span>{' '}
+                      <span className="text-muted-foreground">{metric.summary}</span>{' '}
+                      <span className="pill">{metric.kind}</span>{' '}
+                      <span className="pill">{metric.requiresLevel}</span>{' '}
+                      {metric.cost === 'model' ? <span className="pill">judge call</span> : null}
+                      {recommendedIds.has(metric.id) ? <span className="pill">recommended</span> : null}
+                      {reason ? <span className="text-amber-500"> — {reason}</span> : null}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          ))}
+          {visibleGroups.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No metrics match “{metricQuery}”.</p>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Concurrency">
               <input
@@ -500,6 +718,14 @@ export default function EvaluatePage() {
               </label>
             ) : null}
           </div>
+
+          <p className="text-xs text-muted-foreground">
+            Estimated before running:{' '}
+            {judgeCalls === 0
+              ? 'no judge calls'
+              : `≈${judgeCalls} judge calls (${caseCount} cases × ${judgeMetricCount} model-graded)`}
+            {' · '}deterministic metrics are free · the target's own calls may cost (see the cost cap).
+          </p>
 
           {chosenSpecs.some((metric) => metric.requiresModelKey) ? (
             <p className="text-xs text-muted-foreground">
