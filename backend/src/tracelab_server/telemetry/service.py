@@ -118,6 +118,7 @@ def serialize_span(row: Span) -> dict[str, Any]:
             "usage": row.usage,
             "costUsd": float(row.cost_usd) if row.cost_usd is not None else None,
             "attributes": row.attributes,
+            "attributesMeta": row.attributes_meta,
             "error": row.error,
         }
     )
@@ -324,6 +325,11 @@ def ingest_traces(session: Session, ctx: AuthContext, traces: list[dict[str, Any
                     "usage": usage,
                     "cost_usd": raw_cost,
                     "attributes": _redacted(span.get("attributes")),
+                    # Not redacted: this is our reading of the attributes, not
+                    # the attributes themselves, and it holds names rather than
+                    # values (mapping version, recognised/unknown keys, OTLP
+                    # scope). Redacting a list of key names would be theatre.
+                    "attributes_meta": span.get("attributesMeta") or span.get("attributes_meta"),
                     "error": span.get("error"),
                 },
                 ctx,

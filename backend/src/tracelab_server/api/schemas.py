@@ -14,7 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 from tracelab_core.clock import parse_iso
 
-SpanType = Literal["llm", "tool", "retriever", "agent", "chain", "embedding", "event"]
+SpanType = Literal[
+    "llm", "tool", "retriever", "agent", "chain", "embedding", "event",
+    "memory", "guardrail", "handoff",
+]
 SpanStatus = Literal["ok", "error", "unset"]
 ScoreSource = Literal["api", "evaluator", "human"]
 ScoreDataType = Literal["numeric", "boolean", "categorical"]
@@ -71,10 +74,30 @@ class SpanIn(WireModel):
     usage: TokenUsage | None = None
     cost_usd: float | None = Field(default=None, ge=0)
     attributes: dict[str, Any] | None = None
+    attributes_meta: dict[str, Any] | None = None
     error: SpanError | None = None
 
     _check_start = field_validator("start_time")(_validate_iso)
     _check_end = field_validator("end_time")(_validate_iso)
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def _accept_product_aliases(cls, value: Any) -> Any:
+        """Accept the product spelling of a kind and store the wire spelling.
+
+        The product words are *model* and *retrieval*; the stored words are
+        ``llm`` and ``retriever``. Both are accepted on input so an
+        instrumentor written against the release notes does not have to know
+        which era named the column; only the wire spelling is ever stored, so the
+        vocabulary in the database does not fork.
+        """
+        if isinstance(value, str):
+            from tracelab_server.telemetry.semconv import canonical_kind
+
+            canonical = canonical_kind(value)
+            if canonical is not None:
+                return canonical
+        return value
 
 
 class TraceIn(WireModel):

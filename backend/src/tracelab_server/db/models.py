@@ -174,7 +174,8 @@ class Span(Base):
     __table_args__ = (
         Index("ix_spans_trace_id_start_time", "trace_id", "start_time"),
         CheckConstraint(
-            "type IN ('llm','tool','retriever','agent','chain','embedding','event')",
+            "type IN ('llm','tool','retriever','agent','chain','embedding','event',"
+            "'memory','guardrail','handoff')",
             name="type_valid",
         ),
         CheckConstraint("status IN ('ok','error','unset')", name="status_valid"),
@@ -206,6 +207,12 @@ class Span(Base):
     usage: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     cost_usd: Mapped[float | None] = mapped_column(Numeric(16, 8), nullable=True)
     attributes: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    #: How ``attributes`` was read (v0.4.0). Holds the mapping version, the
+    #: attribute names that version recognised and the ones it did not, plus the
+    #: OTLP details that are not ours to invent (scope, call kind, links). Kept
+    #: out of ``attributes`` on purpose: the attribute map is what arrived, and a
+    #: record of our reading must not be indistinguishable from the client's data.
+    attributes_meta: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     error: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     created_at = timestamp_column(server_default=func.now(), nullable=False)
 

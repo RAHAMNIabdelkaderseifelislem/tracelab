@@ -30,6 +30,12 @@ dependencies = [
   # an import of a dev-only package inside the application. CI caught it; this is
   # the fix.
   "httpx>=0.28,<1",
+  # OTLP/protobuf decoding (v0.4.0). Real OTel exporters default to the protobuf
+  # encoding over HTTP, so "OTLP ingestion" that could only read JSON would fail
+  # against the exporter a user actually has. The generated messages come from
+  # this package rather than from a hand-rolled wire parser: a parser written
+  # here could be tested only against itself.
+  "opentelemetry-proto>=1.27,<2",
 ]
 
 [project.optional-dependencies]
