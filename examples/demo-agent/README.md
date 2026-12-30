@@ -25,10 +25,48 @@ question ──► router ──┬─► retriever ──┐
 | order-agent | agent | calls the one tool, `lookup_order` |
 | writer | agent | composes the answer from whichever lane ran |
 
+That table is also the **declared architecture** the quickstart registers with the
+target, and the span tree the agent emits when tracing is on has the same shape:
+`router` wraps everything, `retriever` and `order-agent` hang off it, and `writer`
+hangs off whichever of them produced the material. A graph the code does not have
+would be a drawing, not a finding.
+
 The model is deterministic on purpose: a golden dataset whose expected outputs
 change between runs tests nothing. `demo-mock-1` counts tokens (whitespace split) so
 `usage` and `costUsd` are real numbers, and reports `steps` so the run is **L1** —
 the same shape a real system reports through a black-box HTTP surface.
+
+## Tracing it (L2)
+
+With two environment variables the demo reports what it did, and the run stops being
+a black box:
+
+```bash
+TRACELAB_OTLP_URL=http://127.0.0.1:8787/v1/ingest/otlp/v1/traces \
+TRACELAB_API_KEY=$TRACELAB_API_KEY \
+python serve.py
+```
+
+Every request then opens a span tree under the `traceparent` TraceLab sent with the
+test case, which is what joins the spans to the case:
+
+```
+router (agent)                       demo.lane=policy
+└── retriever (retriever)            tracelab.context.documents=[...]
+    └── writer (llm)                 gen_ai.request.model, gen_ai.output.messages
+```
+
+and the order lane emits `router → order-agent → lookup_order`, with `writer` under
+`order-agent`. `GET /health` says whether it is tracing; `TRACELAB_OTLP_URL` unset
+means no spans at all, the run stays **L0/L1**, and everything else works — which is
+the point: instrumentation is optional, and a target without it is still a target.
+
+`tracing.py` is deliberately stdlib-only and small enough to read in one sitting: it
+continues the caller's trace id, names the component on every span, and emits real
+OTLP/JSON. It retries the codes OTLP says to retry (`429`, `502`, `503`, `504`) and
+drops the rest, like an exporter, because retrying a bad key forever is a load
+problem, not resilience. Any OpenTelemetry SDK does the same job with more features;
+this exists so the example proves the loop without an install step.
 
 ## The faults
 
@@ -125,4 +163,7 @@ maps:
 }
 ```
 
-Nothing else is claimed: no spans, so the run is L1 and cannot pretend to be L2.
+Without `TRACELAB_OTLP_URL` nothing is claimed about internals, so the run is **L1**
+— the reply carries tool calls and usage, and no span pretends otherwise. Set it and
+the same run is **L2**, with each case joined to its spans by the trace id the engine
+put in `traceparent`.

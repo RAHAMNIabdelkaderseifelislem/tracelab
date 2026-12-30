@@ -30,15 +30,23 @@ def test_a_junk_pin_is_not_silently_ignored(monkeypatch) -> None:
 
 
 def test_sqlite_sets_a_busy_timeout(tmp_path) -> None:
-    """Two writers on one SQLite file (API + worker) must wait, not 500."""
+    """Two writers on one SQLite file (API + worker) must wait, not 500.
+
+    The number matters less than it being long enough to outlast a burst: a run
+    keeps several case threads writing while an instrumented target posts its spans
+    back, and at five seconds a batch arrived as a 503 to the exporter instead —
+    which lost the evidence. Fifteen is the value the engine is built around.
+    """
     from sqlalchemy import text
 
-    from tracelab_server.db.session import create_db_engine
+    from tracelab_server.db.session import SQLITE_BUSY_TIMEOUT_MS, create_db_engine
 
     engine = create_db_engine(f"sqlite+pysqlite:///{tmp_path / 'busy.db'}")
     try:
         with engine.connect() as connection:
-            assert connection.execute(text("PRAGMA busy_timeout")).scalar() == 5000
+            timeout = connection.execute(text("PRAGMA busy_timeout")).scalar()
+            assert timeout == SQLITE_BUSY_TIMEOUT_MS
+            assert SQLITE_BUSY_TIMEOUT_MS >= 10_000
             assert connection.execute(text("PRAGMA journal_mode")).scalar().lower() == "wal"
     finally:
         engine.dispose()

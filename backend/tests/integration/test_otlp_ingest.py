@@ -230,3 +230,39 @@ def test_the_sdk_endpoint_accepts_the_product_spelling_of_a_kind(
     assert response.status_code == 202, response.text
     trace = client.get("/v1/traces/trc_alias", headers=auth).json()["trace"]
     assert {span["type"] for span in trace["spans"]} == {"llm", "retriever"}
+
+
+def test_the_store_runs_off_the_event_loop(
+    client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The OTLP door must not do its database work on the event loop.
+
+    It did, and the cost was not theoretical: under a run with tracing on, the
+    single write lock SQLite hands out made one ingest wait five seconds, and
+    because that wait happened on the loop *every* other request in the process
+    stalled behind it and then failed with `database is locked` too — a whole run
+    of spans lost and a 503 on an unrelated `GET /v1/runs/{id}`. Reading the body
+    is why the handler is `async`; storing it belongs in the threadpool.
+
+    Asserted by context rather than by clock: a plain worker thread has no async
+    library to name, so `sniffio` raising is the proof that the store did not run
+    inside the loop. A timing assertion would pass on a fast machine and fail on a
+    busy one, which is not a test.
+    """
+    sniffio = pytest.importorskip("sniffio")
+    from tracelab_server.telemetry import service
+
+    original = service.ingest_traces
+    observed: list[str] = []
+
+    def spy(session: Any, auth_context: Any, traces: list[dict[str, Any]]) -> int:
+        try:
+            observed.append(sniffio.current_async_library())
+        except sniffio.AsyncLibraryNotFoundError:
+            observed.append("no async library: a worker thread")
+        return original(session, auth_context, traces)
+
+    monkeypatch.setattr(service, "ingest_traces", spy)
+    response = _post_otlp(client, auth, content_type="application/json", body=json_body())
+    assert response.status_code == 200, response.text
+    assert observed == ["no async library: a worker thread"]

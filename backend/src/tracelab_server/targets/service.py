@@ -466,6 +466,12 @@ def probe(
             secret = credentials_service.resolve_secret(snapshot_.credential)
         except CredentialError as exc:
             return ProbeResult(False, None, None, "credential_unresolved", exc.message)
+    # Everything this function needs from the database has been read. End the
+    # transaction before calling out: on SQLite a request-scoped session holds the
+    # single write lock for as long as it lives, so probing a slow target would
+    # otherwise freeze every other writer — including a target's own span export —
+    # for the length of the probe.
+    session.commit()
     try:
         result = connector.call(
             snapshot_.config,

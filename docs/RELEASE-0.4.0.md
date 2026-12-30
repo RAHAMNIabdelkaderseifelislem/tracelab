@@ -20,7 +20,7 @@ merges first, the branch is rebased rather than re-derived.
 | 1 | OTLP/HTTP trace ingestion at `/v1/ingest/otlp/v1/traces`, JSON and protobuf, gzip tolerated | PR-M19-10, §4.4 | **done** |
 | 2 | A **versioned** mapping of OpenTelemetry GenAI attributes onto TraceLab's fields, which keeps every attribute it does not understand | PR-M19-10 | **done** |
 | 3 | W3C `traceparent` on every test request, so a target's spans join the case that caused them | PR-M19-10, PR-M19-13 | **done** |
-| 4 | Instrumentation examples for plain Python and for LangGraph | PR-M19-21 | open |
+| 4 | Instrumentation examples for plain Python and for LangGraph | PR-M19-21 | **staged** — the demo agent is instrumented and its graph is asserted; LangGraph example next |
 | 5 | Span kinds: agent, model, tool, retrieval, memory, guardrail, handoff | PR-M19-15 | **done** |
 | 6 | An architecture graph built from **observed** spans, compared with the declared components: missing, unexpected, never exercised | PR-M19-14, PR-M19-16 | **done** |
 | 7 | Dashboard: graph view, waterfall, span inspector with redacted input and output | PR-M15, §9.5 | open |
@@ -41,11 +41,30 @@ agent, in tests that fail if the behaviour regresses:
    components are named, and an earlier run that *did* see a component changes the
    finding from "missing" to "never exercised".
 
-Status: 1 and 2 hold for a synthetic target
-(`tests/integration/test_span_join.py::test_an_uninstrumented_target_still_works_and_is_labelled_l0`
-and `…::test_spans_arriving_after_the_response_lift_the_case_to_l2`) but **not yet
-for the demo agent**, because the demo agent does not emit spans until stage 4.
-the demo agent's own instrumentation is stage 4, and the dashboard is stage 5.
+Status: **1, 2 and 3 are met.** 1 and 2 were first demonstrated on a synthetic target
+(`test_span_join.py`), and now also on the demo agent itself:
+
+- `tests/integration/test_demo_agent_example.py::test_the_demo_agent_reports_its_full_graph_from_spans`
+  starts the real demo as a subprocess pointed at a local OTLP sink, runs the golden
+  dataset through a registered target whose declared components are the demo's four,
+  replays the batches the agent actually posted into the real ingestion path, and
+  asserts the report is `complete` with observed `router`, `retriever`,
+  `order-agent`, `writer` and the four edges, every case `L2`, and no gaps of any
+  kind — missing, unexpected, never exercised or unobserved edge.
+- The same file, `…::test_the_demo_answers_and_stays_l0_without_an_endpoint`, is the
+  other half: the identical demo with no OTLP endpoint answers the same six cases
+  and reports `L0`, so instrumentation stays optional.
+- `scripts/timed_quickstart.sh` now registers the declaration, starts the demo with
+  `TRACELAB_OTLP_URL`, and *fails the quickstart* if the finished run's graph is not
+  complete — the promise is checked by the same script that times the ten minutes.
+
+Evidence (this branch): SQLite `436 passed, 156 skipped`; PostgreSQL per file —
+`test_otlp_ingest.py` 26, `test_targets_api.py` 44, `test_demo_agent_example.py` 11,
+`test_architecture_api.py` 10, `test_span_join.py` 9, `test_runs_api.py` 30,
+`test_ingest_and_query.py` 22; quickstart 5/5 consecutive passes at concurrency 3
+(44–53 s), each printing `4 observed of 4 declared, 18 spans`.
+
+Stage 5 (the dashboard) is what remains.
 
 ## Decisions taken at the start of the release
 

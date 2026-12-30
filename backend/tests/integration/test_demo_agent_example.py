@@ -21,6 +21,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.server_helpers import LocalServer, json_reply
 from tracelab_server.config import reset_settings_cache
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "demo-agent"
@@ -30,13 +31,15 @@ GOLDEN = EXAMPLE / "golden.jsonl"
 class DemoServer:
     """The demo agent, started the way the README starts it."""
 
-    def __init__(self) -> None:
+    def __init__(self, env: dict[str, str] | None = None) -> None:
+        environment = {**os.environ, **(env or {})}
         self.process = subprocess.Popen(
             [sys.executable, "serve.py", "--port", "0"],
             cwd=str(EXAMPLE),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            env=environment,
         )
         self.port = self._read_port()
         self.base_url = f"http://127.0.0.1:{self.port}"
@@ -342,3 +345,93 @@ def test_the_example_needs_no_third_party_packages() -> None:
     payload = json.loads(completed.stdout)
     assert payload["output"]["text"] == "Refunds are available within 30 days of purchase."
     assert payload["usage"]["input"] > 0
+
+
+def test_the_demo_agent_reports_its_full_graph_from_spans(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    """The first acceptance criterion of v0.4.0, end to end.
+
+    The demo agent is started with ``TRACELAB_OTLP_URL`` pointing at a sink rather
+    than at the API, because the API here is an in-process ``TestClient`` with no
+    socket for a subprocess to reach. Everything else is real: the connector sends a
+    real ``traceparent``, the agent continues that trace, and the OTLP batches it
+    posts are the ones replayed into the API. If this passes, a demo agent pointed at
+    a running TraceLab needs no further wiring.
+    """
+    sink = LocalServer(lambda _request: json_reply({}))
+    demo = DemoServer(
+        env={
+            "TRACELAB_OTLP_URL": f"{sink.url}/v1/ingest/otlp/v1/traces",
+            "TRACELAB_API_KEY": "tl_not_a_real_key",
+        }
+    )
+    try:
+        dataset_id = _dataset(client, auth)
+        target_version_id = _target(client, auth, demo)
+        # The probe during registration also traces; only the run's batches matter.
+        sink.requests.clear()
+
+        run = _run(client, auth, dataset_id, target_version_id)
+
+        def trace_ids_of(request: object) -> set[str]:
+            payload = request.json()
+            return {
+                span["traceId"]
+                for resource in payload["resourceSpans"]
+                for scope in resource["scopeSpans"]
+                for span in scope["spans"]
+            }
+
+        cases = client.get(f"/v1/runs/{run['id']}/cases", headers=auth).json()["items"]
+        case_trace_ids = {case["traceId"] for case in cases}
+
+        # The probe that registered the target also traces, and its batch can land
+        # after the marker was cleared, so the assertion is about the run's traces
+        # rather than about the number of requests a sink happened to see. Batches
+        # are one per case: the demo flushes after replying, once per request.
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if case_trace_ids <= {tid for r in sink.requests for tid in trace_ids_of(r)}:
+                break
+            time.sleep(0.1)
+        batches = [r for r in sink.requests if trace_ids_of(r) & case_trace_ids]
+        assert case_trace_ids <= {tid for r in batches for tid in trace_ids_of(r)}
+        assert len(batches) == 6, f"{len(batches)} batches for {len(case_trace_ids)} cases"
+        for request in batches:
+            assert request.headers.get("authorization") == "Bearer tl_not_a_real_key"
+
+        # Replay what the agent sent into the real ingestion path.
+        for request in batches:
+            response = client.post(
+                "/v1/ingest/otlp/v1/traces",
+                content=request.body,
+                headers={**auth, "content-type": request.headers["content-type"]},
+            )
+            assert response.status_code == 200, response.text
+
+        reported = client.get(f"/v1/runs/{run['id']}/cases", headers=auth).json()["items"]
+        assert all(case["spanCount"] > 0 for case in reported), reported
+        assert {case["level"] for case in reported} == {"L2"}
+        # The reply said L1 (tool calls, usage); the spans say L2. Both are kept.
+        assert {case["replyLevel"] for case in reported} == {"L1"}
+        assert client.get(f"/v1/runs/{run['id']}", headers=auth).json()["level"] == "L2"
+
+        report = client.get(f"/v1/runs/{run['id']}/architecture", headers=auth).json()
+        observed = {component["id"] for component in report["observed"]["components"]}
+        assert observed == {"router", "retriever", "order-agent", "writer"}
+        assert report["gaps"]["missing"] == []
+        assert report["gaps"]["unexpected"] == []
+        assert report["gaps"]["neverExercised"] == []
+        assert report["gaps"]["unobservedEdges"] == []
+        assert report["summary"]["complete"] is True
+        edges = {(edge["from"], edge["to"]) for edge in report["observed"]["edges"]}
+        assert edges == {
+            ("router", "retriever"),
+            ("router", "order-agent"),
+            ("retriever", "writer"),
+            ("order-agent", "writer"),
+        }
+    finally:
+        demo.close()
+        sink.close()

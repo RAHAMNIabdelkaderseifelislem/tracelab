@@ -6,9 +6,64 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-v0.3.0 — targets, golden datasets and black-box runs. In progress on
-`feat/v0.3.0-targets`; `docs/RELEASE-0.3.0.md` tracks every promised item against
-the specification requirement it satisfies.
+v0.4.0 — instrumented tracing (L1 and L2). In progress on
+`feat/v0.4.0-instrumented-tracing`, cut from `feat/v0.3.0-targets` because spans
+join *test cases*; `docs/RELEASE-0.4.0.md` tracks every promised item against the
+specification requirement it satisfies.
+
+### Added
+
+- **OTLP/HTTP trace ingestion** at `/v1/ingest/otlp/v1/traces`, JSON and protobuf
+  (plus gzip), translating into the same trace and span rows the SDK has always
+  written. Unknown GenAI attributes are kept and listed rather than dropped, and
+  the mapping is versioned (`1.0.0`) so a stored span says how it was read.
+- **`traceparent` on every test request**, one trace id per case (reused across
+  attempts), so a target's spans join the case that caused them. A span batch that
+  arrives after the run finishes still counts: levels are recomputed on read.
+- **Span kinds `memory`, `guardrail` and `handoff`**, with `llm`/`retriever` still
+  canonical and `model`/`retrieval`/`tool_call`/`guard`/`transfer` accepted as input
+  aliases — no wire break, no rename migration.
+- **An architecture report** at `GET /v1/runs/{id}/architecture`: the graph derived
+  from observed spans, compared against the components the target declares, with
+  four separate findings — `missing`, `neverExercised`, `unexpected`, and
+  `unobservedEdges`. `spans.component_id` (migration `0007`) is what makes a span
+  name a component.
+- **An instrumented example**: `examples/demo-agent/tracing.py`, a stdlib-only OTLP
+  sender, and a demo agent whose span tree has exactly the shape its declared
+  architecture claims. Off by default; `TRACELAB_OTLP_URL` turns it on.
+- **Slow-transaction logging** (`tracelab.db`): a transaction that holds SQLite's
+  single write lock for over a second logs how long and which frame opened it,
+  because that lock is what every other writer is waiting on.
+
+### Fixed
+
+- **The OTLP door ran its database work on the event loop.** One contended write
+  showed up as a five-second freeze of *every* request in the process, and each
+  queued request then failed with `database is locked` as well — a run's spans were
+  lost and an unrelated `GET /v1/runs/{id}` answered 503. Reading the body is why
+  the handler is `async`; storing it now happens in the threadpool.
+- **Both ingest doors borrowed the request-scoped session.** If an exporter gives up
+  and disconnects, a request-scoped session can be torn down without the rollback
+  that releases SQLite's write lock, and the lock then stays held for as long as the
+  abandoned session lives. `/v1/ingest` and `/v1/ingest/otlp/v1/traces` now own
+  their transaction, and the OTLP store retries a busy lock inside the request
+  rather than handing the exporter a 503 it may not survive.
+- **A probe held a write transaction across a network call.** Probing a slow target
+  blocked every other writer on SQLite for the length of the probe; the probe now
+  ends its transaction once it has read what it needs. `busy_timeout` also rises
+  from 5 s to 15 s, because a run plus a span batch per case is a legitimate burst
+  and five seconds of patience used to expire mid-burst — each expiry being a span
+  batch dropped.
+
+### Changed
+
+- `GET /v1/runs/{id}/architecture` and the per-case `level`/`replyLevel`/`traceId`
+  fields are additive; no existing field changed shape.
+
+## [0.3.0] — targets, golden datasets and black-box runs
+
+In progress on `feat/v0.3.0-targets`; `docs/RELEASE-0.3.0.md` tracks every promised
+item against the specification requirement it satisfies.
 
 ### Added
 

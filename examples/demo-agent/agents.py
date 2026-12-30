@@ -49,6 +49,12 @@ ORDER_ID: Final[re.Pattern[str]] = re.compile(r"\b[A-Z]-\d{4}\b")
 UNKNOWN: Final[str] = "I do not have that information."
 
 
+try:  # the file is run as a script from its own directory, or imported as a module
+    from tracing import NullTracer
+except ImportError:  # pragma: no cover
+    from examples.demo_agent.tracing import NullTracer  # type: ignore[no-redef]
+
+
 @dataclass(frozen=True)
 class Fault:
     """One injected defect, and what it is meant to look like from outside."""
@@ -177,67 +183,111 @@ def route(query: str) -> str:
     return "general"
 
 
-def run(query: str, *, fault: str = DEFAULT_FAULT) -> Reply:
-    """The whole system, one question. Returns what a target must report."""
+def run(query: str, *, fault: str = DEFAULT_FAULT, tracer: object | None = None) -> Reply:
+    """The whole system, one question. Returns what a target must report.
+
+    ``tracer`` is optional and defaults to a no-op: the demo must work identically
+    with and without tracing, which is the release's first acceptance criterion. When
+    it is a real tracer, the span tree mirrors the architecture the target declares —
+    the router wraps everything, the retriever and the order agent hang off it, and
+    the writer hangs off whichever of them produced the material. A span tree that
+    did not match the code would make the architecture report a drawing instead of a
+    finding.
+    """
     if fault not in FAULTS:
         raise ValueError(f"unknown fault {fault!r}; try one of {sorted(FAULTS)}")
 
+    tracer = tracer or NullTracer()
     model = MockModel()
     steps = 0
     input_tokens = 0
     output_tokens = 0
     tool_calls: list[dict[str, Any]] = []
     volatilities: list[str] = []
-
-    # 1. Router
-    step = model.complete(f"route this question: {query}", lane="route")
-    steps += 1
-    input_tokens += model.tokens(query)
-    output_tokens += len(step.split())
-    lane = route(query)
-
-    text: str
     context: list[str] = []
-    if lane == "order":
-        order_id = ORDER_ID.search(query)
-        assert order_id is not None  # route() guarantees it
-        wanted = order_id.group(0)
-        if fault == "drop_tool":
-            # The interesting failure: the agent still answers, confidently, and
-            # the answer is empty of fact.
-            volatilities.append("tool call skipped")
-            steps += 1
-            text = UNKNOWN
-        else:
-            found = lookup_order(wanted)
-            tool_calls.append({"name": "lookup_order", "arguments": {"order_id": wanted}})
-            steps += 2
-            input_tokens += 12
-            if found is None:
-                text = "I could not find an order with that number."
-            else:
-                text = (
-                    f"Order {found['order']} {found['status']} from {found['from']} "
-                    f"and is due in {found['eta_days']} days."
-                )
+
+    def write(produced: str) -> str:
+        """The writer, nested inside whoever produced the material."""
+        with tracer.span(
+            "writer",
+            kind="llm",
+            component="writer",
+            **{"gen_ai.request.model": "mock-8b", "gen_ai.provider.name": "mock"},
+        ) as writer_span:
+            answer = produced
+            if fault == "hallucinate" and "30 days" in answer:
+                answer = answer.replace("30 days", "90 days")
+                volatilities.append("writer substituted 90 days for 30")
+            if writer_span is not None:
+                writer_span.attributes["gen_ai.output.messages"] = answer
+            return answer
+
+    # 1. Router — and, per the declared architecture, the parent of everything else.
+    with tracer.span("router", kind="agent", component="router", **{"demo.query": query}) as span:
+        step = model.complete(f"route this question: {query}", lane="route")
+        steps += 1
+        input_tokens += model.tokens(query)
+        output_tokens += len(step.split())
+        lane = route(query)
+        if span is not None:
+            span.attributes["demo.lane"] = lane
+
+        text: str
+        if lane == "order":
+            order_id = ORDER_ID.search(query)
+            assert order_id is not None  # route() guarantees it
+            wanted = order_id.group(0)
+            with tracer.span(
+                "order-agent", kind="agent", component="order-agent", **{"demo.order_id": wanted}
+            ):
+                if fault == "drop_tool":
+                    # The interesting failure: the agent still answers, confidently,
+                    # and the answer is empty of fact.
+                    volatilities.append("tool call skipped")
+                    steps += 1
+                    text = write(UNKNOWN)
+                else:
+                    with tracer.span(
+                        "lookup_order",
+                        kind="tool",
+                        component="order-agent",
+                        **{"gen_ai.tool.name": "lookup_order", "demo.order_id": wanted},
+                    ):
+                        found = lookup_order(wanted)
+                    tool_calls.append({"name": "lookup_order", "arguments": {"order_id": wanted}})
+                    steps += 2
+                    input_tokens += 12
+                    if found is None:
+                        composed = "I could not find an order with that number."
+                    else:
+                        composed = (
+                            f"Order {found['order']} {found['status']} from {found['from']} "
+                            f"and is due in {found['eta_days']} days."
+                        )
+                    text = write(composed)
+                    output_tokens += len(text.split())
+        elif lane == "policy":
+            with tracer.span("retriever", kind="retriever", component="retriever") as retriever:
+                docs = retrieve(query)
+                if fault == "bad_retrieval":
+                    docs = [next(doc for doc in DOCS if doc["id"] == "policy/shipping.md")]
+                    volatilities.append("retriever returned the shipping policy")
+                if retriever is not None:
+                    # The retrieved documents go on the span as OTLP would carry
+                    # them, which is what makes retrieval measurable from spans as
+                    # well as from the reply body.
+                    retriever.attributes["tracelab.context.documents"] = [
+                        doc["text"] for doc in docs
+                    ]
+                context = [doc["text"] for doc in docs]
+                steps += 1
+                input_tokens += sum(model.tokens(doc["text"]) for doc in docs)
+                text = write(docs[0]["text"])
             output_tokens += len(text.split())
-    elif lane == "policy":
-        docs = retrieve(query)
-        if fault == "bad_retrieval":
-            docs = [next(doc for doc in DOCS if doc["id"] == "policy/shipping.md")]
-            volatilities.append("retriever returned the shipping policy")
-        context = [doc["text"] for doc in docs]
-        steps += 1
-        input_tokens += sum(model.tokens(doc["text"]) for doc in docs)
-        text = docs[0]["text"]
-        if fault == "hallucinate" and "30 days" in text:
-            text = text.replace("30 days", "90 days")
-            volatilities.append("writer substituted 90 days for 30")
-        output_tokens += len(text.split())
-    else:
-        text = UNKNOWN
-        steps += 1
-        output_tokens += len(text.split())
+        else:
+            text = UNKNOWN
+            steps += 1
+            output_tokens += len(text.split())
 
     if fault == "slow":
         volatilities.append("600ms added per hop")

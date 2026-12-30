@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+import time
 from collections.abc import Iterator
 from typing import Annotated
 
@@ -9,13 +11,26 @@ from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from tracelab_server.core.errors import ApiError, unauthorized
-from tracelab_server.db.session import get_session_factory
+from tracelab_server.db.session import (
+    get_session_factory,
+    note_transaction_origin,
+    warn_if_slow,
+)
 from tracelab_server.tenancy.service import AuthContext
 
 
-def get_db() -> Iterator[Session]:
-    """One session per request, committed on success."""
+def get_db(request: Request) -> Iterator[Session]:
+    """One session per request, committed on success.
+
+    The session is open for the whole request, and on SQLite ``BEGIN IMMEDIATE``
+    means it holds the database's single write lock for that whole time. A handler
+    that waits on the network inside this window (a probe, say) therefore blocks
+    every other writer — including authentication — and they start failing once the
+    busy timeout runs out. Logging slow transactions is how that stays visible.
+    """
     session = get_session_factory()()
+    origin = note_transaction_origin(sys._getframe(1), label=request.url.path)
+    started = time.monotonic()
     try:
         yield session
         session.commit()
@@ -27,6 +42,7 @@ def get_db() -> Iterator[Session]:
         raise
     finally:
         session.close()
+        warn_if_slow(started, origin)
 
 
 def bearer_token(authorization: str | None) -> str | None:

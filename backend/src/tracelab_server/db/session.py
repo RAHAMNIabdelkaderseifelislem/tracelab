@@ -8,14 +8,30 @@ and costs a debugging framework it cannot afford.
 from __future__ import annotations
 
 import contextlib
+import logging
+import sys
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from types import FrameType
 
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from tracelab_server.config import get_settings
+
+logger = logging.getLogger("tracelab.db")
+
+#: A transaction that runs this long holds SQLite's single write lock for its whole
+#: duration, and every other writer — including authentication — waits behind it.
+#: Nothing in this service should take a second, so when one does it is a bug, and
+#: naming the frame that opened it is the difference between a diagnosis and a
+#: guessing game. Postgres does not serialise writers, so this is SQLite's tax.
+SLOW_TRANSACTION_SECONDS = 1.0
+
+#: How long a SQLite writer waits for the lock before giving up, in milliseconds.
+SQLITE_BUSY_TIMEOUT_MS = 15000
 
 _engines: dict[str, Engine] = {}
 _factories: dict[str, sessionmaker[Session]] = {}
@@ -44,10 +60,16 @@ def _apply_sqlite_pragmas(engine: Engine) -> None:
         # The dev stack runs the API and a worker against one SQLite file. Both
         # write, and SQLite refuses a second writer immediately unless it is told
         # to wait - which surfaced as `OperationalError: database is locked` and
-        # a 500 on score ingest while a worker poll was in flight. Five seconds
-        # of patience is the documented remedy; Postgres, which is what CI and
-        # Docker use, never takes this path.
-        cursor.execute("PRAGMA busy_timeout=5000")
+        # a 500 on score ingest while a worker poll was in flight. Patience is the
+        # documented remedy; Postgres, which is what CI and Docker use, never takes
+        # this path.
+        #
+        # Five seconds was too little once tracing arrived: a run keeps three case
+        # threads writing, and an instrumented target answers each case by posting
+        # its spans back, so a burst is a run's writes *plus* a span batch per case.
+        # Every expiry cost something real - a 503 to the exporter, which then
+        # dropped the batch - so the wait is now long enough to outlast a burst.
+        cursor.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
         cursor.close()
 
     @event.listens_for(engine, "begin")
@@ -110,9 +132,39 @@ def dispose_engines() -> None:
     _factories.clear()
 
 
+def _caller_outside_contextlib(frame: FrameType) -> FrameType:
+    """Walk out of `contextlib` so the warning names the code that opened the scope."""
+    current = frame
+    while current is not None and current.f_code.co_filename.endswith(
+        ("contextlib.py", "db/session.py")
+    ):
+        current = current.f_back
+    return current or frame
+
+
+def note_transaction_origin(caller: FrameType | None = None, label: str | None = None) -> str:
+    """Describe who opened a transaction, for the slow-transaction warning."""
+    frame = caller
+    if frame is None:
+        return "unknown"
+    filename = frame.f_code.co_filename.rsplit("/", 1)[-1]
+    where = f"{filename}:{frame.f_lineno} in {frame.f_code.co_name}"
+    return f"{label} {where}" if label else where
+
+
+def warn_if_slow(started: float, origin: str) -> None:
+    spent = time.monotonic() - started
+    if spent >= SLOW_TRANSACTION_SECONDS:
+        logger.warning("slow transaction: %.2fs held by %s", spent, origin)
+
+
 @contextmanager
 def session_scope(url: str | None = None) -> Iterator[Session]:
     session = get_session_factory(url)()
+    # `sys._getframe` rather than `inspect.stack`: this runs on every request and
+    # every case, and the traceback machinery costs more than the check is worth.
+    origin = note_transaction_origin(_caller_outside_contextlib(sys._getframe(1)))
+    started = time.monotonic()
     try:
         yield session
         session.commit()
@@ -121,3 +173,4 @@ def session_scope(url: str | None = None) -> Iterator[Session]:
         raise
     finally:
         session.close()
+        warn_if_slow(started, origin)

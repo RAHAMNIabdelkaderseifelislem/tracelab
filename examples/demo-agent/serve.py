@@ -22,12 +22,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from agents import DEFAULT_FAULT, FAULTS, run, to_wire
+from tracing import NullTracer, Tracer
 
 #: Set from the command line, mutated by POST /faults. Guarded because a run is
 #: served by a thread per request.
@@ -70,7 +72,19 @@ class Handler(BaseHTTPRequestHandler):
     # -- routes -----------------------------------------------------------
     def do_GET(self) -> None:  # noqa: N802 - http.server's naming
         if self.path.startswith("/health"):
-            self._send(200, {"ok": True, "fault": _STATE["fault"]})
+            # Tracing is optional, so the demo says which mode it is in rather than
+            # leaving a user to guess why no spans arrived.
+            self._send(
+                200,
+                {
+                    "ok": True,
+                    "fault": _STATE["fault"],
+                    "tracing": {
+                        "enabled": bool(os.environ.get("TRACELAB_OTLP_URL")),
+                        "endpoint": os.environ.get("TRACELAB_OTLP_URL"),
+                    },
+                },
+            )
             return
         if self.path.startswith("/faults"):
             self._send(
@@ -106,6 +120,14 @@ class Handler(BaseHTTPRequestHandler):
 
         payload = self._read_json()
         question = payload.get("input") or payload.get("query") or ""
+        # The traceparent TraceLab sent names the test case. Continuing it is the
+        # entire join: without it these spans would describe a tree attached to
+        # nothing, and the case would stay L0 however instrumented the agent is.
+        tracer = (
+            Tracer.for_request(self.headers.get("traceparent"))
+            if os.environ.get("TRACELAB_OTLP_URL")
+            else NullTracer()
+        )
         with _LOCK:
             fault = str(_STATE["fault"])
         number = _next_request_number()
@@ -133,12 +155,17 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         started = time.perf_counter()
-        reply = run(str(question), fault=fault)
+        reply = run(str(question), fault=fault, tracer=tracer)
         if fault == "slow":
             time.sleep(0.6)
         wire = to_wire(reply)
         wire["latencyMs"] = round((time.perf_counter() - started) * 1000, 1)
         self._send(200, wire)
+        # After the reply, on purpose: an exporter that delays the answer would be
+        # measuring itself, not the agent, and TraceLab's level is derived on read —
+        # spans that land a moment late still belong to the case.
+        if tracer.flush() is False and tracer.send_errors:
+            print(f"tracing: {tracer.send_errors[-1]}", flush=True)
 
 
 def main() -> int:

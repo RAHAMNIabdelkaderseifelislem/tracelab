@@ -27,6 +27,11 @@ BUDGET_SECONDS=${BUDGET_SECONDS:-600}
 WORKDIR=${WORKDIR:-$(mktemp -d "${TMPDIR:-/tmp}/tracelab-quickstart.XXXXXX")}
 PORT=${PORT:-8791}
 TARGET_PORT=${TARGET_PORT:-8099}
+# Three cases in flight is the default the run engine ships with, and the demo's
+# spans are written back while the run is going, so this exercises the contended
+# path rather than a quiet one. Override it to see the same run under a different
+# load: TRACELAB_QUICKSTART_CONCURRENCY=8 ./scripts/timed_quickstart.sh
+CONCURRENCY=${TRACELAB_QUICKSTART_CONCURRENCY:-3}
 
 START=$(date +%s)
 PHASES=()
@@ -99,27 +104,58 @@ done
 curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null || { echo "api did not start"; exit 1; }
 
 step "start the demo agent"
-(cd examples/demo-agent && "$API_PY" serve.py --port "$TARGET_PORT" >"$WORKDIR/agent.log" 2>&1) &
+# Tracing is opt-in by environment: with these two variables the demo emits OTLP
+# spans for every hop, carrying the trace id TraceLab sent, so the finished run has
+# a graph instead of a black box. Unset them and the demo still answers — it is just
+# L0, which is the other half of what this release promises.
+# Started directly rather than through a subshell: a subshell's pid is not the
+# interpreter's, so cleanup could not reliably stop the agent and the next run found
+# the port taken — silently, because the *old*, uninstrumented agent still answered.
+TRACELAB_OTLP_URL="http://127.0.0.1:$PORT/v1/ingest/otlp/v1/traces" \
+  TRACELAB_API_KEY="$API_KEY" \
+  "$API_PY" examples/demo-agent/serve.py --port "$TARGET_PORT" >"$WORKDIR/agent.log" 2>&1 &
 AGENT_PID=$!
 for _ in $(seq 1 50); do
   curl -fsS "http://127.0.0.1:$TARGET_PORT/health" >/dev/null 2>&1 && break
   sleep 0.2
 done
+# Ask the agent whether it is the instrumented one. Without this, a stale demo left
+# answering on this port makes the run pass and the graph empty for no visible reason.
+AGENT_HEALTH=$(curl -fsS "http://127.0.0.1:$TARGET_PORT/health")
+if ! grep -q '"enabled": *true' <<<"$AGENT_HEALTH"; then
+  echo "the demo agent is not tracing: $AGENT_HEALTH"
+  exit 1
+fi
 
 AUTH=(-H "authorization: Bearer $API_KEY" -H "content-type: application/json")
 step "register the target"
-TARGET_ID=$(curl -fsS "${AUTH[@]}" -X POST "http://127.0.0.1:$PORT/v1/targets" -d @- <<JSON | sed -n 's/.*"id":"\([^"]*\)".*/\1/p' | head -1
+# The declaration is the claim the architecture report checks the spans against, so
+# it is part of registering the target, not an afterthought. Parsed with python
+# rather than sed: a greedy pattern over this response would find the id of a
+# declared component instead of the target's.
+read -r -d '' TARGET_JSON <<JSON || true
 {"name":"demo-agent","environment":"sandbox","connectorKind":"http_json",
  "config":{"url":"http://127.0.0.1:$TARGET_PORT/run","method":"POST",
    "body":{"input":"{{input}}"},
-   "response":{"outputPath":"\$.output","textPath":"\$.output.text",
-     "toolCallsPath":"\$.toolCalls","usagePath":"\$.usage",
-     "costPath":"\$.costUsd","stepsPath":"\$.steps"}}}
+   "response":{"outputPath":"$.output","textPath":"$.output.text",
+     "toolCallsPath":"$.toolCalls","usagePath":"$.usage",
+     "costPath":"$.costUsd","stepsPath":"$.steps","contextPath":"$.context"}},
+ "declaredComponents":[
+   {"id":"router","name":"Router","kind":"agent"},
+   {"id":"retriever","name":"Retriever","kind":"retriever"},
+   {"id":"order-agent","name":"Order agent","kind":"agent"},
+   {"id":"writer","name":"Writer","kind":"agent"}],
+ "declaredEdges":[
+   {"from":"router","to":"retriever","relation":"retrieves"},
+   {"from":"router","to":"order-agent","relation":"delegates"},
+   {"from":"retriever","to":"writer","relation":"supplies"},
+   {"from":"order-agent","to":"writer","relation":"supplies"}]}
 JSON
-)
+TARGET_ID=$(curl -fsS "${AUTH[@]}" -X POST "http://127.0.0.1:$PORT/v1/targets" -d "$TARGET_JSON" |
+  "$API_PY" -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 [[ -n $TARGET_ID ]] || { echo "target create failed"; exit 1; }
 TARGET_VERSION_ID=$(curl -fsS "${AUTH[@]}" "http://127.0.0.1:$PORT/v1/targets/$TARGET_ID" |
-  sed -n 's/.*"versions":\[{"id":"\([^"]*\)".*/\1/p' | head -1)
+  "$API_PY" -c 'import json,sys; print(json.load(sys.stdin)["versions"][-1]["id"])')
 PROBE=$(curl -fsS "${AUTH[@]}" -X POST "http://127.0.0.1:$PORT/v1/targets/$TARGET_ID/probe" -d '{}')
 case "$PROBE" in *'"ok":true'*) ;; *) echo "probe failed: $PROBE"; exit 1;; esac
 
@@ -163,6 +199,33 @@ for row in run['coverage']['metrics']:
     print(f"  {row['metric']:<18} mean {mean:>5}  measured {row['measured']}/{run['totalCases']}"
           + (f"  unavailable {unavailable}" if unavailable else ""))
 PY
+
+step "read the architecture graph"
+# The demo agent traced every hop, so the run has a graph. Spans are flushed after
+# the reply and ingestion is asynchronous by design, so this retries briefly rather
+# than asserting on the first read — the honest shape of "evidence arrives late".
+GRAPH_OK=0
+for _ in $(seq 1 50); do
+  ARCH=$(curl -fsS "${AUTH[@]}" "http://127.0.0.1:$PORT/v1/runs/$RUN_ID/architecture")
+  if grep -q '"complete":true' <<<"$ARCH"; then GRAPH_OK=1; break; fi
+  sleep 0.2
+done
+ARCH_JSON=$ARCH "$API_PY" - <<'GRAPH'
+import json, os
+report = json.loads(os.environ["ARCH_JSON"])
+summary = report["summary"]
+print(f"  components  {summary['observedComponents']} observed of "
+      f"{summary['declaredComponents']} declared, {summary['spans']} spans")
+for edge in report["observed"]["edges"]:
+    print(f"  edge        {edge['from']} -> {edge['to']}  ({edge['count']} call(s))")
+if not summary["complete"]:
+    print("  gaps        " + json.dumps(report["gaps"], sort_keys=True))
+GRAPH
+if [[ $GRAPH_OK -ne 1 ]]; then
+  echo "FAIL: the observed spans do not match the declared architecture"
+  exit 1
+fi
+
 
 TOTAL=$(elapsed)
 echo

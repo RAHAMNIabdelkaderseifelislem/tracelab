@@ -410,6 +410,7 @@ CREATE TABLE spans (
   status        text        NOT NULL DEFAULT 'unset',
   status_message text,
   level         smallint    NOT NULL DEFAULT 0,
+  component_id  text,
   attributes    jsonb,
   error         jsonb,
   ingested_at   timestamptz NOT NULL DEFAULT now(),
@@ -441,7 +442,15 @@ CREATE INDEX spans_trace_idx ON spans (trace_id, start_time);
 CREATE INDEX spans_parent_idx ON spans (parent_span_id) WHERE parent_span_id IS NOT NULL;
 CREATE INDEX spans_errors_idx ON spans (project_id, start_time DESC) WHERE status = 'error';
 CREATE INDEX spans_type_time_idx ON spans (project_id, type, start_time DESC);
+CREATE INDEX ix_spans_component_id ON spans (component_id);
 ```
+
+`component_id` (added by `20261227_0007_span_component_id`) is the identity a span
+declares for the component that produced it — `tracelab.component.id` on the wire,
+filled for both ingestion doors. It is what the architecture report groups by, and
+it is nullable on purpose: a span from an SDK that never set it still belongs to the
+trace, and the report groups component-less spans under `name:<span name>` marked
+`inferred: true` rather than inventing a component.
 
 **No `events` table for span annotations** — `events` is its own table because
 events carry their own timestamps and attributes and are not always inside a span.
