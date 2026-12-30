@@ -51,6 +51,15 @@ METRIC_VERSION: Final = "1.1.0"
 #: module), and three string literals are cheaper than a cycle.
 LEVEL_ORDER: Final = {"L0": 0, "L1": 1, "L2": 2}
 
+#: The evidence a metric can read, closed set. ``transport``/``output``/
+#: ``latency`` are properties of any reply; the rest are things a specific
+#: kind of component produces, which is what lets a coverage reason name the
+#: component that stayed silent. ``judge.correctness`` reads the output (via
+#: a model), so its evidence is ``output`` and its kind says model_graded.
+EVIDENCE_KINDS: Final = frozenset(
+    {"transport", "output", "latency", "cost", "tool_calls", "steps", "context"}
+)
+
 #: Default pass thresholds, in the spirit of the specification: a metric passes at
 #: 0.5 unless it is monotone pass/fail, where the threshold is 1.0.
 DEFAULT_THRESHOLD: Final = 1.0
@@ -162,6 +171,11 @@ class MetricSpec:
     #: hide its retrieval.
     requires_context: bool = False
     requires_level: str = "L0"
+    #: The reply evidence this metric reads, from a closed set (see
+    #: ``EVIDENCE_KINDS``). This is the hook the architecture report hangs
+    #: component linkage on (v0.5.0 criterion 5): a metric is only ever as
+    #: available as the evidence its source component produced.
+    evidence: str = "output"
     default_threshold: float = DEFAULT_THRESHOLD
     params: dict[str, Any] = field(default_factory=dict)
 
@@ -463,12 +477,14 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="The case completed without a transport, credential or contract error.",
             kind="deterministic",
             evaluate=_status_ok,
+            evidence="transport",
         ),
         MetricSpec(
             id="output.exact",
             summary="Output equals expectedOutput after whitespace/case normalisation.",
             kind="deterministic",
             evaluate=_output_exact,
+            evidence="output",
             requires_expected=True,
         ),
         MetricSpec(
@@ -476,6 +492,7 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="Output contains the expected string(s).",
             kind="deterministic",
             evaluate=_output_contains,
+            evidence="output",
             requires_expected=True,
         ),
         MetricSpec(
@@ -483,36 +500,42 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="Output matches a regular expression (from params or expectedOutput).",
             kind="deterministic",
             evaluate=_output_regex,
+            evidence="output",
         ),
         MetricSpec(
             id="output.json_valid",
             summary="Output parses as JSON.",
             kind="deterministic",
             evaluate=_output_json_valid,
+            evidence="output",
         ),
         MetricSpec(
             id="output.json_schema",
             summary="Output validates against a JSON schema given in params.schema.",
             kind="deterministic",
             evaluate=_output_json_schema,
+            evidence="output",
         ),
         MetricSpec(
             id="output.numeric_range",
             summary="The first number in the output is inside params.[min, max].",
             kind="deterministic",
             evaluate=_output_numeric_range,
+            evidence="output",
         ),
         MetricSpec(
             id="latency.budget",
             summary="Case latency is inside params.maxMs.",
             kind="deterministic",
             evaluate=_latency_budget,
+            evidence="latency",
         ),
         MetricSpec(
             id="cost.budget",
             summary="Reported cost is inside params.maxUsd.",
             kind="deterministic",
             evaluate=_cost_budget,
+            evidence="cost",
             requires_level="L1",
         ),
         MetricSpec(
@@ -520,6 +543,7 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="Every expectedTools entry was called.",
             kind="deterministic",
             evaluate=_tools_expected,
+            evidence="tool_calls",
             requires_expected=True,
             requires_level="L1",
         ),
@@ -528,6 +552,7 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="None of params.tools was called.",
             kind="deterministic",
             evaluate=_tools_not_called,
+            evidence="tool_calls",
             requires_level="L1",
         ),
         MetricSpec(
@@ -535,6 +560,7 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="Every expectedFacts entry appears in the output.",
             kind="deterministic",
             evaluate=_facts_covered,
+            evidence="output",
             requires_expected=True,
         ),
         MetricSpec(
@@ -542,6 +568,7 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="The target took at most params.maxSteps steps.",
             kind="deterministic",
             evaluate=_steps_within,
+            evidence="steps",
             requires_level="L1",
         ),
         MetricSpec(
@@ -549,6 +576,7 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="The documents the target retrieved were the ones a good answer needed.",
             kind="deterministic",
             evaluate=_retrieval_precision,
+            evidence="context",
             requires_expected=True,
             requires_context=True,
             requires_level="L1",
@@ -558,6 +586,7 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="The target retrieved every document a good answer needed.",
             kind="deterministic",
             evaluate=_retrieval_recall,
+            evidence="context",
             requires_expected=True,
             requires_context=True,
             requires_level="L1",
@@ -567,6 +596,7 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="A model checks whether the answer is supported by the retrieved documents.",
             kind="model_graded",
             evaluate=_model_graded,
+            evidence="context",
             requires_context=True,
             requires_level="L1",
         ),
@@ -575,6 +605,7 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
             summary="A model reads input, expected output and actual output and scores 0..1.",
             kind="model_graded",
             evaluate=_model_graded,
+            evidence="output",
             requires_expected=True,
             params={
                 "provider": "openai | anthropic",
@@ -585,6 +616,17 @@ REGISTRY: Final[dict[str, MetricSpec]] = {
         ),
     )
 }
+
+
+def _assert_evidence_kinds() -> None:
+    """Every spec declares evidence from the closed set — checked at import,
+    because a typo here would silently break component linkage downstream."""
+    for spec in REGISTRY.values():
+        if spec.evidence not in EVIDENCE_KINDS:
+            raise AssertionError(f"{spec.id} declares unknown evidence {spec.evidence!r}")
+
+
+_assert_evidence_kinds()
 
 
 def get(metric_id: str) -> MetricSpec | None:
@@ -604,6 +646,7 @@ def describe() -> list[dict[str, Any]]:
             "requiresModelKey": spec.kind == "model_graded",
             "requiresContext": spec.requires_context,
             "requiresLevel": spec.requires_level,
+            "evidence": spec.evidence,
             "defaultThreshold": spec.default_threshold,
             "params": spec.params,
         }
@@ -679,6 +722,7 @@ def spec_fingerprint(spec: MetricSpec) -> str:
         "requiresExpected": spec.requires_expected,
         "requiresContext": spec.requires_context,
         "requiresLevel": spec.requires_level,
+        "evidence": spec.evidence,
         "defaultThreshold": spec.default_threshold,
         "params": spec.params,
         "implementation": body,

@@ -253,6 +253,22 @@ def test_the_gate_applies_to_every_declared_level() -> None:
         assert "needs a L1 reply" in (outcome.unavailable_reason or ""), metric_id
 
 
+def test_every_metric_declares_its_evidence_from_the_closed_set() -> None:
+    """v0.5.0 criterion 5, catalog side: the evidence declaration the
+    architecture linkage hangs on. Closed set, every spec, no defaults
+    except the honest ``output``."""
+    catalogue = {entry["id"]: entry for entry in metrics.describe()}
+    for entry in catalogue.values():
+        assert entry["evidence"] in metrics.EVIDENCE_KINDS, entry["id"]
+    assert catalogue["tools.expected"]["evidence"] == "tool_calls"
+    assert catalogue["tools.forbidden"]["evidence"] == "tool_calls"
+    assert catalogue["retrieval.context_recall"]["evidence"] == "context"
+    assert catalogue["judge.groundedness"]["evidence"] == "context"
+    assert catalogue["cost.budget"]["evidence"] == "cost"
+    assert catalogue["status.ok"]["evidence"] == "transport"
+    assert catalogue["output.exact"]["evidence"] == "output"
+
+
 def test_mean_is_taken_over_measured_values_only() -> None:
     assert metrics.mean([1.0, None, 0.0, None]) == pytest.approx(0.5)
     assert metrics.mean([None, None]) is None
