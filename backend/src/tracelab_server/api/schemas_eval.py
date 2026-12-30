@@ -178,6 +178,23 @@ class DatasetPromoteRequest(WireModel):
     items: list[PromotedItem] = Field(min_length=1, max_length=500)
 
 
+class HumanLabelRequest(WireModel):
+    """A human score for one case under one metric (calibration, stage E)."""
+
+    label: float = Field(ge=0.0, le=1.0)
+    labeler: str | None = Field(default=None, max_length=200)
+    note: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("label", mode="before")
+    @classmethod
+    def _reject_bool(cls, value: Any) -> Any:
+        # True is 1.0 to a lax float field; a label written `true` is a client
+        # bug, not a score of 1.
+        if isinstance(value, bool):
+            raise ValueError("label must be a number between 0 and 1, not a boolean")
+        return value
+
+
 class MetricPublishRequest(WireModel):
     """Pin the live metric catalog, or just the named metrics."""
 

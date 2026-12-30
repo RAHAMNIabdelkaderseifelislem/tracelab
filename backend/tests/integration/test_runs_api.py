@@ -277,6 +277,94 @@ def test_a_keyless_local_judge_is_accepted_at_creation_and_scores(
         judge_server.close()
 
 
+def test_human_labels_calibrate_the_judge(
+    client: TestClient, auth: dict[str, str], server: LocalServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stage E end to end, hand-computed: the judge says 1.0 for all three
+    cases; the human says 1.0 / 0.0 / 0.5. MAE = (0+1+0.5)/3 = 0.5, bias = 0.5,
+    pearson undefined (judge constant), agreement 1/3, kappa 0.0."""
+    judge_server = LocalServer(
+        lambda _r: json_reply({"choices": [{"message": {"content": "SCORE: 1\nWHY: correct"}}]})
+    )
+    monkeypatch.setenv("TRACELAB_JUDGE_API_KEY", "sk-judge-test")
+    reset_settings_cache()
+    try:
+        target = make_target(client, auth, server)
+        dataset = make_dataset(client, auth)
+        response = start_run(
+            client,
+            auth,
+            dataset_version_id=dataset["version"]["id"],
+            target_version_id=_target_version_id(client, auth, target),
+            metrics=["judge.correctness"],
+            judge={"provider": "openai", "model": "gpt-4o-mini", "baseUrl": judge_server.url},
+        )
+        run = wait_for(client, auth, response.json()["id"])
+        cases = client.get(f"/v1/runs/{run['id']}/cases", headers=auth).json()["items"]
+        assert len(cases) == 3
+
+        for case_row, human in zip(cases, (1.0, 0.0, 0.5), strict=True):
+            put = client.put(
+                f"/v1/runs/{run['id']}/cases/{case_row['id']}/labels/judge.correctness",
+                headers=auth,
+                json={"label": human, "labeler": "ada"},
+            )
+            assert put.status_code == 200
+            assert put.json()["label"] == human
+
+        report = client.get(f"/v1/runs/{run['id']}/calibration", headers=auth).json()
+        (entry,) = report["metrics"]
+        assert entry["metric"] == "judge.correctness"
+        assert entry["model"] == "gpt-4o-mini"
+        assert entry["promptVersion"]
+        assert entry["rubricHashes"]
+        assert entry["labelled"] == 3 and entry["paired"] == 3
+        assert entry["mae"] == pytest.approx(0.5)
+        assert entry["bias"] == pytest.approx(0.5)
+        assert entry["pearson"] is None  # judge values are constant
+        assert entry["agreement"] == pytest.approx(1 / 3)
+        assert entry["kappa"] == pytest.approx(0.0)
+
+        # Re-labelling replaces; it does not add a second truth.
+        client.put(
+            f"/v1/runs/{run['id']}/cases/{cases[0]['id']}/labels/judge.correctness",
+            headers=auth,
+            json={"label": 0.8},
+        )
+        labels = client.get(f"/v1/runs/{run['id']}/labels", headers=auth).json()["items"]
+        assert len(labels) == 3
+        report = client.get(f"/v1/runs/{run['id']}/calibration", headers=auth).json()
+        assert report["metrics"][0]["mae"] == pytest.approx(1.7 / 3)
+
+        # Unknown metric, foreign case, and a boolean "label" are all refused.
+        assert (
+            client.put(
+                f"/v1/runs/{run['id']}/cases/{cases[0]['id']}/labels/nonsense.metric",
+                headers=auth,
+                json={"label": 0.5},
+            ).status_code
+            == 400
+        )
+        assert (
+            client.put(
+                f"/v1/runs/{run['id']}/cases/nope/labels/judge.correctness",
+                headers=auth,
+                json={"label": 0.5},
+            ).status_code
+            == 404
+        )
+        assert (
+            client.put(
+                f"/v1/runs/{run['id']}/cases/{cases[0]['id']}/labels/judge.correctness",
+                headers=auth,
+                json={"label": True},
+            ).status_code
+            == 400
+        )
+    finally:
+        judge_server.close()
+
+
 def test_a_cost_cap_stops_the_run_and_keeps_what_completed(
     client: TestClient, auth: dict[str, str]
 ) -> None:

@@ -23,9 +23,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from tracelab_server.api.deps import Auth, DbSession
-from tracelab_server.api.schemas_eval import MetricPublishRequest, RunCreate
+from tracelab_server.api.schemas_eval import HumanLabelRequest, MetricPublishRequest, RunCreate
 from tracelab_server.db.models import RunCase
-from tracelab_server.evaluation import catalog
+from tracelab_server.evaluation import calibration, catalog
 from tracelab_server.evaluation import metrics as metrics_module
 from tracelab_server.evaluation import service as scoring
 from tracelab_server.runs import architecture, engine, evidence
@@ -162,6 +162,48 @@ def list_cases(
         "offset": offset,
         "limit": limit,
     }
+
+
+@router.put("/v1/runs/{run_id}/cases/{case_id}/labels/{metric}")
+def set_human_label(
+    run_id: str,
+    case_id: str,
+    metric: str,
+    payload: HumanLabelRequest,
+    session: DbSession,
+    auth: Auth,
+) -> dict[str, Any]:
+    """Record (or replace) a human score for calibration of this run's scores."""
+    run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
+    row = calibration.set_label(
+        session,
+        auth=auth,
+        run=run,
+        case_id=case_id,
+        metric=metric,
+        label=payload.label,
+        labeler=payload.labeler,
+        note=payload.note,
+    )
+    session.commit()
+    return calibration.label_to_wire(row)
+
+
+@router.get("/v1/runs/{run_id}/labels")
+def list_human_labels(run_id: str, session: DbSession, auth: Auth) -> dict[str, Any]:
+    """Every human label recorded against this run."""
+    run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
+    return {
+        "runId": run.id,
+        "items": [calibration.label_to_wire(row) for row in calibration.list_labels(session, run)],
+    }
+
+
+@router.get("/v1/runs/{run_id}/calibration")
+def run_calibration(run_id: str, session: DbSession, auth: Auth) -> dict[str, Any]:
+    """Stored scores vs human labels, per metric and judge configuration."""
+    run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
+    return calibration.calibration_report(session, run)
 
 
 @router.get("/v1/runs/{run_id}/architecture")

@@ -39,6 +39,8 @@ PREFIXES: Final = frozenset(
         "evr",
         "rca",
         "csc",
+        # v0.5.0 calibration labels.
+        "hlb",
     }
 )
 

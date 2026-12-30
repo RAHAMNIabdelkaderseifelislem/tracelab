@@ -521,6 +521,42 @@ class CaseScore(Base):
     case: Mapped[RunCase] = relationship(back_populates="scores")
 
 
+class HumanLabel(Base):
+    """A person's score for one case under one metric: the ground truth a
+    judge is calibrated against (v0.5.0 stage E).
+
+    ``label`` is the score the human thinks the case deserved, on the same
+    0..1 scale as the metric. One label per (case, metric): re-labelling is
+    an update, not a second opinion — inter-rater agreement is a different
+    study, and quietly storing two "the" labels would corrupt every mean.
+    """
+
+    __tablename__ = "human_labels"
+    __table_args__ = (
+        UniqueConstraint("run_case_id", "metric", name="uq_human_labels_case_metric"),
+        Index("ix_human_labels_run_id_metric", "run_id", "metric"),
+        CheckConstraint("label >= 0 AND label <= 1", name="label_in_range"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
+    run_case_id: Mapped[str] = mapped_column(
+        ForeignKey("run_cases.id", ondelete="CASCADE"), nullable=False
+    )
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    metric: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[float] = mapped_column(Numeric(6, 5), nullable=False)
+    labeler: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+    updated_at = timestamp_column(server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 # ---------------------------------------------------------------------------
 # Metric catalog pinning
 # ---------------------------------------------------------------------------
