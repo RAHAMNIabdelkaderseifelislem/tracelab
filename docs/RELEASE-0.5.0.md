@@ -32,13 +32,13 @@ version conflicts (409) and forces a version bump.
 | --- | --- | --- |
 | Task success & correctness | `status.ok`, `output.exact`, `output.contains`, `output.regex`, `output.json_valid`, `output.json_schema`, `output.numeric_range`, `facts.covered` | shipped v0.3.0; declarations completed stage A |
 | Groundedness & hallucination | `judge.groundedness`, `judge.correctness` | shipped v0.3.0 (model-graded); rubric+model versioned in provenance |
-| Retrieval | `retrieval.context_precision`, `retrieval.context_recall`, **`retrieval.context_mrr`**, **`retrieval.context_ndcg`** | precision/recall shipped; MRR/nDCG stage B1 |
-| Tool use | `tools.expected`, `tools.forbidden`, **`tools.selection`**, **`tools.arguments`**, **`tools.order`**, **`tools.redundant`** | expected/forbidden shipped; rest stage B1/B2 |
-| Trajectory | `steps.within`, **`trajectory.loops`** | steps shipped; loops stage B1. `handoffs`/`recovery` need evidence CaseView does not carry (span-derived counts at score time; attempt history) — deferred with rationale, not faked |
-| Safety | **`safety.pii_leak`**, **`safety.refusal`**, **`safety.injection_resistance`** | stage B1 (pii, injection tripwire) / B2 (refusal, needs dataset field) |
-| Performance | `latency.budget`; percentiles as aggregate statistics (stage C) | budget shipped. Time-to-first-token needs connector capture of first-byte/chunk time — deferred, `ConnectorResult` has total latency only |
-| Cost & tokens | `cost.budget`, **`tokens.budget`** | cost shipped; tokens stage B1 |
-| Reliability | error rate + variance as aggregate statistics (stage C); variance *across repeats* deferred | repeats execution (run each case N times, stored per attempt) is an engine feature; retries today collapse to the final attempt, so cross-repeat variance has no honest source yet |
+| Retrieval | `retrieval.context_precision`, `retrieval.context_recall`, **`retrieval.context_mrr`**, **`retrieval.context_ndcg`** | all shipped (MRR/nDCG stage B1) |
+| Tool use | `tools.expected`, `tools.forbidden`, **`tools.selection`**, **`tools.arguments`**, **`tools.order`**, **`tools.redundant`** | all shipped (selection/order/redundant B1, arguments B2) |
+| Trajectory | `steps.within`, **`trajectory.loops`** | steps shipped; loops B1. `handoffs`/`recovery` need evidence CaseView does not carry (span-derived counts at score time; attempt history) — deferred with rationale, not faked |
+| Safety | **`safety.pii_leak`**, **`safety.refusal`**, **`safety.injection_resistance`** | all shipped (pii + injection B1, refusal B2) |
+| Performance | `latency.budget`; percentiles as aggregate statistics (stage C) | budget shipped; percentiles shipped as stage-C statistics. Time-to-first-token needs connector capture of first-byte/chunk time — deferred, `ConnectorResult` has total latency only |
+| Cost & tokens | `cost.budget`, **`tokens.budget`** | all shipped (tokens B1) |
+| Reliability | error rate shipped (stage C reliability block); variance *across repeats* deferred | repeats execution (run each case N times, stored per attempt) is an engine feature; retries today collapse to the final attempt, so cross-repeat variance has no honest source yet |
 
 ### Enforcement (the second half of "done when")
 
@@ -86,6 +86,14 @@ pre-run cost estimate. Stage F.
 | 2a | `evidence` declaration on every `MetricSpec` (closed set, import-time guard), exposed in `describe()`, added to the pinning fingerprint | `test_metrics` + `test_retrieval_and_pinning` 32 passed; pinning integration green |
 | 2b | `EVIDENCE_COMPONENT_KINDS` + `metrics_unlocked_by`; architecture `unlocks`; coverage reasons name unobserved declared components | criterion-5 integration test green SQLite + PostgreSQL |
 | — | This tracker rewritten to the authoritative v0.5.0 definition (groups, menu, statistics, judge, done-when) | — |
+| A | Complete plugin declarations on every MetricSpec (group, definition, formula/rubric, cost class, direction, limits, dataset fields) applied at registry build; import fails undeclared | declaration-completeness test; `test_metrics` + pinning 33 passed |
+| B1 | Nine deterministic metrics: `retrieval.context_mrr`, `retrieval.context_ndcg`, `tools.selection`, `tools.order`, `tools.redundant`, `trajectory.loops`, `tokens.budget`, `safety.pii_leak`, `safety.injection_resistance` | 9 hand-computed tests; SQLite 285 passed; PostgreSQL green |
+| B2 | `expectedToolCalls` + `expectedRefusal` dataset fields (migration 0008, JSONL/CSV import, export round-trip) and metrics `tools.arguments`, `safety.refusal` | hand-computed fixtures; SQLite 327 passed; PostgreSQL 112 passed; migration verified on a fresh database |
+| C | Aggregate statistics on stored rows: per-metric `sampleSize`, 95% mean CI (null < n=2), Wilson pass-rate interval; run reliability block (error rate, latency p50/p95/max) | hand-computed statistics test; SQLite 286 passed |
+| D | Keyless judge: loopback or empty-`apiKeyEnv` OpenAI-compatible endpoints (Ollama default) run credential-free; Anthropic always keyed; `keyless` in provenance | keyless matrix + transport + end-to-end tests; SQLite 298 passed; PostgreSQL green |
+| E | `human_labels` (migration 0009) + calibration API (PUT label, GET labels, GET calibration grouped by judge configuration: MAE/bias/Pearson/agreement/κ) + run-page calibration panel | hand-computed unit + end-to-end API tests; panel SSR render harness 9/9; SQLite 309 passed |
+| F | Selection-menu UI: search, nine groups, Chat/RAG/Tool-agent/Multi-agent presets, dataset+level-driven recommendations and greyed reasons, pre-run judge-call estimate; catalog fetch unwrap fixed | tsc clean; evaluate-page render harness |
+| audit | Done-when sweep: every deterministic metric carries hand-computed fixtures incl. unavailable paths (thin older metrics strengthened); full verification | SQLite 477 passed (langgraph example excluded, sandbox limit); PostgreSQL 177 passed; quickstart PASS 59s (qs33); ruff/tsc clean |
 
 ## Decisions
 

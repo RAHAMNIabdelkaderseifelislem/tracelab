@@ -623,6 +623,44 @@ def test_safety_refusal_scores_both_directions_and_needs_an_expectation() -> Non
     assert custom.value == 1.0
 
 
+def test_pattern_and_budget_metrics_match_hand_computed_values() -> None:
+    """Done-when audit fixtures for the older metrics: exact values, both
+    directions, and the unavailable paths."""
+    # output.regex: no match is a measured 0; expectedOutput is the fallback
+    # pattern; no pattern anywhere (or an invalid one) is unavailable.
+    assert metrics.evaluate("output.regex", case(), {"pattern": r"^Lyon"}).value == 0.0
+    assert metrics.evaluate("output.regex", case()).value == 1.0  # pattern="Paris"
+    assert metrics.evaluate("output.regex", case(expected_output=None), {}).value is None
+    assert metrics.evaluate("output.regex", case(), {"pattern": "("}).value is None
+
+    # output.numeric_range: no number is a measured 0 (the output *was* read);
+    # the bounds are inclusive; missing bounds are unavailable.
+    assert (
+        metrics.evaluate(
+            "output.numeric_range", case(output="no digits here"), {"min": 0, "max": 5}
+        ).value
+        == 0.0
+    )
+    assert (
+        metrics.evaluate(
+            "output.numeric_range", case(output="exactly 100"), {"min": 0, "max": 100}
+        ).value
+        == 1.0
+    )
+    assert metrics.evaluate("output.numeric_range", case(output="42"), {"min": 0}).value is None
+
+    # cost.budget (L1, like latency.budget): under → 1.0; over → max/cost.
+    under = metrics.evaluate("cost.budget", case(cost_usd=0.25, level="L1"), {"maxUsd": 1.0})
+    assert under.value == 1.0 and under.passed is True
+    over = metrics.evaluate("cost.budget", case(cost_usd=2.0, level="L1"), {"maxUsd": 1.0})
+    assert over.value == pytest.approx(0.5) and over.passed is False
+    assert metrics.evaluate("cost.budget", case(cost_usd=0.1, level="L1"), {}).value is None
+
+    # latency.budget: exact partial credit, 1000/1500 = 2/3.
+    slow = metrics.evaluate("latency.budget", case(latency_ms=1500), {"maxMs": 1000})
+    assert slow.value == pytest.approx(2 / 3)
+
+
 def test_mean_is_taken_over_measured_values_only() -> None:
     assert metrics.mean([1.0, None, 0.0, None]) == pytest.approx(0.5)
     assert metrics.mean([None, None]) is None
