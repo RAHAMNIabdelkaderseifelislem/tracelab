@@ -863,6 +863,15 @@ A target that declares nothing cannot be `complete`, however tidy its observed
 graph looks: there is nothing to check it against, and calling that a match is the
 opposite of the truth.
 
+Each component row (declared and observed) also carries `unlocks` (v0.5.0): the
+catalog metrics whose *evidence* a component of that kind produces — retrieval
+metrics for a retriever, tool metrics for a tool/agent, `cost.budget` for an
+llm/agent — derived from the kind-level evidence mapping in
+`evaluation/metrics.py`. And in a run's coverage report, when a metric is
+unavailable and its producing component was declared but unobserved in that run,
+the unavailability reason names it (`declared component(s) retriever unobserved
+in this run`), so "needs documents" becomes "the retriever produced none".
+
 ### Implementation invariants for ingest-shaped routes
 
 Three rules, each bought with a production-shaped failure on SQLite (one write

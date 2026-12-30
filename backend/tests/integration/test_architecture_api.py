@@ -109,6 +109,56 @@ def _run(
     return wait_for(client, auth, response.json()["id"])
 
 
+def test_the_map_lists_what_each_component_unlocks_and_coverage_names_the_silent_one(
+    client: TestClient, auth: dict[str, str], server: LocalServer
+) -> None:
+    """v0.5.0 criterion 5, through the API.
+
+    The target declares a retriever and an agent-kind tool user. The black-box
+    reply reveals tool calls (L1) but no retrieved documents, so the retrieval
+    metric is unavailable — and its reason must name the declared retriever
+    that produced no spans, not just "needs documents". The architecture
+    report, meanwhile, lists per component the metrics its evidence unlocks.
+    """
+    target = _target(client, auth, server)
+    content = json.dumps(
+        {
+            "input": "capital of France?",
+            "expectedOutput": "Paris is the capital of France.",
+            "expectedTools": ["search"],
+            "expectedContext": ["Paris is the capital of France."],
+        }
+    )
+    dataset = make_dataset(client, auth, name="ctx", content=content)
+    response = start_run(
+        client,
+        auth,
+        dataset_version_id=dataset["version"]["id"],
+        target_version_id=_version_id(client, auth, target),
+        metrics=["retrieval.context_recall", "tools.expected"],
+    )
+    assert response.status_code == 202, response.text
+    run = wait_for(client, auth, response.json()["id"])
+    assert run["status"] == "succeeded", run
+
+    coverage = {m["metric"]: m for m in run["coverage"]["metrics"]}
+    retrieval = coverage["retrieval.context_recall"]
+    assert retrieval["measured"] == 0 and retrieval["unavailable"] == 1
+    reason_text = " ".join(entry["reason"] for entry in retrieval["reasons"])
+    assert "retriever" in reason_text, reason_text
+    assert "unobserved in this run" in reason_text, reason_text
+    # The tool metric measured fine (the reply revealed the call): no hint,
+    # no unavailability to annotate.
+    assert coverage["tools.expected"]["measured"] == 1
+
+    report = client.get(f"/v1/runs/{run['id']}/architecture", headers=auth).json()
+    declared = {c["id"]: c for c in report["declared"]["components"]}
+    assert "retrieval.context_recall" in declared["retriever"]["unlocks"]
+    assert "judge.groundedness" in declared["retriever"]["unlocks"]
+    assert "tools.expected" in declared["tool-agent"]["unlocks"]
+    assert declared["router"]["unlocks"]  # agent kind unlocks tool metrics
+
+
 def _publish(
     client: TestClient,
     auth: dict[str, str],

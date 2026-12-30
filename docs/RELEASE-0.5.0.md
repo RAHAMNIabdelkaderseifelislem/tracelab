@@ -31,7 +31,7 @@ criteria, not against a blank page.
 | 2 | The nine deterministic metrics of PR-M19-18 pass their fixtures, incl. `latency_budget` and expected-tool-called | **done** — the catalog carries 15 deterministic metrics; fixtures in `tests/unit/test_metrics.py` + `test_retrieval_and_pinning.py` (negative cases first, per that file's doctrine) |
 | 3 | Every run stores the catalog version it used; a catalog change is a new version, not an edit | **done** — stamped at creation (`config.metricVersion`), quoted per stored score, surfaced top-level on the run wire (stage 1), and coverage now reports the run's version rather than the live one. Semantics changes bump `METRIC_VERSION` under the pinning conflict rule |
 | 4 | Cost/token metrics report `null` for an unknown model rather than `$0`, asserted at API and report | **done** — price book returns `None` (`test_cost.py::test_unknown_model_is_none_not_zero`); span `costUsd` is pruned when absent |
-| 5 | Each component in the architecture map lists the metrics it unlocks at each level; asking for a metric whose component is unobserved names that component in the unavailability reason | **staged** — catalog side done (stage 2a: every spec declares `evidence` from a closed set, exposed by `GET /v1/metrics`, covered by the pinning fingerprint); report side open (stage 2b, design below) |
+| 5 | Each component in the architecture map lists the metrics it unlocks at each level; asking for a metric whose component is unobserved names that component in the unavailability reason | **done** (stages 2a+2b) — catalog declares `evidence`; the architecture report lists per-component `unlocks` by producing kind; coverage reasons for unavailable metrics name the declared component(s) of the producing kind when none was observed in the run |
 | 6 | A run report is re-derivable from stored rows alone — no recomputation from live data | **done** — `evaluation/service.py::coverage` reads `CaseScore` rows only (stage 1 removed its one live-data leak: the version stamp) |
 
 ## Stage 1 — declared requirements, actually enforced (landed)
@@ -75,13 +75,17 @@ Two deliverables, deliberately separate:
    (409) like any other declaration change. Landed within 1.1.0: stage 1
    created that version on this unmerged branch, so no pin of it can exist
    yet to contradict.
-2. **Report side**: when a metric is unavailable for evidence reasons on a run
-   whose target declares the providing component, the coverage reason names
-   that component ("retriever produced no spans in this run" / "declared
-   retriever was never observed"). This must stay a *reason annotation*, not a
-   scoring input: CaseView remains reply-based until span-derived evidence is
-   itself a scored input (a later release's decision, recorded here so nobody
-   backdoors it).
+2. **Report side** — **done in stage 2b**: `EVIDENCE_COMPONENT_KINDS` maps
+   evidence to producing kinds (`context`→retriever, `tool_calls`→tool/agent,
+   `steps`→agent, `cost`→llm/agent; transport/output/latency are reply-level
+   and map to no component). Declared and observed component rows carry
+   `unlocks` (metrics whose evidence that kind produces, aliases
+   canonicalised). In coverage, an unavailable metric whose declared
+   producing component(s) were all unobserved in the run gets its reason
+   suffixed `(declared component(s) X unobserved in this run)`. Annotation
+   only — CaseView remains reply-based; span-derived evidence as a *scored
+   input* stays a later release's decision, recorded here so nobody backdoors
+   it.
 
 Watch-out: component linkage by *kind* is a heuristic (two retrievers, one
 observed). The report must say "a retriever component" unless the metric names
@@ -109,3 +113,4 @@ the release.
 | --- | --- | --- |
 | 1 | Central level/context gate (`metrics.gate`), judge-path gating, `tools.forbidden` honesty fix, `METRIC_VERSION` 1.1.0, run-wire `metricVersion`, coverage version provenance | unit 259 passed; SQLite runs+demo green; PostgreSQL 61 passed across runs_api + metric units |
 | 2a | `evidence` declaration on every `MetricSpec` (closed set, import-time guard), exposed in `describe()`, added to the pinning fingerprint | `test_metrics` + `test_retrieval_and_pinning` 32 passed; `test_dataset_features_api` (pinning) green; ruff clean |
+| 2b | `EVIDENCE_COMPONENT_KINDS` + `metrics_unlocked_by`; architecture `unlocks` on declared and observed rows; coverage reasons name unobserved declared components | `test_architecture_api` 6 passed incl. new criterion-5 test (SQLite) and green on PostgreSQL with `test_runs_api` (42 passed); unit architecture+metrics 29 passed |

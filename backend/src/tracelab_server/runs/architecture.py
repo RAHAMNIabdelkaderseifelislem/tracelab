@@ -30,6 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tracelab_server.db.models import Span
+from tracelab_server.evaluation import metrics as metrics_module
 
 #: ``spans.type`` -> the declared-component vocabulary, which is narrower: a model
 #: call is a ``model`` component, a retrieval is a ``retriever``, and everything
@@ -68,6 +69,10 @@ class Node:
             "name": self.name,
             "spanCount": self.span_count,
             "inferred": self.inferred,
+            # v0.5.0 criterion 5: which catalog metrics this component's
+            # evidence unlocks. Derived from kind alone (see
+            # EVIDENCE_COMPONENT_KINDS) — an annotation, never a score input.
+            "unlocks": metrics_module.metrics_unlocked_by(self.kind),
         }
 
 
@@ -202,6 +207,7 @@ def compare(
             if identifier in observed_by_id
             else 0,
             "observed": identifier in observed_by_id,
+            "unlocks": metrics_module.metrics_unlocked_by(component.get("kind")),
         }
         declared_rows.append(row)
         if identifier in observed_by_id:

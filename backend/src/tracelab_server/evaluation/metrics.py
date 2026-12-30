@@ -60,6 +60,42 @@ EVIDENCE_KINDS: Final = frozenset(
     {"transport", "output", "latency", "cost", "tool_calls", "steps", "context"}
 )
 
+#: Which *kind* of component produces each evidence, canonical span kinds
+#: (``llm``, not the observed-graph spelling ``model`` — ``canonical_kind``
+#: translates). This is a documented heuristic, and it is deliberately only
+#: kind-level: two retrievers, one observed, and the map cannot tell which of
+#: them fed a given answer. Kinds absent here (``transport``, ``output``,
+#: ``latency``) are properties of the reply itself, not of any component, so
+#: no component unlocks them. ``agent`` appears under tool_calls/cost/steps
+#: because agents wrap tools and models — the demo's writer is declared an
+#: agent and is where cost evidence comes from.
+EVIDENCE_COMPONENT_KINDS: Final[dict[str, tuple[str, ...]]] = {
+    "context": ("retriever",),
+    "tool_calls": ("tool", "agent"),
+    "steps": ("agent",),
+    "cost": ("llm", "agent"),
+}
+
+
+def metrics_unlocked_by(kind: str | None) -> list[str]:
+    """Catalog metrics whose evidence a component of this kind produces.
+
+    The architecture report's per-component ``unlocks`` list. Aliases are
+    canonicalised (``model`` -> ``llm``, ``retrieval`` -> ``retriever``) so a
+    declared kind and an observed node kind answer the same way.
+    """
+    from tracelab_server.telemetry.semconv import canonical_kind
+
+    canonical = canonical_kind(kind) if kind else None
+    if canonical is None:
+        return []
+    return [
+        spec.id
+        for spec in REGISTRY.values()
+        if canonical in EVIDENCE_COMPONENT_KINDS.get(spec.evidence, ())
+    ]
+
+
 #: Default pass thresholds, in the spirit of the specification: a metric passes at
 #: 0.5 unless it is monotone pass/fail, where the threshold is 1.0.
 DEFAULT_THRESHOLD: Final = 1.0

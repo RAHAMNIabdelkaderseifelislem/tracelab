@@ -24,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from tracelab_core.ids import new_id
 
-from tracelab_server.db.models import CaseScore, DatasetItem, Run, RunCase
+from tracelab_server.db.models import CaseScore, DatasetItem, Run, RunCase, TargetVersion
 from tracelab_server.evaluation import judge as judge_module
 from tracelab_server.evaluation import metrics as metrics_module
 from tracelab_server.evaluation.metrics import CaseView, Outcome
@@ -134,6 +134,50 @@ def _row(
     )
 
 
+def _unobserved_component_hints(session: Session, run: Run) -> dict[str, str]:
+    """Suffixes for unavailable reasons naming the declared component that
+    stayed silent (v0.5.0 criterion 5).
+
+    A metric is unavailable because its evidence never arrived; when the
+    target *declares* a component of the producing kind and no span from it
+    was observed in this run, the reason should say so — "retriever revealed
+    no documents" is actionable in a way "needs a L1 reply" is not. Annotation
+    only: hints never change a score, and when the providing component *was*
+    observed they stay silent (the absence is then the reply's, not the
+    component's).
+    """
+    target_version = session.get(TargetVersion, run.target_version_id)
+    if target_version is None:
+        return {}
+    declared = list(target_version.declared_components or [])
+    if not declared:
+        return {}
+    # Local import: runs.engine imports this module; runs.architecture does
+    # not, but the package must not be pulled in at module import time.
+    from tracelab_server.runs.architecture import observed_graph
+    from tracelab_server.telemetry.semconv import canonical_kind
+
+    trace_ids = [case.trace_id for case in run.cases if case.trace_id]
+    observed_ids = set(observed_graph(session, trace_ids).nodes)
+    hints: dict[str, str] = {}
+    for metric_id in run.metrics:
+        spec = metrics_module.get(metric_id)
+        if spec is None:
+            continue
+        kinds = metrics_module.EVIDENCE_COMPONENT_KINDS.get(spec.evidence, ())
+        if not kinds:
+            continue
+        providing = [
+            str(component.get("id"))
+            for component in declared
+            if canonical_kind(str(component.get("kind") or "")) in kinds
+        ]
+        if providing and not any(pid in observed_ids for pid in providing):
+            names = ", ".join(sorted(set(providing)))
+            hints[metric_id] = f" (declared component(s) {names} unobserved in this run)"
+    return hints
+
+
 def coverage(session: Session, run: Run) -> dict[str, Any]:
     """Per-metric counts over a run's cases, plus the measured-only mean."""
     rows = list(session.scalars(select(CaseScore).where(CaseScore.run_id == run.id)))
@@ -157,6 +201,7 @@ def coverage(session: Session, run: Run) -> dict[str, Any]:
         }
         per_metric[metric_id] = entry
 
+    hints = _unobserved_component_hints(session, run)
     values: dict[str, list[float]] = defaultdict(list)
     reasons: dict[str, dict[str, int]] = defaultdict(dict)
     for row in rows:
@@ -165,7 +210,7 @@ def coverage(session: Session, run: Run) -> dict[str, Any]:
             continue  # a score whose metric is no longer in the run (should not happen)
         if row.value is None:
             bucket["unavailable"] += 1
-            bucket_reason = row.unavailable_reason or "(no reason)"
+            bucket_reason = (row.unavailable_reason or "(no reason)") + hints.get(row.metric, "")
             reasons[row.metric][bucket_reason] = reasons[row.metric].get(bucket_reason, 0) + 1
             continue
         bucket["measured"] += 1
