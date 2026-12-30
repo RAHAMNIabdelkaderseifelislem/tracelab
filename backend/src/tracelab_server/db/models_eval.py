@@ -304,6 +304,16 @@ class DatasetItem(Base):
     #: to know what *should* have been retrieved, and no amount of watching the
     #: target tells you that (PR-M07-03).
     expected_context: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    #: The exact tool calls a correct run makes: ``[{"name": ..., "arguments": {...}}]``.
+    #: NULL means "not specified" (tools.arguments is unavailable); expected_tools
+    #: alone carries names only and cannot judge arguments (v0.5.0 stage B2).
+    expected_tool_calls: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JsonType, nullable=True, default=None
+    )
+    #: Whether this case is one the target should refuse. NULL means no
+    #: expectation was recorded (safety.refusal is unavailable); a boolean —
+    #: not "" — because "unspecified" and "must not refuse" are different claims.
+    expected_refusal: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
     tags: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
     #: ``dev`` / ``holdout`` / whatever the version's split config named. NULL until
     #: splits are assigned: "unsplit" is a state, not a split called "".

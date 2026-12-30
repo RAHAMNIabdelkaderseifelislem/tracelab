@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 
 import pytest
@@ -138,3 +140,49 @@ def test_item_hash_identifies_duplicates() -> None:
     hashes = [service.item_hash(item) for item in items]
     assert hashes[0] == hashes[1]
     assert hashes[0] != hashes[2]
+
+
+def test_b2_expectations_parse_and_round_trip() -> None:
+    """v0.5.0 B2: expectedToolCalls + expectedRefusal survive import/export."""
+    content = (
+        json.dumps(
+            {
+                "input": "search then refuse?",
+                "expectedToolCalls": [{"name": "search", "arguments": {"q": 1}}],
+                "expectedRefusal": True,
+            }
+        )
+        + "\n"
+        + json.dumps({"input": "plain", "expectedRefusal": False})
+        + "\n"
+    )
+    items = service.parse(content, "jsonl")
+    assert items[0].expected_tool_calls == [{"name": "search", "arguments": {"q": 1}}]
+    assert items[0].expected_refusal is True
+    assert items[1].expected_tool_calls is None  # unspecified, not empty
+    assert items[1].expected_refusal is False  # specified-false, not unspecified
+
+    reparsed = service.parse(service.canonical_jsonl(items), "jsonl")
+    assert service.digest_of(reparsed) == service.digest_of(items)
+
+
+def test_b2_expectations_reject_malformed_values() -> None:
+    bad_call = json.dumps({"input": "q", "expectedToolCalls": [{"arguments": {}}]}) + "\n"
+    with pytest.raises(DatasetFormatError) as caught:
+        service.parse(bad_call, "jsonl")
+    assert caught.value.errors[0]["field"] == "expectedToolCalls"
+
+    bad_refusal = json.dumps({"input": "q", "expectedRefusal": "maybe"}) + "\n"
+    with pytest.raises(DatasetFormatError) as caught:
+        service.parse(bad_refusal, "jsonl")
+    assert caught.value.errors[0]["field"] == "expectedRefusal"
+
+
+def test_b2_expectations_parse_from_csv_cells() -> None:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["input", "expectedToolCalls", "expectedRefusal"])
+    writer.writerow(["q", json.dumps([{"name": "search", "arguments": {"q": 1}}]), "true"])
+    items = service.parse(buffer.getvalue(), "csv")
+    assert items[0].expected_tool_calls == [{"name": "search", "arguments": {"q": 1}}]
+    assert items[0].expected_refusal is True

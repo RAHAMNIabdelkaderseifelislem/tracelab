@@ -48,6 +48,12 @@ def case_view(case: RunCase, item: DatasetItem | None) -> CaseView:
         level=case.level or "L0",
         context=tuple(case.context or ()),
         expected_context=tuple(item.expected_context or []) if item else (),
+        expected_tool_calls=(
+            tuple(item.expected_tool_calls)
+            if item and item.expected_tool_calls is not None
+            else None
+        ),
+        expected_refusal=item.expected_refusal if item else None,
     )
 
 

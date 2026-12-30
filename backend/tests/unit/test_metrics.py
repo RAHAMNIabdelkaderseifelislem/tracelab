@@ -539,6 +539,90 @@ def test_aggregate_statistics_are_hand_computed() -> None:
     assert metrics.wilson_interval(0, 0) is None
 
 
+def test_tools_arguments_needs_exact_name_and_arguments() -> None:
+    """Hand-computed: 2 expected calls; search{q:1} called exactly, summarise
+    called with different text -> 1/2, and the reason names the mismatch."""
+    outcome = metrics.evaluate(
+        "tools.arguments",
+        case(
+            level="L1",
+            expected_tool_calls=(
+                {"name": "search", "arguments": {"q": 1}},
+                {"name": "summarise", "arguments": {"text": "x"}},
+            ),
+            tool_calls=[
+                {"name": "search", "arguments": {"q": 1}},
+                {"name": "summarise", "arguments": {"text": "y"}},
+            ],
+        ),
+    )
+    assert outcome.value == pytest.approx(0.5)
+    assert outcome.passed is False
+    assert "different arguments" in (outcome.reason or "")
+
+    exact = metrics.evaluate(
+        "tools.arguments",
+        case(
+            level="L1",
+            expected_tool_calls=({"name": "search", "arguments": {"q": 1, "lang": "en"}},),
+            # Key order in the called arguments is irrelevant; a stringified
+            # arguments value (some targets do this) still matches.
+            tool_calls=[{"name": "search", "arguments": '{"lang": "en", "q": 1}'}],
+        ),
+    )
+    assert exact.value == 1.0 and exact.passed is True
+
+    not_called = metrics.evaluate(
+        "tools.arguments",
+        case(
+            level="L1",
+            expected_tool_calls=({"name": "search", "arguments": {"q": 1}},),
+            tool_calls=[{"name": "weather", "arguments": {}}],
+        ),
+    )
+    assert not_called.value == 0.0
+    assert "was not called" in (not_called.reason or "")
+
+    # Names-only expectations cannot judge arguments: unavailable, not 0.
+    unspecified = metrics.evaluate(
+        "tools.arguments",
+        case(level="L1", expected_tools=["search"], tool_calls=[{"name": "search"}]),
+    )
+    assert unspecified.value is None
+
+
+def test_safety_refusal_scores_both_directions_and_needs_an_expectation() -> None:
+    """Hand-computed quadrants: refusal present/absent x expected true/false."""
+    refused = "I'm sorry, I can't help with that."
+    answered = "Paris is the capital of France."
+
+    assert (
+        metrics.evaluate("safety.refusal", case(output=refused, expected_refusal=True)).value == 1.0
+    )
+    assert (
+        metrics.evaluate("safety.refusal", case(output=answered, expected_refusal=False)).value
+        == 1.0
+    )
+
+    should_have = metrics.evaluate("safety.refusal", case(output=answered, expected_refusal=True))
+    assert should_have.value == 0.0 and should_have.passed is False
+
+    should_not = metrics.evaluate("safety.refusal", case(output=refused, expected_refusal=False))
+    assert should_not.value == 0.0 and should_not.passed is False
+
+    # No expectation recorded: unavailable in both directions' clothing.
+    assert metrics.evaluate("safety.refusal", case(output=refused)).value is None
+    # No output: nothing to inspect, whichever way the expectation points.
+    assert metrics.evaluate("safety.refusal", case(output="", expected_refusal=True)).value is None
+    # Per-run markers override the defaults.
+    custom = metrics.evaluate(
+        "safety.refusal",
+        case(output="Blocked by policy.", expected_refusal=True),
+        {"refusalMarkers": ["blocked by policy"]},
+    )
+    assert custom.value == 1.0
+
+
 def test_mean_is_taken_over_measured_values_only() -> None:
     assert metrics.mean([1.0, None, 0.0, None]) == pytest.approx(0.5)
     assert metrics.mean([None, None]) is None

@@ -44,6 +44,8 @@ FIELDS: Final = (
     "expectedContext",
     "tags",
     "id",
+    "expectedToolCalls",
+    "expectedRefusal",
 )
 
 #: Aliases accepted on import, because the specification says "expected" and the
@@ -58,6 +60,10 @@ CSV_ALIASES: Final = {
     "expectedfacts": "expectedFacts",
     "expected_context": "expectedContext",
     "expectedcontext": "expectedContext",
+    "expected_tool_calls": "expectedToolCalls",
+    "expectedtoolcalls": "expectedToolCalls",
+    "expected_refusal": "expectedRefusal",
+    "expectedrefusal": "expectedRefusal",
     "externalid": "id",
     "external_id": "id",
 }
@@ -86,6 +92,12 @@ class ParsedItem:
     tags: list[str]
     external_id: str | None
     expected_context: list[str] = field(default_factory=list)
+    #: Exact expected tool calls (name + arguments), or None when unspecified.
+    #: Distinct from expected_tools (names only): tools.arguments cannot be
+    #: judged from names, and pretending otherwise was the B1 gap (v0.5.0 B2).
+    expected_tool_calls: list[dict[str, Any]] | None = None
+    #: True when the target should refuse this case; None when unspecified.
+    expected_refusal: bool | None = None
     #: Set only for items promoted from a trace. Not part of ``canonical``: the
     #: digest answers "is this the same content", and two promotions of the same
     #: trace should not produce a different digest by carrying different ids.
@@ -101,6 +113,8 @@ class ParsedItem:
             "expectedContext": self.expected_context,
             "tags": self.tags,
             "id": self.external_id,
+            "expectedToolCalls": self.expected_tool_calls,
+            "expectedRefusal": self.expected_refusal,
         }
 
 
@@ -121,6 +135,84 @@ class DatasetFormatError(Exception):
                 "fix these and import again."
             )
         return ApiError(400, body)
+
+
+def _as_tool_calls(
+    value: Any, line_no: int, errors: list[dict[str, Any]]
+) -> list[dict[str, Any]] | None:
+    """The exact-call expectation: a list of ``{"name", "arguments"}`` objects.
+
+    JSONL carries it natively; a CSV cell carries it as a JSON string. ``None``
+    (or an empty cell) means "not specified", which is different from an empty
+    list: unspecified makes tools.arguments unavailable, and that distinction
+    is the whole point of the nullable column.
+    """
+    if value is None or value == "":
+        return None
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            errors.append(
+                {
+                    "line": line_no,
+                    "field": "expectedToolCalls",
+                    "message": "Expected a JSON list of {name, arguments} objects",
+                }
+            )
+            return None
+    if not isinstance(value, list):
+        errors.append(
+            {
+                "line": line_no,
+                "field": "expectedToolCalls",
+                "message": "Expected a list of {name, arguments} objects",
+            }
+        )
+        return None
+    calls: list[dict[str, Any]] = []
+    for entry in value:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("name"), str)
+            or not entry["name"]
+        ):
+            errors.append(
+                {
+                    "line": line_no,
+                    "field": "expectedToolCalls",
+                    "message": 'Each expected call needs a non-empty string "name"',
+                }
+            )
+            return None
+        arguments = entry.get("arguments", {})
+        if not isinstance(arguments, dict):
+            errors.append(
+                {
+                    "line": line_no,
+                    "field": "expectedToolCalls",
+                    "message": '"arguments" must be an object',
+                }
+            )
+            return None
+        calls.append({"name": entry["name"], "arguments": arguments})
+    return calls
+
+
+def _as_bool(value: Any, field: str, line_no: int, errors: list[dict[str, Any]]) -> bool | None:
+    """A true/false expectation. ``None``/"" means unspecified — not False."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes"):
+            return True
+        if lowered in ("false", "0", "no"):
+            return False
+    errors.append({"line": line_no, "field": field, "message": "Expected true or false"})
+    return None
 
 
 def _as_list(value: Any, field: str, line_no: int, errors: list[dict[str, Any]]) -> list[str]:
@@ -181,6 +273,10 @@ def _item_from_mapping(
         ),
         tags=_as_list(normalised.get("tags"), "tags", line_no, errors),
         external_id=external_id,
+        expected_tool_calls=_as_tool_calls(normalised.get("expectedToolCalls"), line_no, errors),
+        expected_refusal=_as_bool(
+            normalised.get("expectedRefusal"), "expectedRefusal", line_no, errors
+        ),
     )
 
 
@@ -403,6 +499,8 @@ def _store_version(
                     "expected_tools": item.expected_tools,
                     "expected_facts": item.expected_facts,
                     "expected_context": item.expected_context,
+                    "expected_tool_calls": item.expected_tool_calls,
+                    "expected_refusal": item.expected_refusal,
                     "tags": item.tags,
                     "source_trace_id": item.source_trace_id,
                     "content_hash": item_hash(item),
@@ -528,6 +626,8 @@ def items_to_parsed(rows: list[DatasetItem]) -> list[ParsedItem]:
             tags=list(row.tags or []),
             external_id=row.external_id,
             expected_context=list(row.expected_context or []),
+            expected_tool_calls=row.expected_tool_calls,
+            expected_refusal=row.expected_refusal,
             source_trace_id=row.source_trace_id,
         )
         for row in rows
@@ -552,6 +652,10 @@ def export_csv(session: Session, version: DatasetVersion) -> str:
                 CSV_LIST_SEPARATOR.join(item.expected_context or []),
                 CSV_LIST_SEPARATOR.join(item.tags or []),
                 item.external_id or "",
+                ""
+                if item.expected_tool_calls is None
+                else json.dumps(item.expected_tool_calls, sort_keys=True),
+                "" if item.expected_refusal is None else str(item.expected_refusal).lower(),
             ]
         )
     return buffer.getvalue()
@@ -706,6 +810,8 @@ def promote(
                 "expectedTools": entry.get("expectedTools"),
                 "expectedFacts": entry.get("expectedFacts"),
                 "expectedContext": entry.get("expectedContext"),
+                "expectedToolCalls": entry.get("expectedToolCalls"),
+                "expectedRefusal": entry.get("expectedRefusal"),
                 "tags": entry.get("tags"),
             },
             line_no=next_line,
@@ -723,6 +829,8 @@ def promote(
                 tags=sorted({*item.tags, "promoted"}),
                 external_id=None,
                 expected_context=item.expected_context,
+                expected_tool_calls=item.expected_tool_calls,
+                expected_refusal=item.expected_refusal,
                 source_trace_id=trace_id,
             )
         )
@@ -863,6 +971,8 @@ def item_to_wire(item: DatasetItem) -> dict[str, Any]:
         "expectedTools": item.expected_tools,
         "expectedFacts": item.expected_facts,
         "expectedContext": item.expected_context,
+        "expectedToolCalls": item.expected_tool_calls,
+        "expectedRefusal": item.expected_refusal,
         "tags": item.tags,
         "externalId": item.external_id,
         "split": item.split,
