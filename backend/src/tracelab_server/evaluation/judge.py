@@ -18,7 +18,9 @@ Two transports cover the field:
 A judge that cannot run is **unavailable**, not zero: with no key configured a
 deterministic-only run still completes and reports coverage honestly, while a run
 that asked for judge metrics says so instead of scoring every case 0
-(PR-M07-07).
+(PR-M07-07). Local OpenAI-compatible servers (Ollama & friends) need no key at
+all: ``apiKeyEnv: ""`` declares a keyless judge, and a loopback ``baseUrl``
+implies one (v0.5.0 stage D).
 
 The reply is parsed by one rule — a line matching ``SCORE: <number>`` — and a reply
 that does not match is ``parse_failed``: score 0 with the raw reply attached, and a
@@ -29,10 +31,12 @@ otherwise (retrying until it says something nice) would be worse than admitting 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Final
+from urllib.parse import urlsplit
 
 from tracelab_server.config import get_settings
 from tracelab_server.connectors.base import ConnectorError, http_request, preview
@@ -107,6 +111,27 @@ RUBRICS: Final[dict[str, str]] = {
     "judge.groundedness": GROUNDEDNESS_RUBRIC,
 }
 
+#: Providers served by the OpenAI-compatible chat-completions transport.
+#: ``ollama`` is the common local case and gets a loopback default endpoint.
+OPENAI_COMPATIBLE_PROVIDERS: Final[frozenset[str]] = frozenset(
+    {"openai", "openai-compatible", "ollama"}
+)
+_OLLAMA_DEFAULT_BASE: Final = "http://localhost:11434/v1"
+
+
+def _is_loopback_url(url: str) -> bool:
+    """True when the URL's host is this machine (localhost / loopback IP)."""
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
 
 @dataclass
 class JudgeConfig:
@@ -158,6 +183,24 @@ class JudgeConfig:
         rubric = RUBRICS.get(metric, RUBRIC)
         return hashlib.sha256((rubric + PARSING_RULE).encode("utf-8")).hexdigest()[:16]
 
+    @property
+    def keyless(self) -> bool:
+        """Whether this configuration runs with no credential at all.
+
+        Local OpenAI-compatible servers (Ollama, vLLM, LM Studio) take no key:
+        an explicitly empty ``apiKeyEnv`` declares that, and a loopback
+        ``baseUrl`` implies it — a loopback endpoint cannot be a misconfigured
+        cloud API, so a forgotten env var must not block it. The Anthropic
+        transport always needs a key: there is no local Messages API.
+        """
+        if self.provider == "anthropic":
+            return False
+        if self.provider not in OPENAI_COMPATIBLE_PROVIDERS:
+            return False
+        if not self.api_key_env:
+            return True
+        return _is_loopback_url(self.base_url)
+
 
 def _context_text(case: CaseView) -> str:
     """The retrieved documents, numbered, so the judge can cite one by number."""
@@ -196,24 +239,27 @@ def parse_reply(reply: str) -> tuple[float | None, str | None]:
     return min(max(value, 0.0), 1.0), why
 
 
-def _call_openai(config: JudgeConfig, prompt: str, api_key: str, timeout_ms: int) -> str:
+def _call_openai(config: JudgeConfig, prompt: str, api_key: str | None, timeout_ms: int) -> str:
     body = {
         "model": config.model,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": config.temperature,
         **config.params,
     }
+    base = config.base_url or _OLLAMA_DEFAULT_BASE
+    headers = {
+        "content-type": "application/json",
+        "accept": "application/json",
+    }
+    if api_key:
+        headers["authorization"] = f"Bearer {api_key}"
     response, _ = http_request(
         method="POST",
-        url=f"{config.base_url.rstrip('/')}/chat/completions",
-        headers={
-            "content-type": "application/json",
-            "accept": "application/json",
-            "authorization": f"Bearer {api_key}",
-        },
+        url=f"{base.rstrip('/')}/chat/completions",
+        headers=headers,
         content=json.dumps(body).encode(),
         timeout_ms=timeout_ms,
-        secret=api_key,
+        secret=api_key or None,
     )
     if response.status_code >= 400:
         raise ConnectorError(
@@ -291,7 +337,8 @@ def judge(
         "rubricHash": config.rubric_hash(metric),
         "parsingRule": PARSING_RULE,
     }
-    if not api_key:
+    provenance["keyless"] = config.keyless
+    if not api_key and not config.keyless:
         return Outcome(
             value=None,
             passed=None,
@@ -308,7 +355,7 @@ def judge(
     try:
         if config.provider == "anthropic":
             reply = _call_anthropic(config, prompt, api_key, timeout_ms)
-        elif config.provider == "openai":
+        elif config.provider in OPENAI_COMPATIBLE_PROVIDERS:
             reply = _call_openai(config, prompt, api_key, timeout_ms)
         else:
             return Outcome(

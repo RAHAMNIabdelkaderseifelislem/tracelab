@@ -180,14 +180,22 @@ def create(
     ]
     if graded:
         key = _judge_key(judge_config)
-        if not key:
+        if not key and not judge_config.keyless:
+            if judge_config.api_key_env:
+                detail = f"{judge_config.api_key_env} is not set"
+            else:
+                detail = (
+                    f"provider {judge_config.provider!r} needs an API key "
+                    "(set apiKeyEnv to the env var holding it)"
+                )
             raise ApiError(
                 400,
                 {
                     "error": "judge_not_configured",
                     "message": (
-                        f"{graded[0]} is a model-graded metric and {judge_config.api_key_env} "
-                        "is not set. Either configure the judge or run without model-graded "
+                        f"{graded[0]} is a model-graded metric and {detail}. "
+                        "Either configure the judge (a local OpenAI-compatible endpoint "
+                        "such as Ollama needs none) or run without model-graded "
                         "metrics: deterministic metrics need no credentials."
                     ),
                 },
@@ -298,8 +306,17 @@ def _resolve_target_version(
 
 
 def _judge_key(config: judge_module.JudgeConfig) -> str | None:
+    """The configured judge credential, when there is one to have.
+
+    ``None`` for an explicitly keyless config (empty ``apiKeyEnv``); the scoring
+    path distinguishes "no key configured by design" from "key missing" via
+    :attr:`JudgeConfig.keyless`, so a local Ollama judge is never refused for
+    lacking a credential it does not use.
+    """
     import os
 
+    if not config.api_key_env:
+        return None
     return os.environ.get(config.api_key_env) or None
 
 

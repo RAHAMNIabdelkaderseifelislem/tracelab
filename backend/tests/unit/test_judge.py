@@ -102,6 +102,76 @@ def test_openai_transport_sends_the_expected_request_and_records_provenance() ->
     assert "Paris" in body["messages"][0]["content"]
 
 
+@pytest.mark.parametrize(
+    ("provider", "base_url", "api_key_env", "expected"),
+    [
+        ("openai", "https://api.openai.com/v1", "TRACELAB_JUDGE_API_KEY", False),
+        ("openai", "", "TRACELAB_JUDGE_API_KEY", False),
+        ("ollama", "http://localhost:11434/v1", "TRACELAB_JUDGE_API_KEY", True),
+        ("openai", "http://127.0.0.1:8080/v1", "TRACELAB_JUDGE_API_KEY", True),
+        ("openai", "http://[::1]:8080/v1", "TRACELAB_JUDGE_API_KEY", True),
+        ("openai-compatible", "https://gateway.example/v1", "", True),
+        ("openai", "https://gateway.example/v1", "", True),
+        ("anthropic", "http://127.0.0.1:9999", "", False),  # no local Messages API
+        ("wat", "http://localhost:1", "", False),
+    ],
+)
+def test_keyless_is_only_for_local_or_explicitly_keyless_openai_compatible(
+    provider: str, base_url: str, api_key_env: str, expected: bool
+) -> None:
+    config = judge_module.JudgeConfig(provider=provider, base_url=base_url, api_key_env=api_key_env)
+    assert config.keyless is expected
+
+
+def test_a_keyless_ollama_judge_runs_and_sends_no_auth_header() -> None:
+    """v0.5.0 stage D: a loopback OpenAI-compatible endpoint needs no key,
+    and the request must not carry a bogus ``Authorization: Bearer ``."""
+    server = LocalServer(
+        lambda _r: json_reply({"choices": [{"message": {"content": "SCORE: 1\nWHY: ok"}}]})
+    )
+    config = judge_module.JudgeConfig(provider="ollama", model="llama3.1", base_url=server.url)
+    try:
+        outcome = judge_module.judge(case(), config, api_key=None)
+    finally:
+        server.close()
+
+    assert outcome.value == 1.0
+    assert outcome.provenance["keyless"] is True
+    assert outcome.provenance["provider"] == "ollama"
+    headers = {name.lower() for name in server.requests[0].headers}
+    assert "authorization" not in headers
+
+
+def test_an_explicitly_keyless_remote_endpoint_runs() -> None:
+    """``apiKeyEnv: ""`` is the operator declaring 'this endpoint takes no key'."""
+    server = LocalServer(
+        lambda _r: json_reply({"choices": [{"message": {"content": "SCORE: 0\nWHY: no"}}]})
+    )
+    config = judge_module.JudgeConfig(
+        provider="openai-compatible",
+        model="local-model",
+        base_url=server.url,
+        api_key_env="",
+    )
+    try:
+        outcome = judge_module.judge(case(), config, api_key=None)
+    finally:
+        server.close()
+    assert outcome.value == 0.0
+    assert outcome.provenance["keyless"] is True
+
+
+def test_a_remote_judge_without_a_key_stays_unavailable() -> None:
+    config = judge_module.JudgeConfig(
+        provider="openai",
+        model="gpt-4o-mini",
+        base_url="https://api.openai.com/v1",
+    )
+    outcome = judge_module.judge(case(), config, api_key=None)
+    assert outcome.value is None
+    assert "not configured" in (outcome.unavailable_reason or "")
+
+
 def test_anthropic_transport_uses_messages_and_the_api_key_header() -> None:
     server = LocalServer(
         lambda _r: json_reply({"content": [{"type": "text", "text": "SCORE: 0.5\nWHY: partial"}]})

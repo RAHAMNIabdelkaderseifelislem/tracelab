@@ -238,6 +238,45 @@ def test_the_judge_is_recorded_with_provenance(
         judge_server.close()
 
 
+def test_a_keyless_local_judge_is_accepted_at_creation_and_scores(
+    client: TestClient, auth: dict[str, str], server: LocalServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """v0.5.0 stage D, end to end: no key env anywhere, an Ollama-shaped judge
+    config (loopback baseUrl) is accepted and grades the cases."""
+    judge_server = LocalServer(
+        lambda _r: json_reply({"choices": [{"message": {"content": "SCORE: 1\nWHY: correct"}}]})
+    )
+    monkeypatch.delenv("TRACELAB_JUDGE_API_KEY", raising=False)
+    reset_settings_cache()
+    try:
+        target = make_target(client, auth, server)
+        dataset = make_dataset(client, auth)
+        response = start_run(
+            client,
+            auth,
+            dataset_version_id=dataset["version"]["id"],
+            target_version_id=_target_version_id(client, auth, target),
+            metrics=["judge.correctness"],
+            judge={
+                "provider": "ollama",
+                "model": "llama3.1",
+                "baseUrl": judge_server.url,
+                "apiKeyEnv": "",
+            },
+        )
+        assert response.status_code == 202
+        run = wait_for(client, auth, response.json()["id"])
+        assert run["status"] == "succeeded"
+        cases = client.get(f"/v1/runs/{run['id']}/cases", headers=auth).json()
+        score = cases["items"][0]["scores"][0]
+        assert score["value"] == 1.0
+        assert score["provenance"]["keyless"] is True
+        assert score["provenance"]["provider"] == "ollama"
+        assert len(judge_server.requests) == 3
+    finally:
+        judge_server.close()
+
+
 def test_a_cost_cap_stops_the_run_and_keeps_what_completed(
     client: TestClient, auth: dict[str, str]
 ) -> None:
