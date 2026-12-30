@@ -16,6 +16,7 @@ import json
 from typing import Any, Final
 
 from tracelab_server.connectors.base import (
+    CORRELATION_HEADERS,
     ConfigError,
     Connector,
     ConnectorError,
@@ -78,6 +79,7 @@ class HttpJsonConnector(Connector):
                 key
                 for key in headers
                 if key.lower() in {"host", "content-length", "transfer-encoding"}
+                or key.lower() in CORRELATION_HEADERS
             }
             if forbidden:
                 # Host is set by the SSRF-pinned connection; letting a template
@@ -124,6 +126,10 @@ class HttpJsonConnector(Connector):
         }
         headers.update(render(config.get("headers") or {}, context))
         headers.update(auth_headers(config, request.secret))
+        # Set last: the engine's correlation headers are not a default a template
+        # can shadow, and a target that rewrote them would silently stop its own
+        # spans from joining the case.
+        headers.update(request.correlation_headers())
 
         body = config.get("body")
         content: bytes | None = None

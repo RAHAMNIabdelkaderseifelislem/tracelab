@@ -112,6 +112,7 @@ class OpenAIChatConnector(Connector):
 
         headers = {"content-type": "application/json", "accept": "application/json"}
         headers.update(auth_headers(config, request.secret))
+        headers.update(request.correlation_headers())
 
         with _Timer() as timer:
             response, _final_url = http_request(

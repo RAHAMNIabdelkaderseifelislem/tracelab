@@ -28,7 +28,7 @@ from tracelab_server.db.models import RunCase
 from tracelab_server.evaluation import catalog
 from tracelab_server.evaluation import metrics as metrics_module
 from tracelab_server.evaluation import service as scoring
-from tracelab_server.runs import engine
+from tracelab_server.runs import engine, evidence
 
 router = APIRouter()
 
@@ -148,10 +148,13 @@ def list_cases(
         query = query.where(RunCase.status == status)
     query = query.order_by(RunCase.line_no).offset(offset).limit(limit)
     cases = list(session.scalars(query))
+    # One grouped query for the whole page rather than one per case: the span
+    # count is what turns a case from "the reply said so" into "here is the trace".
+    counts = evidence.case_span_counts(session, cases)
     items = []
     for case in cases:
         scores = list(case.scores) if case.scores is not None else []
-        items.append(scoring.case_to_wire(case, scores))
+        items.append(scoring.case_to_wire(case, scores, span_count=counts.get(case.id, 0)))
     return {
         "items": items,
         "total": run.total_cases,

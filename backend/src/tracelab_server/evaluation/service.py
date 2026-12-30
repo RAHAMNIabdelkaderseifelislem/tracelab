@@ -184,7 +184,7 @@ def coverage(session: Session, run: Run) -> dict[str, Any]:
     }
 
 
-def case_to_wire(case: RunCase, scores: list[CaseScore]) -> dict[str, Any]:
+def case_to_wire(case: RunCase, scores: list[CaseScore], *, span_count: int = 0) -> dict[str, Any]:
     def iso(value: datetime | None) -> str | None:
         return value.astimezone(UTC).isoformat() if value else None
 
@@ -194,7 +194,15 @@ def case_to_wire(case: RunCase, scores: list[CaseScore]) -> dict[str, Any]:
         "status": case.status,
         # Per case, so a reader knows whether an empty toolCalls list means "none
         # were called" or "none were visible".
-        "level": case.level or "L0",
+        #
+        # `level` is the effective level: spans we hold for this case's trace id
+        # are stronger evidence than anything a reply can claim, so they lift it to
+        # L2. `replyLevel` is what the response itself revealed — the two are
+        # reported separately because the difference is the point of the release.
+        "level": "L2" if span_count > 0 else (case.level or "L0"),
+        "replyLevel": case.level or "L0",
+        "traceId": case.trace_id,
+        "spanCount": span_count,
         "attempt": case.attempt,
         "input": case.input,
         "expectedOutput": case.expected_output,

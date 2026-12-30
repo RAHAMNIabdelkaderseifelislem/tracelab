@@ -84,6 +84,11 @@ class ConnectorError(Exception):
         super().__init__(message)
 
 
+#: Headers the run engine owns. A target config may not set them: overriding
+#: ``traceparent`` would break the only exact link between a case and its spans.
+CORRELATION_HEADERS: Final = ("traceparent", "tracelab-run-id", "tracelab-case-id")
+
+
 @dataclass
 class ConnectorRequest:
     """One case, as the connector sees it."""
@@ -94,6 +99,31 @@ class ConnectorRequest:
     timeout_ms: int = 30_000
     #: The item's tags, for connectors that route on them (e.g. a mock-model knob).
     tags: list[str] = field(default_factory=list)
+    #: W3C ``traceparent`` for this attempt. A target that propagates context will
+    #: hang its spans off this trace, which is how a case and its evidence find
+    #: each other. Absent means "not run by the engine" (a probe, a cached call).
+    traceparent: str | None = None
+    #: Names the case for a target that wants to label its own telemetry without
+    #: parsing the trace id out of the header.
+    run_id: str | None = None
+    case_id: str | None = None
+
+    def correlation_headers(self) -> dict[str, str]:
+        """The headers that tie a call to the case that caused it.
+
+        Kept in one place so every transport sends the same three, and so none of
+        them can be half-implemented: a connector that sends ``traceparent`` but
+        not the case id still correlates, while one that sends neither silently
+        turns an instrumented target into an ``L0`` one.
+        """
+        headers: dict[str, str] = {}
+        if self.traceparent:
+            headers["traceparent"] = self.traceparent
+        if self.run_id:
+            headers["tracelab-run-id"] = self.run_id
+        if self.case_id:
+            headers["tracelab-case-id"] = self.case_id
+        return headers
 
 
 @dataclass

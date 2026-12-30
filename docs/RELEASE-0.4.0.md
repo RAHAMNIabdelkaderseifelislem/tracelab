@@ -19,7 +19,7 @@ merges first, the branch is rebased rather than re-derived.
 | --- | --- | --- | --- |
 | 1 | OTLP/HTTP trace ingestion at `/v1/ingest/otlp/v1/traces`, JSON and protobuf, gzip tolerated | PR-M19-10, §4.4 | **done** |
 | 2 | A **versioned** mapping of OpenTelemetry GenAI attributes onto TraceLab's fields, which keeps every attribute it does not understand | PR-M19-10 | **done** |
-| 3 | W3C `traceparent` on every test request, so a target's spans join the case that caused them | PR-M19-10, PR-M19-13 | open |
+| 3 | W3C `traceparent` on every test request, so a target's spans join the case that caused them | PR-M19-10, PR-M19-13 | **done** |
 | 4 | Instrumentation examples for plain Python and for LangGraph | PR-M19-21 | open |
 | 5 | Span kinds: agent, model, tool, retrieval, memory, guardrail, handoff | PR-M19-15 | **done** |
 | 6 | An architecture graph built from **observed** spans, compared with the declared components: missing, unexpected, never exercised | PR-M19-14, PR-M19-16 | open |
@@ -37,6 +37,12 @@ agent, in tests that fail if the behaviour regresses:
    pretending otherwise.
 3. **A missing span is reported as a coverage gap** — a declared component that
    produced no span in the run is named in the report, not silently omitted.
+
+Status: 1 and 2 hold for a synthetic target
+(`tests/integration/test_span_join.py::test_an_uninstrumented_target_still_works_and_is_labelled_l0`
+and `…::test_spans_arriving_after_the_response_lift_the_case_to_l2`) but **not yet
+for the demo agent**, because the demo agent does not emit spans until stage 4.
+3 is stage 3. Nothing here is claimed as met.
 
 ## Decisions taken at the start of the release
 
@@ -71,4 +77,5 @@ Recorded as decisions rather than omissions, in the style of `RELEASE-0.3.0.md`.
 | Stage | What landed | Evidence |
 | --- | --- | --- |
 | 1 | branch cut, tracker written | this document |
+| 2 | `core/traceparent.py`, `runs/evidence.py`, correlation headers on both transports, `run_cases.trace_id` written per case, levels derived from observed spans, migration `0006` (index on `trace_id`) | SQLite **419 passed / 148 skipped**; PostgreSQL: every file green (`tests/unit` 245, plus 308 integration items across 13 files — the single-process run still cannot complete here, see the note in `RELEASE-0.3.0.md`); `tracelab-db check` 18 tables on both engines |
 | 1 | `telemetry/otlp.py` (OTLP/JSON + OTLP/protobuf + gzip), `telemetry/semconv.py` (mapping 1.0.0), `POST /v1/ingest/otlp/v1/traces`, span kinds `memory`/`guardrail`/`handoff` plus product aliases, migration `0005` (`spans.attributes_meta`, widened `type_valid`) | SQLite **396 passed / 144 skipped**; the new files on PostgreSQL **51 passed**; `tracelab-db check` 18 tables upgrade/downgrade on both engines; 25 unit tests including a field-by-field comparison of the two encodings |

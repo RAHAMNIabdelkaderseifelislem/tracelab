@@ -446,7 +446,12 @@ class RunCase(Base):
     cost_usd: Mapped[float | None] = mapped_column(Numeric(16, 8), nullable=True)
     error_class: Mapped[str | None] = mapped_column(String(48), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: The trace id this case sent as ``traceparent`` (v0.4.0). Declared in
+    #: migration 0002 and unused until now: it is what any span the target records
+    #: for this trace joins on, which is what turns "the reply mentioned a tool
+    #: call" into "here is the span where the tool ran". Indexed because the join
+    #: is a lookup by trace id, once per case, on every run report.
+    trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     started_at = timestamp_column(nullable=True)
     finished_at = timestamp_column(nullable=True)
     created_at = timestamp_column(server_default=func.now(), nullable=False)

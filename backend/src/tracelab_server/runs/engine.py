@@ -45,6 +45,7 @@ from tracelab_core.ids import new_id
 from tracelab_server import connectors
 from tracelab_server.config import get_settings
 from tracelab_server.connectors.base import ConnectorError, ConnectorRequest, ConnectorResult
+from tracelab_server.core import traceparent as traceparent_module
 from tracelab_server.core.errors import ApiError, forbidden, invalid_payload, not_found
 from tracelab_server.credentials.service import CredentialError
 from tracelab_server.datasets import service as dataset_service
@@ -62,6 +63,7 @@ from tracelab_server.db.session import session_scope
 from tracelab_server.evaluation import judge as judge_module
 from tracelab_server.evaluation import metrics as metrics_module
 from tracelab_server.evaluation import service as scoring
+from tracelab_server.runs import evidence
 from tracelab_server.targets import service as target_service
 from tracelab_server.targets.service import TargetSnapshot
 from tracelab_server.tenancy.service import AuthContext
@@ -450,6 +452,15 @@ def execute(run_id: str) -> None:
             case.finished_at = datetime.now(UTC)
         run_row.level = level_seen
         run_row.finished_at = datetime.now(UTC)
+        session.flush()
+        # The stored level is what the replies revealed *plus* any span that had
+        # already arrived. It is a snapshot: `to_wire` recomputes from the spans
+        # table, because exporters batch and evidence that lands a second later is
+        # still evidence about the same case.
+        finished_cases = list(
+            session.scalars(select(RunCase).where(RunCase.run_id == run_id_local))
+        )
+        run_row.level = str(evidence.run_evidence(session, finished_cases)["level"])
     logger.info(
         "run %s finished status=%s cases=%s level=%s",
         run_id_local,
@@ -514,6 +525,10 @@ def _run_one_case(
     attempt = 0
     result: ConnectorResult | None = None
     failure: ConnectorError | None = None
+    #: One trace id per case, reused across attempts, so a retry's spans still
+    #: join the case that caused them — the case is what the user cares about, and
+    #: three attempts are three pieces of evidence about the same question.
+    trace_id, parent_id = traceparent_module.new_ids()
     while attempt <= retries:
         if attempt > 0:
             stop = stop_check()
@@ -534,6 +549,9 @@ def _run_one_case(
                     secret=secret,
                     timeout_ms=snapshot.timeout_ms,
                     tags=tags,
+                    traceparent=traceparent_module.format_traceparent(trace_id, parent_id),
+                    run_id=run_id,
+                    case_id=case_id,
                 ),
             )
             failure = None
@@ -550,6 +568,9 @@ def _run_one_case(
             return None
         run_row = session.get(Run, run_id)
         case.attempt = attempt
+        # Recorded even when the call failed: a target that errored still traced
+        # the error, and those spans are the most interesting ones in the run.
+        case.trace_id = trace_id
         case.finished_at = datetime.now(UTC)
         if result is not None:
             case.status = "succeeded"
@@ -686,10 +707,16 @@ def to_wire(session: Session, run: Run) -> dict[str, Any]:
 
     target_version = session.get(TargetVersion, run.target_version_id)
     dataset_version = session.get(DatasetVersion, run.dataset_version_id)
+    # Derived on read, not frozen: an exporter that delivers spans after the run
+    # finished is still describing the same run, and a stored level would report
+    # `L0` for a target that is in fact fully instrumented.
+    cases = list(session.scalars(select(RunCase).where(RunCase.run_id == run.id)))
+    evidence_summary = evidence.run_evidence(session, cases)
     return {
         "id": run.id,
         "status": run.status,
-        "level": run.level,
+        "level": evidence_summary["level"],
+        "evidence": evidence_summary,
         "metrics": run.metrics,
         "totalCases": run.total_cases,
         "completedCases": run.completed_cases,
