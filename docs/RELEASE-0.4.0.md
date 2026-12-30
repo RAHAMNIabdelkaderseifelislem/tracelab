@@ -23,7 +23,7 @@ merges first, the branch is rebased rather than re-derived.
 | 4 | Instrumentation examples for plain Python and for LangGraph | PR-M19-21 | **done** — `examples/demo-agent` (stdlib sender, JSON) and `examples/langgraph-agent` (real SDK exporter, protobuf), each with its full graph asserted end to end |
 | 5 | Span kinds: agent, model, tool, retrieval, memory, guardrail, handoff | PR-M19-15 | **done** |
 | 6 | An architecture graph built from **observed** spans, compared with the declared components: missing, unexpected, never exercised | PR-M19-14, PR-M19-16 | **done** |
-| 7 | Dashboard: graph view, waterfall, span inspector with redacted input and output | PR-M15, §9.5 | open |
+| 7 | Dashboard: graph view, waterfall, span inspector with redacted input and output | PR-M15, §9.5 | **done** — `/runs/[id]` renders the declared-vs-observed graph with gap states; the trace page's waterfall selects a span into an inspector showing stored (redaction-applied-at-ingest) input/output and attributes |
 
 ## Release acceptance criteria
 
@@ -72,7 +72,14 @@ Evidence (this branch): SQLite suite green including the new
 `test_runs_api.py` 30, `test_ingest_and_query.py` 22; quickstart 5/5 consecutive
 passes at concurrency 3 (44–53 s), each printing `4 observed of 4 declared, 18 spans`.
 
-Stage 5 (the dashboard) is what remains.
+Stage 5 (the dashboard) is also done: `apps/web/app/runs/[id]` draws the
+architecture graph (missing / never-exercised / unexpected nodes and unobserved
+edges are visually distinct, with the API's reasons listed beside it), and
+`app/traces/[id]` gained an interactive waterfall whose span inspector shows the
+span's stored input/output, attributes and mapping metadata. Verified by
+typecheck plus server-rendering both components against a real quickstart run's
+API payloads (complete graph, and a synthetic all-gaps report); `next build`
+completion in the sandbox remains unverified for the known environment reason.
 
 ## Decisions taken at the start of the release
 

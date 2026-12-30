@@ -33,6 +33,13 @@ specification requirement it satisfies.
   real OpenTelemetry SDK exporter (protobuf) — each with a span tree that has exactly
   the shape its declared architecture claims, and each asserted end to end. Off by
   default; `TRACELAB_OTLP_URL` turns them on.
+- **Dashboard tracing views**: a run page (`/runs`, `/runs/{id}`) with the
+  declared-vs-observed architecture graph — missing, never-exercised and unexpected
+  components and unobserved edges drawn distinctly, with the report's reasons beside
+  the graph — and an interactive trace waterfall whose span inspector shows the
+  span's stored input/output (redaction is applied at ingest, server-side), its
+  attributes, and its component identity. Span serialization now carries
+  `componentId` when a span declared one.
 - **Slow-transaction logging** (`tracelab.db`): a transaction that holds SQLite's
   single write lock for over a second logs how long and which frame opened it,
   because that lock is what every other writer is waiting on.

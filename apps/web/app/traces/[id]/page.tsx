@@ -5,34 +5,19 @@ import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { getTrace } from '@/lib/api';
 import { fmtMs, fmtNum, fmtTime, fmtUsd } from '@/lib/format';
-import type { Span } from '@/lib/types';
+import { Waterfall } from './Waterfall';
 
 export const dynamic = 'force-dynamic';
 
-const TYPE_COLOR: Record<string, string> = {
-  llm: 'bg-chart-1/80',
-  tool: 'bg-chart-2/80',
-  retriever: 'bg-chart-3/80',
-  agent: 'bg-chart-4/80',
-  chain: 'bg-chart-5/80',
-  embedding: 'bg-chart-2/60',
-  event: 'bg-muted-foreground/60',
-};
-
-function depthOf(span: Span, byId: Map<string, Span>): number {
-  let depth = 0;
-  let cursor: Span | undefined = span;
-  const seen = new Set<string>();
-  while (cursor?.parentId && !seen.has(cursor.parentId)) {
-    seen.add(cursor.parentId);
-    cursor = byId.get(cursor.parentId);
-    if (cursor) depth += 1;
-  }
-  return depth;
-}
-
-export default async function TraceDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function TraceDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ span?: string }>;
+}) {
   const { id } = await params;
+  const { span: initialSpanId } = await searchParams;
   const { data, demo } = await getTrace(id);
 
   if (!data) {
@@ -49,7 +34,6 @@ export default async function TraceDetailPage({ params }: { params: Promise<{ id
   }
 
   const { trace, scores } = data;
-  const byId = new Map(trace.spans.map((span) => [span.id, span]));
   const starts = trace.spans.map((span) => Date.parse(span.startTime)).filter(Number.isFinite);
   const ends = trace.spans
     .map((span) => Date.parse(span.endTime ?? span.startTime))
@@ -96,77 +80,11 @@ export default async function TraceDetailPage({ params }: { params: Promise<{ id
         />
       </div>
 
-      <Card className="overflow-hidden">
-        <div className="flex items-center justify-between border-b border-border/60 px-4 py-3">
-          <h2 className="text-sm font-medium">Waterfall</h2>
-          <span className="font-mono text-xs text-muted-foreground">
-            0 → {fmtMs(traceEnd - traceStart)}
-          </span>
-        </div>
-        <ol className="divide-y divide-border/40">
-          {trace.spans.map((span) => {
-            const start = Date.parse(span.startTime);
-            const end = Date.parse(span.endTime ?? span.startTime);
-            const left = Math.max(0, ((start - traceStart) / total) * 100);
-            const width = Math.min(100 - left, Math.max(0.6, ((end - start) / total) * 100));
-            const depth = depthOf(span, byId);
-            return (
-              <li key={span.id} className="px-4 py-2.5">
-                <div className="flex items-baseline justify-between gap-3">
-                  <div
-                    className="flex min-w-0 items-center gap-2"
-                    style={{ paddingLeft: `${depth * 14}px` }}
-                  >
-                    <span
-                      className={
-                        span.status === 'error'
-                          ? 'size-1.5 shrink-0 rounded-full bg-rose-400'
-                          : 'size-1.5 shrink-0 rounded-full bg-emerald-400'
-                      }
-                      aria-hidden
-                    />
-                    <span className="truncate text-sm font-medium">{span.name}</span>
-                    <Badge variant="muted">{span.type}</Badge>
-                    {span.model ? (
-                      <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
-                        {span.model}
-                      </span>
-                    ) : null}
-                  </div>
-                  <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                    {fmtMs(end - start)}
-                    {span.costUsd ? ` · ${fmtUsd(span.costUsd)}` : ''}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-2 w-full rounded-full bg-muted/60">
-                  <div
-                    className={`h-2 rounded-full ${
-                      span.status === 'error'
-                        ? 'bg-rose-400/80'
-                        : (TYPE_COLOR[span.type] ?? 'bg-primary/70')
-                    }`}
-                    style={{ marginLeft: `${left}%`, width: `${width}%` }}
-                    title={`${span.name} · ${fmtMs(end - start)} at +${fmtMs(start - traceStart)}`}
-                  />
-                </div>
-                {span.usage ? (
-                  <p className="mt-1 pl-1 text-[11px] text-muted-foreground">
-                    tokens {fmtNum(span.usage.input ?? 0)} in / {fmtNum(span.usage.output ?? 0)} out
-                    {span.costUsd ? ` · ${fmtUsd(span.costUsd)}` : ''}
-                    {span.model ? ` · ${span.model}` : ''}
-                  </p>
-                ) : null}
-                {span.error ? (
-                  <p className="mt-1 rounded border border-rose-500/30 bg-rose-500/10 px-2 py-1 font-mono text-[11px] text-rose-200">
-                    {span.error.type ? `${span.error.type}: ` : ''}
-                    {span.error.message}
-                  </p>
-                ) : null}
-              </li>
-            );
-          })}
-        </ol>
-      </Card>
+      <Waterfall
+        spans={trace.spans}
+        traceTimestamp={trace.timestamp}
+        initialSpanId={initialSpanId ?? null}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

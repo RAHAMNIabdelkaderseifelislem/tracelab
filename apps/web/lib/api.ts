@@ -12,7 +12,15 @@ import {
   demoTraceDetailError,
   demoTraceList,
 } from './demo';
-import type { ProjectStats, Score, TraceDetail, TraceListItem } from './types';
+import type {
+  ArchitectureReport,
+  ProjectStats,
+  RunCaseItem,
+  RunDetail,
+  Score,
+  TraceDetail,
+  TraceListItem,
+} from './types';
 
 const API_URL = (
   process.env.TRACELAB_API_URL ??
@@ -97,4 +105,40 @@ export async function getTrace(
     return { data: { trace: demoTraceDetailError, scores: [] }, demo: true };
   }
   return { data: null, demo: true };
+}
+
+/**
+ * Run reads (detail, cases, architecture). Unlike the trace reads above these
+ * have no demo fallback: a run is a record of evidence, and inventing one —
+ * above all an architecture graph — would be showing the user a finding nobody
+ * made. Demo mode and API failures both surface as `null`, and the pages say
+ * so plainly.
+ */
+export async function getRun(id: string): Promise<RunDetail | null> {
+  return request<RunDetail>(
+    `/v1/runs/${encodeURIComponent(id)}?projectId=${encodeURIComponent(PROJECT_ID)}`,
+  );
+}
+
+export async function getRunCases(id: string): Promise<RunCaseItem[]> {
+  const data = await request<{ items: RunCaseItem[] }>(
+    `/v1/runs/${encodeURIComponent(id)}/cases?projectId=${encodeURIComponent(PROJECT_ID)}&limit=200`,
+  );
+  return data?.items ?? [];
+}
+
+export async function getRunArchitecture(
+  id: string,
+): Promise<FetchResult<ArchitectureReport | null>> {
+  const data = await request<ArchitectureReport>(
+    `/v1/runs/${encodeURIComponent(id)}/architecture?projectId=${encodeURIComponent(PROJECT_ID)}&history=10`,
+  );
+  return { data, demo: false };
+}
+
+export async function getRuns(limit = 20): Promise<FetchResult<RunDetail[]>> {
+  const data = await request<{ items: RunDetail[] }>(
+    `/v1/runs?projectId=${encodeURIComponent(PROJECT_ID)}&limit=${limit}`,
+  );
+  return data ? { data: data.items, demo: false } : { data: [], demo: true };
 }

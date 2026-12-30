@@ -107,6 +107,10 @@ def serialize_span(row: Span) -> dict[str, Any]:
             "parentId": row.parent_id,
             "name": row.name,
             "type": row.type,
+            # The graph identity the span declared (migration 0007); pruned when
+            # absent, so a span from an SDK that never named its component simply
+            # has no componentId rather than a fabricated one.
+            "componentId": row.component_id,
             "startTime": to_iso(row.start_time),
             "endTime": to_iso(row.end_time) if row.end_time else None,
             "durationMs": float(row.duration_ms) if row.duration_ms is not None else None,
