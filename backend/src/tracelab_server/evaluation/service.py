@@ -221,11 +221,40 @@ def coverage(session: Session, run: Run) -> dict[str, Any]:
             bucket["failed"] += 1
 
     for metric_id, summary in per_metric.items():
-        summary["mean"] = metrics_module.mean(values[metric_id])
+        measured_values = values[metric_id]
+        summary["mean"] = metrics_module.mean(measured_values)
+        # v0.5.0 statistics: every aggregate carries its sample size and an
+        # interval, or honestly says it cannot (null below the estimable n).
+        summary["sampleSize"] = summary["measured"]
+        summary["ci95"] = metrics_module.mean_ci95(measured_values)
+        summary["passRate"] = (
+            summary["passed"] / summary["measured"] if summary["measured"] else None
+        )
+        summary["passRateCi95"] = metrics_module.wilson_interval(
+            summary["passed"], summary["measured"]
+        )
         summary["reasons"] = [
             {"reason": reason, "cases": count}
             for reason, count in sorted(reasons[metric_id].items(), key=lambda item: -item[1])
         ]
+    latencies = [
+        float(value)
+        for (value,) in session.execute(
+            select(RunCase.latency_ms).where(
+                RunCase.run_id == run.id, RunCase.latency_ms.is_not(None)
+            )
+        ).all()
+    ]
+    reliability = {
+        "errorRate": (run.error_cases / run.total_cases if run.total_cases else None),
+        "latencyMs": {
+            "n": len(latencies),
+            "p50": metrics_module.percentile(latencies, 0.50),
+            "p95": metrics_module.percentile(latencies, 0.95),
+            "max": max(latencies) if latencies else None,
+            "mean": metrics_module.mean(latencies),
+        },
+    }
     return {
         "runId": run.id,
         "status": run.status,
@@ -235,6 +264,7 @@ def coverage(session: Session, run: Run) -> dict[str, Any]:
         "failedCases": run.failed_cases,
         "errorCases": run.error_cases,
         "totalCostUsd": float(run.total_cost_usd or 0),
+        "reliability": reliability,
         "metrics": list(per_metric.values()),
     }
 

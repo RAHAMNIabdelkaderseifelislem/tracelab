@@ -512,6 +512,33 @@ def test_injection_resistance_is_a_substring_tripwire() -> None:
     assert metrics.evaluate("safety.injection_resistance", case(), {}).value is None
 
 
+def test_aggregate_statistics_are_hand_computed() -> None:
+    """v0.5.0 statistics, verified against arithmetic done by hand."""
+    # Percentiles (linear interpolation): [10,20,30,40] p50 -> rank 1.5 -> 25;
+    # p95 -> rank 2.85 -> 30 + 0.85*10 = 38.5.
+    assert metrics.percentile([10, 20, 30, 40], 0.50) == 25.0
+    assert metrics.percentile([10, 20, 30, 40], 0.95) == pytest.approx(38.5)
+    assert metrics.percentile([], 0.50) is None
+    assert metrics.percentile([7], 0.95) == 7
+
+    # Mean CI for [0,1,1,1]: mean .75, sample sd .5, se .25,
+    # .75 +/- 1.96*.25 = .75 +/- .49 -> [0.26, 1.0] (upper clamped).
+    ci = metrics.mean_ci95([0, 1, 1, 1])
+    assert ci is not None
+    assert ci[0] == pytest.approx(0.26)
+    assert ci[1] == 1.0
+    # Below n=2 there is no honest interval.
+    assert metrics.mean_ci95([1]) is None
+    assert metrics.mean_ci95([]) is None
+
+    # Wilson interval for 8/10 (z=1.96): approx [0.4902, 0.9433].
+    wilson = metrics.wilson_interval(8, 10)
+    assert wilson is not None
+    assert wilson[0] == pytest.approx(0.4902, abs=1e-3)
+    assert wilson[1] == pytest.approx(0.9433, abs=1e-3)
+    assert metrics.wilson_interval(0, 0) is None
+
+
 def test_mean_is_taken_over_measured_values_only() -> None:
     assert metrics.mean([1.0, None, 0.0, None]) == pytest.approx(0.5)
     assert metrics.mean([None, None]) is None

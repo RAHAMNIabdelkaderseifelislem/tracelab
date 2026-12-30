@@ -1304,6 +1304,52 @@ def mean(values: list[float]) -> float | None:
     return math.fsum(measured) / len(measured)
 
 
+def mean_ci95(values: list[float]) -> list[float] | None:
+    """95% normal-approximation interval for a mean of measured values.
+
+    ``None`` below n=2: a single observation has no honest variance estimate,
+    and inventing one (``[mean, mean]``) would dress a point as a range.
+    Clamped to the score range [0, 1].
+    """
+    measured = [value for value in values if value is not None]
+    n = len(measured)
+    if n < 2:
+        return None
+    centre = math.fsum(measured) / n
+    variance = math.fsum((value - centre) ** 2 for value in measured) / (n - 1)
+    margin = 1.96 * math.sqrt(variance / n)
+    return [max(0.0, centre - margin), min(1.0, centre + margin)]
+
+
+def wilson_interval(passed: int, total: int) -> list[float] | None:
+    """Wilson score interval for a pass rate — sane at small n, unlike the
+    normal approximation which collapses near 0 and 1 exactly where pass
+    rates live. ``None`` when nothing was measured."""
+    if total <= 0:
+        return None
+    z = 1.96
+    p = passed / total
+    denom = 1.0 + z * z / total
+    centre = (p + z * z / (2 * total)) / denom
+    half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / denom
+    return [max(0.0, centre - half), min(1.0, centre + half)]
+
+
+def percentile(values: list[float], q: float) -> float | None:
+    """Linear-interpolation percentile (the numpy default method).
+    ``None`` for no values; the value itself for one."""
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    if len(ordered) == 1:
+        return ordered[0]
+    rank = min(max(q, 0.0), 1.0) * (len(ordered) - 1)
+    lower = math.floor(rank)
+    upper = min(lower + 1, len(ordered) - 1)
+    fraction = rank - lower
+    return ordered[lower] + fraction * (ordered[upper] - ordered[lower])
+
+
 def spec_fingerprint(spec: MetricSpec) -> str:
     """A fingerprint of a metric's identity *and* its implementation.
 

@@ -94,8 +94,26 @@ export interface CoverageRow {
   failed: number;
   unavailable: number;
   mean: number | null;
+  /** Measured sample behind the mean (equals `measured`). */
+  sampleSize?: number;
+  /** 95% interval for the mean; absent/null below n=2. */
+  ci95?: [number, number] | null;
+  passRate?: number | null;
+  /** Wilson 95% interval for the pass rate. */
+  passRateCi95?: [number, number] | null;
   threshold: number | null;
   reasons: { reason: string; count: number }[];
+}
+
+export interface ReliabilityStats {
+  errorRate: number | null;
+  latencyMs: {
+    n: number;
+    p50: number | null;
+    p95: number | null;
+    max: number | null;
+    mean: number | null;
+  };
 }
 
 export interface RunDetail {
@@ -109,6 +127,7 @@ export interface RunDetail {
   totalCostUsd: number;
   metrics: string[];
   coverage: { metrics: CoverageRow[] };
+  reliability?: ReliabilityStats;
   warning: string | null;
   confirmedSideEffects: boolean;
   startedAt: string | null;

@@ -118,6 +118,7 @@ def get_run(run_id: str, session: DbSession, auth: Auth) -> dict[str, Any]:
     run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
     body = engine.to_wire(session, run)
     body["coverage"] = scoring.coverage(session, run)
+    body["reliability"] = body["coverage"].get("reliability")
     return body
 
 
