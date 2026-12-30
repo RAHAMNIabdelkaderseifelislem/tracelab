@@ -92,6 +92,23 @@ observed). The report must say "a retriever component" unless the metric names
 a specific component id in its params. Precision here is the whole point of
 the release.
 
+## Roadmap scope items assessed (not exit criteria)
+
+- **M05 price-book versioning — deferred, deliberately.** The book is a
+  process-local dict (`shared/src/tracelab_core/cost.py`); spans record the priced
+  `costUsd` but not which book version produced it, and `reprice_trace` recomputes
+  from the current book. Proper versioning needs a migration (a pricing version on
+  the span) plus SDK/server book negotiation — a design decision, not a patch, and
+  none of the six exit criteria depend on it. Unknown-model `null` (criterion 4)
+  is unaffected.
+- **M06 percentiles — satisfied at project level.** `/v1/stats` reports p50/p95
+  latency over the window (v0.1 parity). Run coverage reports measured-only means;
+  per-run percentiles are not in the exit criteria and nothing here pretends
+  otherwise.
+- **M07 retrieval provenance — present where it is scored.** Judge scores stamp
+  provider/model/rubric provenance; retrieval metrics carry their counts in the
+  reason text (`3/5 retrieved document(s) were relevant`).
+
 ## Decisions
 
 - **Gate in one place, reason names requirement + actuality.** Per-metric
@@ -114,3 +131,4 @@ the release.
 | 1 | Central level/context gate (`metrics.gate`), judge-path gating, `tools.forbidden` honesty fix, `METRIC_VERSION` 1.1.0, run-wire `metricVersion`, coverage version provenance | unit 259 passed; SQLite runs+demo green; PostgreSQL 61 passed across runs_api + metric units |
 | 2a | `evidence` declaration on every `MetricSpec` (closed set, import-time guard), exposed in `describe()`, added to the pinning fingerprint | `test_metrics` + `test_retrieval_and_pinning` 32 passed; `test_dataset_features_api` (pinning) green; ruff clean |
 | 2b | `EVIDENCE_COMPONENT_KINDS` + `metrics_unlocked_by`; architecture `unlocks` on declared and observed rows; coverage reasons name unobserved declared components | `test_architecture_api` 6 passed incl. new criterion-5 test (SQLite) and green on PostgreSQL with `test_runs_api` (42 passed); unit architecture+metrics 29 passed |
+| 2b+ | Close-out: web `unlocks` in types + graph tooltips; scope assessment (price-book versioning deferred with rationale); changelog | `tsc --noEmit` clean; full SQLite suite 442 passed / 156 skipped (langgraph file excluded for sandbox memory, green standalone) |

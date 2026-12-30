@@ -178,6 +178,8 @@ export interface ArchitectureComponent {
   observed?: boolean;
   inferred?: boolean;
   reason?: string;
+  /** Catalog metrics whose evidence a component of this kind produces (v0.5.0). */
+  unlocks?: string[];
 }
 
 export interface ArchitectureEdge {

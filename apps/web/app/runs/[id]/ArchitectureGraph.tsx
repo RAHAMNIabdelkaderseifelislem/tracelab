@@ -22,6 +22,7 @@ interface GraphNode {
   name: string | null;
   spanCount: number;
   state: NodeState;
+  unlocks: string[];
 }
 
 const KIND_FILL: Record<string, string> = {
@@ -51,6 +52,7 @@ function buildNodes(report: ArchitectureReport): {
       kind: component.kind,
       name: component.name,
       spanCount: component.spanCount,
+      unlocks: component.unlocks ?? [],
       state: component.observed
         ? 'ok'
         : neverIds.has(component.id)
@@ -67,6 +69,7 @@ function buildNodes(report: ArchitectureReport): {
         kind: component.kind,
         name: component.name ?? component.id,
         spanCount: component.spanCount,
+        unlocks: component.unlocks ?? [],
         state: 'unexpected',
       });
     }
@@ -235,7 +238,7 @@ export function ArchitectureGraph({ report }: { report: ArchitectureReport }) {
                   stroke,
                 }}
               >
-                <title>{`${node.id} (${node.kind ?? 'kind not declared'}) — ${node.spanCount} span(s)${node.state === 'missing' ? ', never observed' : node.state === 'never' ? ', not exercised in this run' : node.state === 'unexpected' ? ', not declared' : ''}`}</title>
+                <title>{`${node.id} (${node.kind ?? 'kind not declared'}) — ${node.spanCount} span(s)${node.state === 'missing' ? ', never observed' : node.state === 'never' ? ', not exercised in this run' : node.state === 'unexpected' ? ', not declared' : ''}${node.unlocks.length > 0 ? `; unlocks ${node.unlocks.join(', ')}` : ''}`}</title>
               </rect>
               <circle cx={x + 12} cy={y + NODE_H / 2} r={4} style={{ fill }} />
               <text

@@ -11,6 +11,22 @@ v0.4.0 — instrumented tracing (L1 and L2). In progress on
 join *test cases*; `docs/RELEASE-0.4.0.md` tracks every promised item against the
 specification requirement it satisfies.
 
+### Added (v0.5.0, stacked on v0.4.0 — `docs/RELEASE-0.5.0.md`)
+
+- **Declared metric requirements are enforced.** The catalog's `requires_level` /
+  `requires_context` are now gated centrally (`metrics.gate`): a metric below its
+  declared level — or with no retrieved documents where it needs them — is
+  *unavailable with that reason*, never zero and never a pass. This fixes
+  `tools.forbidden`, which scored a measured pass at L0 from absent evidence.
+  Judge metrics are gated before any judge call is paid for. `METRIC_VERSION`
+  1.0.0 → 1.1.0.
+- **Every metric declares its evidence** (`evidence` in `GET /v1/metrics`, closed
+  set, covered by the pinning fingerprint), and the architecture report lists per
+  component the metrics it `unlocks`. Coverage reasons for unavailable metrics now
+  name the declared producing component when it was unobserved in the run.
+- **Run reports quote their own catalog version**: `metricVersion` is top-level on
+  the run wire, and coverage reports the version the run used, not the live one.
+
 ### Added
 
 - **OTLP/HTTP trace ingestion** at `/v1/ingest/otlp/v1/traces`, JSON and protobuf
