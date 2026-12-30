@@ -21,6 +21,7 @@ the quickest way to check the wiring by eye before registering anything.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import time
@@ -70,7 +71,7 @@ def _flush() -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib name
+    def log_message(self, format: str, *args: Any) -> None:
         pass
 
     def _send(self, status: int, payload: dict[str, Any]) -> None:
@@ -91,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
             return {}
         return parsed if isinstance(parsed, dict) else {}
 
-    def do_GET(self) -> None:  # noqa: N802 - http.server's naming
+    def do_GET(self) -> None:
         if self.path.startswith("/health"):
             # Tracing is optional, so the example says which mode it is in
             # rather than leaving a user to guess why no spans arrived.
@@ -109,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(404, {"error": "not_found", "path": self.path})
 
-    def do_POST(self) -> None:  # noqa: N802 - http.server's naming
+    def do_POST(self) -> None:
         if not self.path.startswith("/run"):
             self._send(404, {"error": "not_found", "path": self.path})
             return
@@ -142,10 +143,8 @@ def main() -> None:
 
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"langgraph-agent listening on http://127.0.0.1:{server.server_address[1]}", flush=True)
-    try:
+    with contextlib.suppress(KeyboardInterrupt):  # pragma: no cover - interactive exit
         server.serve_forever()
-    except KeyboardInterrupt:  # pragma: no cover - interactive exit
-        pass
 
 
 if __name__ == "__main__":

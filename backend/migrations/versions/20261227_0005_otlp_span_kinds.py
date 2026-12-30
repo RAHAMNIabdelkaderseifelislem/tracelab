@@ -3,7 +3,7 @@
 Two changes, both forced by PR-M19-10/PR-M19-15:
 
 * ``spans.type`` gains ``memory``, ``guardrail`` and ``handoff``. The vocabulary in
-  v0.1–v0.3 covered the four things a traced chain does most of the time; an
+  v0.1-v0.3 covered the four things a traced chain does most of the time; an
   instrumented agent also stores memory lookups, guardrail decisions and agent
   handoffs, and a span that cannot say which of those it was is not worth
   collecting. The CHECK constraint is replaced rather than dropped: the point of

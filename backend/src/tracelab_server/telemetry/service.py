@@ -123,7 +123,11 @@ def serialize_span(row: Span) -> dict[str, Any]:
             "usage": row.usage,
             "costUsd": float(row.cost_usd) if row.cost_usd is not None else None,
             "attributes": row.attributes,
-            "attributesMeta": row.attributes_meta,
+            # Pruned by _prune when empty: spans that arrived over the generic
+            # ingest API carry no OTLP mapping metadata, and emitting {} for
+            # them would invent a field the TypeScript reference (and the
+            # parity golden) does not have — for no information.
+            "attributesMeta": row.attributes_meta or None,
             "error": row.error,
         }
     )

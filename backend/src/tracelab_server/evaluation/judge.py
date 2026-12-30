@@ -354,7 +354,9 @@ def judge(
     )
     try:
         if config.provider == "anthropic":
-            reply = _call_anthropic(config, prompt, api_key, timeout_ms)
+            # The gate above returns unavailable unless a key exists: anthropic
+            # is never keyless, so this is non-empty whenever it runs.
+            reply = _call_anthropic(config, prompt, api_key or "", timeout_ms)
         elif config.provider in OPENAI_COMPATIBLE_PROVIDERS:
             reply = _call_openai(config, prompt, api_key, timeout_ms)
         else:

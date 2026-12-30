@@ -47,6 +47,8 @@ EXPECTED_TABLES = {
     "run_cases",
     "case_scores",
     "evaluator_versions",
+    # v0.5.0 judge calibration labels.
+    "human_labels",
 }
 
 

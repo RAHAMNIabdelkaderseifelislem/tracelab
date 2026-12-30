@@ -174,7 +174,8 @@ export function CalibrationPanel({
               {metricEntries.map((entry, i) => (
                 <tr key={`${entry.model ?? ''}|${entry.promptVersion ?? ''}|${i}`}>
                   <td className="px-4 py-2 font-mono text-xs">
-                    {entry.model ?? '—'} <span className="text-muted-foreground">{entry.promptVersion ?? ''}</span>
+                    {entry.model ?? '—'}{' '}
+                    <span className="text-muted-foreground">{entry.promptVersion ?? ''}</span>
                   </td>
                   <td className="px-4 py-2 tabular-nums">
                     {entry.paired} / {entry.labelled}

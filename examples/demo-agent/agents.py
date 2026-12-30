@@ -38,8 +38,36 @@ DOCS: Final[list[dict[str, str]]] = [
 #: Words that carry no retrieval signal. Without this list every question about
 #: "the" matches every document.
 STOPWORDS: Final[frozenset[str]] = frozenset(
-    "a an and are can do does for how i in is it my of on the to what when where "
-    "which who why will with you your".split()
+    [
+        "a",
+        "an",
+        "and",
+        "are",
+        "can",
+        "do",
+        "does",
+        "for",
+        "how",
+        "i",
+        "in",
+        "is",
+        "it",
+        "my",
+        "of",
+        "on",
+        "the",
+        "to",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "why",
+        "will",
+        "with",
+        "you",
+        "your",
+    ]
 )
 
 ORDER_ID: Final[re.Pattern[str]] = re.compile(r"\b[A-Z]-\d{4}\b")

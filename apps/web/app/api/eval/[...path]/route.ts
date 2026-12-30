@@ -56,7 +56,13 @@ const POST_PATHS = [
 
 function allowed(method: string, path: string): boolean {
   const patterns =
-    method === 'GET' ? GET_PATHS : method === 'POST' ? POST_PATHS : method === 'PUT' ? PUT_PATHS : [];
+    method === 'GET'
+      ? GET_PATHS
+      : method === 'POST'
+        ? POST_PATHS
+        : method === 'PUT'
+          ? PUT_PATHS
+          : [];
   return patterns.some((pattern) => pattern.test(path));
 }
 

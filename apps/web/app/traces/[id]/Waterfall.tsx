@@ -10,7 +10,7 @@
  * sees, and never claims to un-redact, the originals. Fields a span did not
  * record are shown as such rather than filled in.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -59,9 +59,7 @@ export function Waterfall({
 
   const { traceStart, total } = useMemo(() => {
     const starts = spans.map((s) => Date.parse(s.startTime)).filter(Number.isFinite);
-    const ends = spans
-      .map((s) => Date.parse(s.endTime ?? s.startTime))
-      .filter(Number.isFinite);
+    const ends = spans.map((s) => Date.parse(s.endTime ?? s.startTime)).filter(Number.isFinite);
     const start = starts.length > 0 ? Math.min(...starts) : Date.parse(traceTimestamp);
     const end = ends.length > 0 ? Math.max(...ends) : start;
     return { traceStart: start, total: Math.max(1, end - start) };
@@ -73,8 +71,8 @@ export function Waterfall({
     return (
       <Card className="p-8 text-center">
         <p className="text-sm text-muted-foreground">
-          This trace has no spans — the call was not instrumented, so there is no waterfall to
-          draw and the case stays at level L0.
+          This trace has no spans — the call was not instrumented, so there is no waterfall to draw
+          and the case stays at level L0.
         </p>
       </Card>
     );
@@ -216,7 +214,9 @@ function SpanInspector({
           <>
             <Separator />
             <div>
-              <p className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Error</p>
+              <p className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">
+                Error
+              </p>
               <p className="rounded border border-rose-500/30 bg-rose-500/10 px-2 py-1 font-mono text-[11px] text-rose-200">
                 {span.error.type ? `${span.error.type}: ` : ''}
                 {span.error.message}
@@ -230,8 +230,8 @@ function SpanInspector({
         <Separator />
         <PayloadBlock label="Output" value={span.output} />
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          Shown as stored. When server redaction is enabled, secret-looking values were replaced
-          at ingest — this view never has access to the originals.
+          Shown as stored. When server redaction is enabled, secret-looking values were replaced at
+          ingest — this view never has access to the originals.
         </p>
 
         <Separator />
@@ -244,7 +244,10 @@ function SpanInspector({
           ) : (
             <dl className="divide-y divide-border/40 rounded-md border border-border/60">
               {attributes.map(([key, value]) => (
-                <div key={key} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2 px-2 py-1.5">
+                <div
+                  key={key}
+                  className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2 px-2 py-1.5"
+                >
                   <dt className="truncate font-mono text-[11px] text-muted-foreground" title={key}>
                     {key}
                   </dt>

@@ -188,7 +188,9 @@ export function ArchitectureGraph({ report }: { report: ArchitectureReport }) {
                 strokeWidth={edge.observed ? 1.6 : 1.2}
                 strokeDasharray={edge.observed ? undefined : '5 4'}
                 style={{
-                  stroke: edge.observed ? 'var(--color-muted-foreground)' : 'var(--color-destructive)',
+                  stroke: edge.observed
+                    ? 'var(--color-muted-foreground)'
+                    : 'var(--color-destructive)',
                   opacity: edge.observed ? 0.75 : 0.9,
                 }}
               >
@@ -250,7 +252,12 @@ export function ArchitectureGraph({ report }: { report: ArchitectureReport }) {
               >
                 {truncate(node.name ?? node.id, 20)}
               </text>
-              <text x={x + 22} y={y + 34} fontSize="10" style={{ fill: 'var(--color-muted-foreground)' }}>
+              <text
+                x={x + 22}
+                y={y + 34}
+                fontSize="10"
+                style={{ fill: 'var(--color-muted-foreground)' }}
+              >
                 {node.kind ?? '—'} · {node.spanCount} span{node.spanCount === 1 ? '' : 's'}
                 {node.state === 'unexpected' ? ' · not declared' : ''}
               </text>
@@ -264,13 +271,22 @@ export function ArchitectureGraph({ report }: { report: ArchitectureReport }) {
           <span aria-hidden>■</span> declared and observed
         </li>
         <li>
-          <span aria-hidden className="text-destructive">■</span> missing — declared, never observed
+          <span aria-hidden className="text-destructive">
+            ■
+          </span>{' '}
+          missing — declared, never observed
         </li>
         <li>
-          <span aria-hidden style={{ color: 'var(--color-chart-4)' }}>■</span> never exercised in this run
+          <span aria-hidden style={{ color: 'var(--color-chart-4)' }}>
+            ■
+          </span>{' '}
+          never exercised in this run
         </li>
         <li>
-          <span aria-hidden style={{ color: 'var(--color-chart-5)' }}>■</span> observed, not declared
+          <span aria-hidden style={{ color: 'var(--color-chart-5)' }}>
+            ■
+          </span>{' '}
+          observed, not declared
         </li>
         <li>┄ dashed edge — declared, never fired</li>
       </ul>

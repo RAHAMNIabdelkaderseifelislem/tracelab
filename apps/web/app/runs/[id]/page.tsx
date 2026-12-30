@@ -48,9 +48,13 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
     return (
       <Card className="p-8 text-center">
         <p className="text-sm text-muted-foreground">
-          {apiConfigured
-            ? <>No run <span className="font-mono">{id}</span> in this project.</>
-            : 'Runs need a configured API — set TRACELAB_API_URL (see lib/api.ts). No demo run is fabricated in its place.'}
+          {apiConfigured ? (
+            <>
+              No run <span className="font-mono">{id}</span> in this project.
+            </>
+          ) : (
+            'Runs need a configured API — set TRACELAB_API_URL (see lib/api.ts). No demo run is fabricated in its place.'
+          )}
         </p>
         <Link href="/runs" className="mt-3 inline-block text-sm text-primary hover:underline">
           Back to runs
@@ -61,16 +65,12 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
 
   // Calibration needs to know which of the run's metrics were judge-scored;
   // the catalog is the authority, and without it the panel simply stays away.
-  const judgeMetrics = [
-    ...new Set(
-      cases.flatMap((c) => c.scores.map((s) => s.metric)),
-    ),
-  ].filter((metric) => metricKinds?.get(metric) === 'model_graded');
+  const judgeMetrics = [...new Set(cases.flatMap((c) => c.scores.map((s) => s.metric)))].filter(
+    (metric) => metricKinds?.get(metric) === 'model_graded',
+  );
 
   const durationMs =
-    run.startedAt && run.finishedAt
-      ? Date.parse(run.finishedAt) - Date.parse(run.startedAt)
-      : null;
+    run.startedAt && run.finishedAt ? Date.parse(run.finishedAt) - Date.parse(run.startedAt) : null;
 
   return (
     <div className="space-y-4">
@@ -114,7 +114,10 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
         />
       </div>
 
-      <ArchitectureSection report={architecture.data} complete={architecture.data?.summary.complete} />
+      <ArchitectureSection
+        report={architecture.data}
+        complete={architecture.data?.summary.complete}
+      />
 
       <Card className="overflow-hidden">
         <div className="border-b border-border/60 px-4 py-3">
@@ -163,7 +166,9 @@ function CaseRow({ c }: { c: RunCaseItem }) {
     <tr className="align-top">
       <td className="max-w-md px-4 py-2.5">
         <p className="flex items-baseline gap-2">
-          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">#{c.lineNo + 1}</span>
+          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+            #{c.lineNo + 1}
+          </span>
           <span className="truncate" title={preview(c.input, 300)}>
             {preview(c.input, 120)}
           </span>
@@ -176,7 +181,15 @@ function CaseRow({ c }: { c: RunCaseItem }) {
         ) : null}
       </td>
       <td className="px-4 py-2.5">
-        <Badge variant={c.status === 'succeeded' || c.status === 'passed' ? 'success' : c.status === 'error' || c.status === 'failed' ? 'destructive' : 'muted'}>
+        <Badge
+          variant={
+            c.status === 'succeeded' || c.status === 'passed'
+              ? 'success'
+              : c.status === 'error' || c.status === 'failed'
+                ? 'destructive'
+                : 'muted'
+          }
+        >
           {c.status}
         </Badge>
       </td>
@@ -198,7 +211,13 @@ function CaseRow({ c }: { c: RunCaseItem }) {
         {measured.length === 0 ? (
           '—'
         ) : (
-          <span title={firstFailure ? (firstFailure.reason ?? firstFailure.unavailableReason ?? '') : undefined}>
+          <span
+            title={
+              firstFailure
+                ? (firstFailure.reason ?? firstFailure.unavailableReason ?? '')
+                : undefined
+            }
+          >
             {passed}/{measured.length} passed
             {firstFailure?.metric ? ` · ${firstFailure.metric} failed` : ''}
           </span>
@@ -268,8 +287,8 @@ function ArchitectureSection({
       </div>
       <div className="p-4">
         <p className="mb-3 text-xs text-muted-foreground">
-          {summary.observedComponents} of {summary.declaredComponents} declared components
-          observed · {fmtNum(summary.spans)} spans in this run&apos;s traces
+          {summary.observedComponents} of {summary.declaredComponents} declared components observed
+          · {fmtNum(summary.spans)} spans in this run&apos;s traces
           {report.traceIds.length > 0
             ? ` · ${report.traceIds.length} trace${report.traceIds.length === 1 ? '' : 's'}`
             : ''}

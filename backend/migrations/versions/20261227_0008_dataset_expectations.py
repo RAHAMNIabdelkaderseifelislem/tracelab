@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
+
+JSON_TYPE = sa.JSON().with_variant(postgresql.JSONB(astext_type=sa.Text()), "postgresql")
 
 revision: str = "0008_dataset_expectations"
 down_revision: str | None = "0007_span_component_id"
@@ -27,7 +30,7 @@ depends_on: str | None = None
 
 def upgrade() -> None:
     with op.batch_alter_table("dataset_items") as batch:
-        batch.add_column(sa.Column("expected_tool_calls", sa.JSON(), nullable=True))
+        batch.add_column(sa.Column("expected_tool_calls", JSON_TYPE, nullable=True))
         batch.add_column(sa.Column("expected_refusal", sa.Boolean(), nullable=True))
 
 

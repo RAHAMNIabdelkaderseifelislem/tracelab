@@ -188,20 +188,22 @@ class HttpJsonConnector(Connector):
             if response_config.get("contextPath")
             else MISSING
         )
-        context: list[str] = []
+        # Named apart from the template `context` above: same word, different
+        # things, and mypy (rightly) refuses the shadow.
+        context_documents: list[str] = []
         if isinstance(context_value, list):
             for entry in context_value:
                 if isinstance(entry, str) and entry.strip():
-                    context.append(entry)
+                    context_documents.append(entry)
                 elif isinstance(entry, dict):
                     # A document object is common; take its text-ish field rather
                     # than stringifying the whole object into the judge prompt.
                     text = entry.get("text") or entry.get("content") or entry.get("page_content")
                     if isinstance(text, str) and text.strip():
-                        context.append(text)
+                        context_documents.append(text)
 
         level = "L0"
-        if tool_calls or usage is not None or isinstance(steps_value, int) or context:
+        if tool_calls or usage is not None or isinstance(steps_value, int) or context_documents:
             level = "L1"
         if isinstance(spans_value, list) and spans_value:
             level = "L2"
@@ -215,7 +217,7 @@ class HttpJsonConnector(Connector):
             steps=steps_value if isinstance(steps_value, int) else None,
             level=level,
             latency_ms=latency_ms,
-            context=context,
+            context=context_documents,
             # No preview on success: the body is already summarised by the
             # mapped envelope, and keeping raw replies would double storage for
             # the one thing nobody reads twice.

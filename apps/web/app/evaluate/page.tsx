@@ -45,8 +45,18 @@ const DEMO_MAPPING = {
 };
 
 const SAMPLE_DATASET = [
-  { input: 'How long do refunds take?', expectedOutput: 'Refunds are available within 30 days of purchase.', expectedFacts: ['30 days'], tags: ['policy'] },
-  { input: 'What is the status of order A-1001?', expectedOutput: 'Order A-1001 shipped from Rotterdam and is due in 2 days.', expectedTools: ['lookup_order'], tags: ['tools'] },
+  {
+    input: 'How long do refunds take?',
+    expectedOutput: 'Refunds are available within 30 days of purchase.',
+    expectedFacts: ['30 days'],
+    tags: ['policy'],
+  },
+  {
+    input: 'What is the status of order A-1001?',
+    expectedOutput: 'Order A-1001 shipped from Rotterdam and is due in 2 days.',
+    expectedTools: ['lookup_order'],
+    tags: ['tools'],
+  },
 ].map((row) => JSON.stringify(row));
 
 const LEVEL_ORDER: Record<string, number> = { L0: 0, L1: 1, L2: 2 };
@@ -184,7 +194,10 @@ async function call<T>(
     return {
       ok: false,
       status: 0,
-      error: { error: 'network', message: error instanceof Error ? error.message : 'request failed' },
+      error: {
+        error: 'network',
+        message: error instanceof Error ? error.message : 'request failed',
+      },
     };
   }
 }
@@ -196,7 +209,8 @@ export default function EvaluatePage() {
   const [targets, setTargets] = useState<TargetSummary[]>([]);
   const [targetName, setTargetName] = useState('demo-agent');
   const [environment, setEnvironment] = useState<(typeof ENVIRONMENTS)[number]>('sandbox');
-  const [connectorKind, setConnectorKind] = useState<(typeof CONNECTORS)[number]['id']>('http_json');
+  const [connectorKind, setConnectorKind] =
+    useState<(typeof CONNECTORS)[number]['id']>('http_json');
   const [url, setUrl] = useState('http://127.0.0.1:8099/run');
   const [mapping, setMapping] = useState<Record<string, string>>(DEMO_MAPPING);
   const [targetId, setTargetId] = useState<string | null>(null);
@@ -253,21 +267,18 @@ export default function EvaluatePage() {
 
   useEffect(() => stopPolling, [stopPolling]);
 
-  const refreshRun = useCallback(
-    async (runId: string) => {
-      const [detail, rows] = await Promise.all([
-        call<RunDetail>('GET', `v1/runs/${runId}`),
-        call<{ items: CaseRow[] }>('GET', `v1/runs/${runId}/cases`),
-      ]);
-      if (detail.ok) setRun(detail.data);
-      if (rows.ok) setCases(rows.data.items);
-      const status = detail.ok ? detail.data.status : 'failed';
-      if (status === 'queued' || status === 'running') {
-        poll.current = setTimeout(() => void refreshRun(runId), 700);
-      }
-    },
-    [],
-  );
+  const refreshRun = useCallback(async (runId: string) => {
+    const [detail, rows] = await Promise.all([
+      call<RunDetail>('GET', `v1/runs/${runId}`),
+      call<{ items: CaseRow[] }>('GET', `v1/runs/${runId}/cases`),
+    ]);
+    if (detail.ok) setRun(detail.data);
+    if (rows.ok) setCases(rows.data.items);
+    const status = detail.ok ? detail.data.status : 'failed';
+    if (status === 'queued' || status === 'running') {
+      poll.current = setTimeout(() => void refreshRun(runId), 700);
+    }
+  }, []);
 
   // -- actions ------------------------------------------------------------
   async function createTarget() {
@@ -362,8 +373,13 @@ export default function EvaluatePage() {
   }
 
   const needsConfirmation = environment !== 'sandbox';
-  const canRun = Boolean(datasetVersionId && targetVersionId && chosen.length) && (!needsConfirmation || confirmed);
-  const chosenSpecs = useMemo(() => metrics.filter((metric) => chosen.includes(metric.id)), [metrics, chosen]);
+  const canRun =
+    Boolean(datasetVersionId && targetVersionId && chosen.length) &&
+    (!needsConfirmation || confirmed);
+  const chosenSpecs = useMemo(
+    () => metrics.filter((metric) => chosen.includes(metric.id)),
+    [metrics, chosen],
+  );
 
   // -- selection-menu derivations (v0.5.0 stage F) ---------------------------
   const fieldsPresent = useMemo(() => datasetFieldsIn(content, format), [content, format]);
@@ -372,10 +388,7 @@ export default function EvaluatePage() {
   /** Why a metric cannot run as configured — or null. Drives the grey-out. */
   const unavailableReason = useCallback(
     (metric: MetricSpec): string | null => {
-      if (
-        probeLevel &&
-        (LEVEL_ORDER[probeLevel] ?? 0) < (LEVEL_ORDER[metric.requiresLevel] ?? 0)
-      ) {
+      if (probeLevel && (LEVEL_ORDER[probeLevel] ?? 0) < (LEVEL_ORDER[metric.requiresLevel] ?? 0)) {
         return `needs an ${metric.requiresLevel} reply; the probe saw ${probeLevel}`;
       }
       const missing = (metric.datasetFields ?? []).filter((f) => !fieldsPresent.has(f));
@@ -467,7 +480,11 @@ export default function EvaluatePage() {
           <h2 className="font-medium">1 · How should TraceLab call it?</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Name">
-              <input className={INPUT} value={targetName} onChange={(e) => setTargetName(e.target.value)} />
+              <input
+                className={INPUT}
+                value={targetName}
+                onChange={(e) => setTargetName(e.target.value)}
+              />
             </Field>
             <Field label="Environment">
               <select
@@ -486,7 +503,9 @@ export default function EvaluatePage() {
               <select
                 className={INPUT}
                 value={connectorKind}
-                onChange={(e) => setConnectorKind(e.target.value as (typeof CONNECTORS)[number]['id'])}
+                onChange={(e) =>
+                  setConnectorKind(e.target.value as (typeof CONNECTORS)[number]['id'])
+                }
               >
                 {CONNECTORS.map((connector) => (
                   <option key={connector.id} value={connector.id}>
@@ -503,8 +522,8 @@ export default function EvaluatePage() {
           {connectorKind === 'http_json' ? (
             <div>
               <div className="mb-2 text-sm text-muted-foreground">
-                Where the answer lives in your reply. JSONPath; a field you leave blank is not
-                read, and the run then reports a lower observability level instead of guessing.
+                Where the answer lives in your reply. JSONPath; a field you leave blank is not read,
+                and the run then reports a lower observability level instead of guessing.
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
                 {Object.keys(DEMO_MAPPING).map((key) => (
@@ -529,7 +548,12 @@ export default function EvaluatePage() {
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={BUTTON} disabled={busy} onClick={() => void createTarget()}>
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={busy}
+              onClick={() => void createTarget()}
+            >
               Register target
             </button>
             <button
@@ -540,7 +564,9 @@ export default function EvaluatePage() {
             >
               Test connection
             </button>
-            {targetId ? <span className="mono text-xs text-muted-foreground">{targetId}</span> : null}
+            {targetId ? (
+              <span className="mono text-xs text-muted-foreground">{targetId}</span>
+            ) : null}
             {targetId ? (
               <button type="button" className={BUTTON} onClick={() => setStep(2)}>
                 Next: dataset →
@@ -553,7 +579,11 @@ export default function EvaluatePage() {
           {targets.length ? (
             <p className="text-xs text-muted-foreground">
               {targets.length} target{targets.length === 1 ? '' : 's'} in this project:{' '}
-              {targets.map((target) => `${target.name} (${target.environment}, v${target.currentVersion})`).join(', ')}
+              {targets
+                .map(
+                  (target) => `${target.name} (${target.environment}, v${target.currentVersion})`,
+                )
+                .join(', ')}
             </p>
           ) : null}
         </section>
@@ -564,7 +594,11 @@ export default function EvaluatePage() {
           <h2 className="font-medium">2 · What should it have answered?</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Dataset name">
-              <input className={INPUT} value={datasetName} onChange={(e) => setDatasetName(e.target.value)} />
+              <input
+                className={INPUT}
+                value={datasetName}
+                onChange={(e) => setDatasetName(e.target.value)}
+              />
             </Field>
             <Field label="Format">
               <select
@@ -577,7 +611,9 @@ export default function EvaluatePage() {
               </select>
             </Field>
           </div>
-          <Field label={format === 'jsonl' ? 'One JSON object per line' : 'Header row, comma separated'}>
+          <Field
+            label={format === 'jsonl' ? 'One JSON object per line' : 'Header row, comma separated'}
+          >
             <textarea
               className={`${INPUT} h-40 font-mono text-xs`}
               value={content}
@@ -586,12 +622,17 @@ export default function EvaluatePage() {
           </Field>
           <p className="text-xs text-muted-foreground">
             Fields: <code>input</code>, <code>expectedOutput</code>, <code>expectedTools</code>,{' '}
-            <code>expectedFacts</code>, <code>expectedContext</code>, <code>expectedToolCalls</code>,{' '}
-            <code>expectedRefusal</code>, <code>tags</code>. A bad line refuses the whole file and
+            <code>expectedFacts</code>, <code>expectedContext</code>, <code>expectedToolCalls</code>
+            , <code>expectedRefusal</code>, <code>tags</code>. A bad line refuses the whole file and
             names the line — a half-imported dataset is worse than none.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={BUTTON} disabled={busy} onClick={() => void importDataset()}>
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={busy}
+              onClick={() => void importDataset()}
+            >
               Import dataset
             </button>
             {datasetVersionId ? (
@@ -600,12 +641,20 @@ export default function EvaluatePage() {
               </button>
             ) : null}
             {datasetDigest ? (
-              <span className="mono text-xs text-muted-foreground">digest {datasetDigest.slice(0, 12)}…</span>
+              <span className="mono text-xs text-muted-foreground">
+                digest {datasetDigest.slice(0, 12)}…
+              </span>
             ) : null}
           </div>
           {datasets.length ? (
             <p className="text-xs text-muted-foreground">
-              Existing: {datasets.map((dataset) => `${dataset.name} v${dataset.currentVersion} (${dataset.itemCount} items)`).join(', ')}
+              Existing:{' '}
+              {datasets
+                .map(
+                  (dataset) =>
+                    `${dataset.name} v${dataset.currentVersion} (${dataset.itemCount} items)`,
+                )
+                .join(', ')}
             </p>
           ) : null}
         </section>
@@ -670,7 +719,9 @@ export default function EvaluatePage() {
                       <span className="pill">{metric.kind}</span>{' '}
                       <span className="pill">{metric.requiresLevel}</span>{' '}
                       {metric.cost === 'model' ? <span className="pill">judge call</span> : null}
-                      {recommendedIds.has(metric.id) ? <span className="pill">recommended</span> : null}
+                      {recommendedIds.has(metric.id) ? (
+                        <span className="pill">recommended</span>
+                      ) : null}
                       {reason ? <span className="text-amber-500"> — {reason}</span> : null}
                     </span>
                   </label>
@@ -703,17 +754,26 @@ export default function EvaluatePage() {
               />
             </Field>
             <Field label="Cost cap (USD, optional)">
-              <input className={INPUT} value={costCap} onChange={(e) => setCostCap(e.target.value)} placeholder="0.50" />
+              <input
+                className={INPUT}
+                value={costCap}
+                onChange={(e) => setCostCap(e.target.value)}
+                placeholder="0.50"
+              />
             </Field>
           </div>
 
           <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             A run calls your target for real. In <strong>sandbox</strong> that is harmless; in{' '}
-            <strong>dev</strong>, <strong>staging</strong> or <strong>production</strong> it can place
-            orders, send messages or spend money.
+            <strong>dev</strong>, <strong>staging</strong> or <strong>production</strong> it can
+            place orders, send messages or spend money.
             {needsConfirmation ? (
               <label className="mt-2 flex items-center gap-2">
-                <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                />
                 I understand this will call <span className="mono">{url}</span> for real.
               </label>
             ) : null}
@@ -724,7 +784,8 @@ export default function EvaluatePage() {
             {judgeCalls === 0
               ? 'no judge calls'
               : `≈${judgeCalls} judge calls (${caseCount} cases × ${judgeMetricCount} model-graded)`}
-            {' · '}deterministic metrics are free · the target's own calls may cost (see the cost cap).
+            {' · '}deterministic metrics are free · the target's own calls may cost (see the cost
+            cap).
           </p>
 
           {chosenSpecs.some((metric) => metric.requiresModelKey) ? (
@@ -734,7 +795,12 @@ export default function EvaluatePage() {
             </p>
           ) : null}
 
-          <button type="button" className={BUTTON} disabled={busy || !canRun} onClick={() => void startRun()}>
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={busy || !canRun}
+            onClick={() => void startRun()}
+          >
             Start run
           </button>
           {!canRun && needsConfirmation && !confirmed ? (
@@ -795,6 +861,7 @@ const BUTTON =
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: every call site passes exactly one form control as children; the wrapper exists to label it.
     <label className="block space-y-1">
       <span className="text-xs text-muted-foreground">{label}</span>
       {children}
@@ -828,7 +895,9 @@ function ProbePanel({ probe }: { probe: ProbeResult }) {
   return (
     <div
       className={`rounded-md border p-3 text-sm ${
-        probe.ok ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-destructive/50 bg-destructive/10'
+        probe.ok
+          ? 'border-emerald-500/40 bg-emerald-500/10'
+          : 'border-destructive/50 bg-destructive/10'
       }`}
     >
       <div className="font-medium">
@@ -863,7 +932,11 @@ function CoverageTable({ rows }: { rows: CoverageRow[] }) {
                 {row.kind === 'model_graded' ? <span className="pill">judge</span> : null}
               </td>
               <td className="py-2 pr-3 tabular-nums">
-                {row.mean === null ? <span className="text-muted-foreground">n/a</span> : row.mean.toFixed(2)}
+                {row.mean === null ? (
+                  <span className="text-muted-foreground">n/a</span>
+                ) : (
+                  row.mean.toFixed(2)
+                )}
               </td>
               <td className="py-2 pr-3 tabular-nums">{row.measured}</td>
               <td className="py-2 pr-3 tabular-nums text-emerald-500">{row.passed}</td>
@@ -872,7 +945,9 @@ function CoverageTable({ rows }: { rows: CoverageRow[] }) {
                 {row.unavailable ? (
                   <span
                     className="cursor-help text-muted-foreground"
-                    title={row.reasons.map((reason) => `${reason.count}× ${reason.reason}`).join('\n')}
+                    title={row.reasons
+                      .map((reason) => `${reason.count}× ${reason.reason}`)
+                      .join('\n')}
                   >
                     {row.unavailable}
                   </span>
@@ -917,11 +992,15 @@ function CaseCard({ row, open, onToggle }: { row: CaseRow; open: boolean; onTogg
         className="flex w-full flex-wrap items-center gap-2 p-3 text-left text-sm hover:bg-accent/40"
       >
         <span className="mono text-xs text-muted-foreground">#{row.lineNo}</span>
-        <span className={`pill ${row.status === 'succeeded' ? 'ok' : row.status === 'error' ? 'error' : ''}`}>
+        <span
+          className={`pill ${row.status === 'succeeded' ? 'ok' : row.status === 'error' ? 'error' : ''}`}
+        >
           {row.status}
         </span>
         <span className="pill">{row.level}</span>
-        <span className="min-w-0 flex-1 truncate">{typeof row.input === 'string' ? row.input : JSON.stringify(row.input)}</span>
+        <span className="min-w-0 flex-1 truncate">
+          {typeof row.input === 'string' ? row.input : JSON.stringify(row.input)}
+        </span>
         <span className="flex flex-wrap gap-2">
           {row.scores.map((score) => (
             <ScoreCell key={score.metric} score={score} />
@@ -936,7 +1015,9 @@ function CaseCard({ row, open, onToggle }: { row: CaseRow; open: boolean; onTogg
           </div>
           <div>
             <div className="text-muted-foreground">output</div>
-            <div className="mono whitespace-pre-wrap">{row.outputText ?? formatValue(row.output)}</div>
+            <div className="mono whitespace-pre-wrap">
+              {row.outputText ?? formatValue(row.output)}
+            </div>
           </div>
           {row.toolCalls.length ? (
             <div>
@@ -961,7 +1042,8 @@ function CaseCard({ row, open, onToggle }: { row: CaseRow; open: boolean; onTogg
                 </span>
                 {Object.keys(score.provenance).length && score.kind === 'model_graded' ? (
                   <span className="mono text-[10px] text-muted-foreground">
-                    {String(score.provenance.model ?? '')} · {String(score.provenance.promptVersion ?? '')}
+                    {String(score.provenance.model ?? '')} ·{' '}
+                    {String(score.provenance.promptVersion ?? '')}
                   </span>
                 ) : null}
               </div>

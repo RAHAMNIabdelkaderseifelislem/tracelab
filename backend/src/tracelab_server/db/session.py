@@ -134,7 +134,7 @@ def dispose_engines() -> None:
 
 def _caller_outside_contextlib(frame: FrameType) -> FrameType:
     """Walk out of `contextlib` so the warning names the code that opened the scope."""
-    current = frame
+    current: FrameType | None = frame
     while current is not None and current.f_code.co_filename.endswith(
         ("contextlib.py", "db/session.py")
     ):

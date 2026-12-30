@@ -70,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     # -- routes -----------------------------------------------------------
-    def do_GET(self) -> None:  # noqa: N802 - http.server's naming
+    def do_GET(self) -> None:
         if self.path.startswith("/health"):
             # Tracing is optional, so the demo says which mode it is in rather than
             # leaving a user to guess why no spans arrived.
@@ -100,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(404, {"error": "not_found", "path": self.path})
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         if self.path.startswith("/faults"):
             payload = self._read_json()
             fault = payload.get("fault")

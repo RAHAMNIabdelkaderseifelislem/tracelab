@@ -105,8 +105,11 @@ def _span(name: str, component_id: str, kind: SpanKind, **attributes: Any) -> An
 
 def _router(state: AgentState) -> AgentState:
     with _span(
-        "router", "router", SpanKind.INTERNAL,
-        operation="invoke_agent", **{"gen_ai.agent.name": "router"},
+        "router",
+        "router",
+        SpanKind.INTERNAL,
+        operation="invoke_agent",
+        **{"gen_ai.agent.name": "router"},
     ):
         question = state.get("question", "")
         lowered = question.lower()
@@ -121,8 +124,11 @@ def _route(state: AgentState) -> str:
 def _retriever(state: AgentState) -> AgentState:
     question = state.get("question", "")
     with _span(
-        "retriever", "retriever", SpanKind.INTERNAL,
-        operation="retrieval", **{"tracelab.retrieval.query": question},
+        "retriever",
+        "retriever",
+        SpanKind.INTERNAL,
+        operation="retrieval",
+        **{"tracelab.retrieval.query": question},
     ) as span:
         lowered = question.lower()
         found = [text for needle, text in _POLICIES if needle in lowered]
@@ -137,7 +143,9 @@ def _lookup_order(order_id: str) -> dict[str, Any]:
     """The tool: its own span, its own component. A model calling a tool is an
     edge TraceLab draws, and a missing tool span is a gap it reports."""
     with _span(
-        "lookup_order", "lookup-order", SpanKind.INTERNAL,
+        "lookup_order",
+        "lookup-order",
+        SpanKind.INTERNAL,
         operation="execute_tool",
         **{"gen_ai.tool.name": "lookup_order", "gen_ai.tool.call.arguments": order_id},
     ) as span:
@@ -149,8 +157,11 @@ def _lookup_order(order_id: str) -> dict[str, Any]:
 def _order_agent(state: AgentState) -> AgentState:
     question = state.get("question", "")
     with _span(
-        "order-agent", "order-agent", SpanKind.INTERNAL,
-        operation="invoke_agent", **{"gen_ai.agent.name": "order-agent"},
+        "order-agent",
+        "order-agent",
+        SpanKind.INTERNAL,
+        operation="invoke_agent",
+        **{"gen_ai.agent.name": "order-agent"},
     ) as span:
         order_id = next(
             (word.strip("?.!") for word in question.split() if word.upper().startswith("A-")),
@@ -185,10 +196,7 @@ def _writer(state: AgentState) -> AgentState:
     ) as span:
         if tool_calls:
             result = tool_calls[0]["result"]
-            text = (
-                f"Order {result['orderId']} has shipped and arrives in "
-                f"{result['etaDays']} days."
-            )
+            text = f"Order {result['orderId']} has shipped and arrives in {result['etaDays']} days."
         elif context_docs:
             text = context_docs[0]
         else:  # pragma: no cover - the graph always supplies one or the other
@@ -200,9 +208,7 @@ def _writer(state: AgentState) -> AgentState:
                 "gen_ai.output.messages": text,
                 "gen_ai.usage.input_tokens": input_tokens,
                 "gen_ai.usage.output_tokens": output_tokens,
-                "tracelab.cost.usd": round(
-                    (input_tokens + output_tokens) * COST_PER_TOKEN_USD, 6
-                ),
+                "tracelab.cost.usd": round((input_tokens + output_tokens) * COST_PER_TOKEN_USD, 6),
             }
         )
         return {
@@ -244,9 +250,7 @@ def run(question: str, traceparent: str | None = None) -> Reply:
     # No context argument when there is nothing to continue: extract() and
     # start_as_current_span() both fall back to the current context, which is
     # the portable spelling across SDK versions.
-    parent_ctx = (
-        _PROPAGATOR.extract({"traceparent": traceparent}) if traceparent else None
-    )
+    parent_ctx = _PROPAGATOR.extract({"traceparent": traceparent}) if traceparent else None
     tracer = get_tracer(TRACER_NAME)
     with tracer.start_as_current_span(
         "langgraph.run",

@@ -98,7 +98,11 @@ class OtlpError(Exception):
     """A request that cannot be read as OTLP. Carries per-item detail."""
 
     def __init__(
-        self, message: str, *, code: str = "invalid_otlp", issues: list[dict] | None = None
+        self,
+        message: str,
+        *,
+        code: str = "invalid_otlp",
+        issues: list[dict[str, Any]] | None = None,
     ):
         super().__init__(message)
         self.message = message
@@ -167,7 +171,9 @@ def _decode_protobuf(body: bytes) -> dict[str, Any]:
     that says what to install or which exporter setting to change.
     """
     try:
-        from google.protobuf.json_format import MessageToDict
+        # google.protobuf ships no stubs; the decode below is covered by tests
+        # rather than by a signature (same stance as jsonschema in metrics.py).
+        from google.protobuf.json_format import MessageToDict  # type: ignore[import-untyped]
         from opentelemetry.proto.collector.trace.v1 import trace_service_pb2
     except ImportError as exc:  # pragma: no cover - exercised only without the extra
         raise OtlpError(
@@ -181,7 +187,8 @@ def _decode_protobuf(body: bytes) -> dict[str, Any]:
         request.ParseFromString(body)
     except Exception as exc:  # DecodeError, but protobuf's error types move around
         raise OtlpError(f"Body is not a valid ExportTraceServiceRequest: {exc}") from exc
-    return MessageToDict(request, preserving_proto_field_name=False)
+    decoded: dict[str, Any] = MessageToDict(request, preserving_proto_field_name=False)
+    return decoded
 
 
 # ---------------------------------------------------------------------------

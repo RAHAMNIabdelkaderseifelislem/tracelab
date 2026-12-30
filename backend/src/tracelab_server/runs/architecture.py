@@ -226,7 +226,11 @@ def compare(
     edges: list[dict[str, Any]] = []
     for edge in declared_edges:
         source, target = edge.get("from"), edge.get("to")
-        count = observed.edges.get((source, target), 0)
+        count = (
+            observed.edges.get((source, target), 0)
+            if isinstance(source, str) and isinstance(target, str)
+            else 0
+        )
         edges.append(
             {
                 "from": source,

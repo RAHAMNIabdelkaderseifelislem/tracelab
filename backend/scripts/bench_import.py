@@ -129,7 +129,10 @@ def main() -> int:
     total = parse_seconds + store_seconds + verify_seconds
 
     print()
-    print(f"parse         {parse_seconds:6.2f}s  ({len(parsed):,} items, {report['duplicateCount']} duplicates)")
+    print(
+        f"parse         {parse_seconds:6.2f}s  ({len(parsed):,} items, "
+        f"{report['duplicateCount']} duplicates)"
+    )
     print(f"store         {store_seconds:6.2f}s")
     print(f"verify        {verify_seconds:6.2f}s")
     print(f"total         {total:6.2f}s  (budget {args.budget:.0f}s)")

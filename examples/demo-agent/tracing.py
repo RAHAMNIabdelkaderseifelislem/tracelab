@@ -31,10 +31,11 @@ import os
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from secrets import token_hex
-from typing import Any, Iterator
+from typing import Any, ClassVar
 
 DEFAULT_SERVICE_NAME = "demo-agent"
 
@@ -151,7 +152,7 @@ class Tracer:
         self.send_errors: list[str] = []
 
     @classmethod
-    def for_request(cls, traceparent: str | None, **kwargs: Any) -> "Tracer":
+    def for_request(cls, traceparent: str | None, **kwargs: Any) -> Tracer:
         return cls(traceparent=traceparent, **kwargs)
 
     @contextmanager
@@ -239,7 +240,9 @@ class Tracer:
                     self.send_errors.append(f"HTTP {exc.code} from {self.endpoint}")
                     return False
                 retry_after = _retry_after_seconds(exc.headers.get("retry-after"))
-                time.sleep(min(retry_after if retry_after is not None else delay, MAX_BACKOFF_SECONDS))
+                time.sleep(
+                    min(retry_after if retry_after is not None else delay, MAX_BACKOFF_SECONDS)
+                )
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 if attempt == RETRYABLE_ATTEMPTS:
                     self.send_errors.append(f"{type(exc).__name__}: {exc}")
@@ -268,8 +271,8 @@ class NullTracer:
     """
 
     trace_id: str | None = None
-    spans: list[Span] = []
-    send_errors: list[str] = []
+    spans: ClassVar[list[Span]] = []
+    send_errors: ClassVar[list[str]] = []
 
     @contextmanager
     def span(self, name: str, *, kind: str, component: str, **attributes: Any) -> Iterator[None]:
