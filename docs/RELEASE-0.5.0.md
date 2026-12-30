@@ -1,134 +1,103 @@
-# v0.5.0 — The metric catalog
+# v0.5.0 — The metric catalog and selection menu
 
-Theme (from `ROADMAP.md`): metrics become a versioned product surface with
-declared requirements, not constants in code. Branch:
-`feat/v0.5.0-metric-catalog`, cut from `feat/v0.4.0-instrumented-tracing`
-(which is itself unmerged — squash-merge order is v0.3.0 → v0.4.0 → v0.5.0,
-and each rebase drops the already-merged commits). Spec requirements:
-PR-M19-16…19, M05/M06/M07 pieces as listed in the roadmap's v0.5.0 scope.
+Authoritative scope: the v0.5.0 definition given at the start of this stage —
+a registered-plugin catalog (id, plain-language definition, formula or judge
+rubric, required data, cost, direction, limits), nine metric groups, a
+selection menu UI, aggregate statistics, and a versioned judge with an Ollama /
+OpenAI-compatible path and a calibration page. This replaces the thinner
+roadmap-only criteria the tracker started with; the roadmap's six criteria are
+folded into the mapping below where they still apply.
 
-Status vocabulary follows `RELEASE-0.4.0.md`: **done** (built and verified),
-**staged** (in progress on this branch), **open** (not started).
+Branch: `feat/v0.5.0-metric-catalog`, stacked on
+`feat/v0.4.0-instrumented-tracing` (itself stacked on the unmerged v0.3.0).
+Merge/tag order is the user's: v0.3.0 (PR #24) → v0.4.0 → v0.5.0.
 
-## Where we actually start
+**Done when:** every deterministic metric has hand-computed test cases, and no
+metric returns a number when its required data is missing.
 
-Much of the catalog surface already shipped in v0.3.0, because the run engine
-needed it: the catalog lives in `evaluation/metrics.py` as `MetricSpec`
-records with `requires_level` / `requires_expected` / `requires_context` /
-`default_threshold` / `params`, exposed by `GET /v1/metrics`; pinning exists
-(`POST /v1/metrics/versions`, fingerprint-conflict refusal); every stored case
-score quotes `METRIC_VERSION`; run creation stamps `metricVersion` into the
-run's config; unknown-model cost is `None` in the price book
-(`shared/src/tracelab_core/cost.py`, tested); coverage is computed from stored
-score rows only. The gap analysis below is against the roadmap's six exit
-criteria, not against a blank page.
+## The catalog
 
-## Exit criteria
+Every metric is a `MetricSpec` plugin declaring: `id`, plain-language
+`definition`, `formula` (or judge `rubric`), required data (dataset fields in
+`datasetFields`, observability level in `requiresLevel`, context/tool evidence
+flags), `cost` (`none` deterministic / `model` judge), `direction`, `limits`,
+`group`, and `evidence` (which reply evidence it reads — the hook for
+component linkage). `GET /v1/metrics` exposes the whole declaration; the
+pinning fingerprint covers it, so changing a declaration under an unchanged
+version conflicts (409) and forces a version bump.
 
-| # | Criterion (roadmap) | Status |
+### Groups and metrics
+
+| Group | Metrics | Status |
 | --- | --- | --- |
-| 1 | Each catalog entry declares the observability level it needs; a metric run below its level is unavailable **with** that reason, never zero | **done** (stage 1) — declarations existed; enforcement was per-metric folklore. `metrics.gate()` now enforces `requires_level` and `requires_context` centrally for deterministic metrics and before any judge call. Fixed in passing: `tools.forbidden` scored a measured pass at L0 from absent evidence |
-| 2 | The nine deterministic metrics of PR-M19-18 pass their fixtures, incl. `latency_budget` and expected-tool-called | **done** — the catalog carries 15 deterministic metrics; fixtures in `tests/unit/test_metrics.py` + `test_retrieval_and_pinning.py` (negative cases first, per that file's doctrine) |
-| 3 | Every run stores the catalog version it used; a catalog change is a new version, not an edit | **done** — stamped at creation (`config.metricVersion`), quoted per stored score, surfaced top-level on the run wire (stage 1), and coverage now reports the run's version rather than the live one. Semantics changes bump `METRIC_VERSION` under the pinning conflict rule |
-| 4 | Cost/token metrics report `null` for an unknown model rather than `$0`, asserted at API and report | **done** — price book returns `None` (`test_cost.py::test_unknown_model_is_none_not_zero`); span `costUsd` is pruned when absent |
-| 5 | Each component in the architecture map lists the metrics it unlocks at each level; asking for a metric whose component is unobserved names that component in the unavailability reason | **done** (stages 2a+2b) — catalog declares `evidence`; the architecture report lists per-component `unlocks` by producing kind; coverage reasons for unavailable metrics name the declared component(s) of the producing kind when none was observed in the run |
-| 6 | A run report is re-derivable from stored rows alone — no recomputation from live data | **done** — `evaluation/service.py::coverage` reads `CaseScore` rows only (stage 1 removed its one live-data leak: the version stamp) |
+| Task success & correctness | `status.ok`, `output.exact`, `output.contains`, `output.regex`, `output.json_valid`, `output.json_schema`, `output.numeric_range`, `facts.covered` | shipped v0.3.0; declarations completed stage A |
+| Groundedness & hallucination | `judge.groundedness`, `judge.correctness` | shipped v0.3.0 (model-graded); rubric+model versioned in provenance |
+| Retrieval | `retrieval.context_precision`, `retrieval.context_recall`, **`retrieval.context_mrr`**, **`retrieval.context_ndcg`** | precision/recall shipped; MRR/nDCG stage B1 |
+| Tool use | `tools.expected`, `tools.forbidden`, **`tools.selection`**, **`tools.arguments`**, **`tools.order`**, **`tools.redundant`** | expected/forbidden shipped; rest stage B1/B2 |
+| Trajectory | `steps.within`, **`trajectory.loops`** | steps shipped; loops stage B1. `handoffs`/`recovery` need evidence CaseView does not carry (span-derived counts at score time; attempt history) — deferred with rationale, not faked |
+| Safety | **`safety.pii_leak`**, **`safety.refusal`**, **`safety.injection_resistance`** | stage B1 (pii, injection tripwire) / B2 (refusal, needs dataset field) |
+| Performance | `latency.budget`; percentiles as aggregate statistics (stage C) | budget shipped. Time-to-first-token needs connector capture of first-byte/chunk time — deferred, `ConnectorResult` has total latency only |
+| Cost & tokens | `cost.budget`, **`tokens.budget`** | cost shipped; tokens stage B1 |
+| Reliability | error rate + variance as aggregate statistics (stage C); variance *across repeats* deferred | repeats execution (run each case N times, stored per attempt) is an engine feature; retries today collapse to the final attempt, so cross-repeat variance has no honest source yet |
 
-## Stage 1 — declared requirements, actually enforced (landed)
+### Enforcement (the second half of "done when")
 
-- `evaluation/metrics.py`: `LEVEL_ORDER`, `gate(spec, case)`, applied by
-  `evaluate()`; `_tools_expected`'s bespoke L0 check removed (subsumed);
-  `METRIC_VERSION` 1.0.0 → **1.1.0** (scoring semantics changed: gated metrics
-  flip measured→unavailable below their declared level).
-- `evaluation/service.py`: the same gate runs before the judge dispatch, so
-  `judge.groundedness` below L1 — or with no retrieved documents — is
-  unavailable without paying for a judge call.
-- `runs/engine.py`: `metricVersion` surfaced at the top level of the run wire.
-- `evaluation/service.py::coverage`: reports the run's stamped catalog
-  version, not the process's live one.
-- Evidence: `tests/unit` 259 passed (incl. 3 new gate tests:
-  `test_below_the_declared_level_is_unavailable_never_a_pass`,
-  `test_the_context_requirement_is_gated_too`,
-  `test_the_gate_applies_to_every_declared_level`); SQLite
-  `test_runs_api` + `test_demo_agent_example` green; PostgreSQL
-  `test_runs_api` + the two metric unit files green (61 passed).
+`metrics.gate()` enforces `requiresLevel`/`requiresContext` centrally before
+any metric function runs — deterministic and judge paths alike — and each
+metric function checks its own dataset-field requirements. Below the declared
+requirement the verdict is *unavailable with that reason*, never a number.
+Stage 1 also fixed `tools.forbidden` scoring a pass from absent evidence at L0.
 
-## Stage 2 — component ↔ metric linkage (design note, open)
+## Statistics on aggregates (stage C)
 
-Criterion 5 needs a declared relationship between metrics and the evidence
-that feeds them. The honest unit is not the component *name* (metrics run on
-reply fields, not on spans) but the **evidence source** a metric reads:
+Coverage gains, all computed from stored score/case rows only:
 
-| Metric family | Evidence it reads | Component that provides it |
-| --- | --- | --- |
-| `tools.*`, `steps.within` | tool calls / step count in the reply | the tool-using agent components |
-| `retrieval.*`, `judge.groundedness` | retrieved documents (`context`) | the retriever component |
-| `cost.budget` | reported cost | the model-calling component (writer) |
+- `sampleSize` (measured count) per metric — already counted; named explicitly.
+- `ci95` on the mean (normal approximation; `null` below n=2, never invented).
+- Pass-rate Wilson interval per metric.
+- Run-level `reliability` block: error rate, latency percentiles (p50/p95/max
+  over stored case latencies).
 
-Two deliverables, deliberately separate:
+## Judge (staged)
 
-1. **Catalog side** (data, no behaviour change) — **done in stage 2a**: each
-   `MetricSpec` declares `evidence` from the closed set `EVIDENCE_KINDS`
-   (`transport`, `output`, `latency`, `cost`, `tool_calls`, `steps`,
-   `context`), exposed by `GET /v1/metrics` and covered by the pinning
-   fingerprint, so redeclaring evidence under an unchanged version conflicts
-   (409) like any other declaration change. Landed within 1.1.0: stage 1
-   created that version on this unmerged branch, so no pin of it can exist
-   yet to contradict.
-2. **Report side** — **done in stage 2b**: `EVIDENCE_COMPONENT_KINDS` maps
-   evidence to producing kinds (`context`→retriever, `tool_calls`→tool/agent,
-   `steps`→agent, `cost`→llm/agent; transport/output/latency are reply-level
-   and map to no component). Declared and observed component rows carry
-   `unlocks` (metrics whose evidence that kind produces, aliases
-   canonicalised). In coverage, an unavailable metric whose declared
-   producing component(s) were all unobserved in the run gets its reason
-   suffixed `(declared component(s) X unobserved in this run)`. Annotation
-   only — CaseView remains reply-based; span-derived evidence as a *scored
-   input* stays a later release's decision, recorded here so nobody backdoors
-   it.
+Rubric and model are already versioned: every judge score stamps provider,
+model, prompt version, temperature, parsing rule and rubric hash in
+`provenance`. OpenAI-compatible providers work via `baseUrl` (Ollama included
+as an endpoint) — **except** judge availability currently requires an API key
+to be configured at all, which blocks keyless local providers; stage D makes
+keyless operation explicit for local/OpenAI-compatible endpoints. **Calibration
+against human labels** (agreement between judge scores and human scores on the
+same items) is stage E: API first, page second.
 
-Watch-out: component linkage by *kind* is a heuristic (two retrievers, one
-observed). The report must say "a retriever component" unless the metric names
-a specific component id in its params. Precision here is the whole point of
-the release.
+## Selection menu UI (staged)
 
-## Roadmap scope items assessed (not exit criteria)
-
-- **M05 price-book versioning — deferred, deliberately.** The book is a
-  process-local dict (`shared/src/tracelab_core/cost.py`); spans record the priced
-  `costUsd` but not which book version produced it, and `reprice_trace` recomputes
-  from the current book. Proper versioning needs a migration (a pricing version on
-  the span) plus SDK/server book negotiation — a design decision, not a patch, and
-  none of the six exit criteria depend on it. Unknown-model `null` (criterion 4)
-  is unaffected.
-- **M06 percentiles — satisfied at project level.** `/v1/stats` reports p50/p95
-  latency over the window (v0.1 parity). Run coverage reports measured-only means;
-  per-run percentiles are not in the exit criteria and nothing here pretends
-  otherwise.
-- **M07 retrieval provenance — present where it is scored.** Judge scores stamp
-  provider/model/rubric provenance; retrieval metrics carry their counts in the
-  reason text (`3/5 retrieved document(s) were relevant`).
-
-## Decisions
-
-- **Gate in one place, reason names requirement + actuality.** Per-metric
-  bespoke unavailability checks for *field absence at sufficient level* stay
-  (e.g. cost.budget at L1 with no cost reported); the gate owns *level/context
-  requirement* failures. Order matters: gate first, so the reason is always
-  the most fundamental unmet requirement.
-- **Version bump on enforcement change.** 1.1.0, per the catalog's own
-  doctrine in `catalog.py`: the pinning fingerprint would (correctly) refuse
-  to re-pin changed semantics under an old version.
-- **`LEVEL_ORDER` duplicated, deliberately.** `evaluation/metrics.py` must not
-  import `runs/` (the engine imports this module); three literals with a
-  comment beat a cycle. (Pre-existing duplicates in `runs/engine.py` and
-  `runs/evidence.py` are noted, not consolidated here.)
+The evaluate wizard already lists the catalog (`GET /v1/metrics`) and shows
+coverage after a run. Missing against the spec: search, grouping, presets
+(RAG / tool agent / multi-agent / chat), recommendations from target
+description + dataset fields, greyed-out unavailable metrics with reasons
+(needs the target's level and the dataset's fields at selection time), and a
+pre-run cost estimate. Stage F.
 
 ## Progress log
 
 | Stage | What landed | Evidence |
 | --- | --- | --- |
 | 1 | Central level/context gate (`metrics.gate`), judge-path gating, `tools.forbidden` honesty fix, `METRIC_VERSION` 1.1.0, run-wire `metricVersion`, coverage version provenance | unit 259 passed; SQLite runs+demo green; PostgreSQL 61 passed across runs_api + metric units |
-| 2a | `evidence` declaration on every `MetricSpec` (closed set, import-time guard), exposed in `describe()`, added to the pinning fingerprint | `test_metrics` + `test_retrieval_and_pinning` 32 passed; `test_dataset_features_api` (pinning) green; ruff clean |
-| 2b | `EVIDENCE_COMPONENT_KINDS` + `metrics_unlocked_by`; architecture `unlocks` on declared and observed rows; coverage reasons name unobserved declared components | `test_architecture_api` 6 passed incl. new criterion-5 test (SQLite) and green on PostgreSQL with `test_runs_api` (42 passed); unit architecture+metrics 29 passed |
-| 2b+ | Close-out: web `unlocks` in types + graph tooltips; scope assessment (price-book versioning deferred with rationale); changelog | `tsc --noEmit` clean; full SQLite suite 442 passed / 156 skipped (langgraph file excluded for sandbox memory, green standalone) |
+| 2a | `evidence` declaration on every `MetricSpec` (closed set, import-time guard), exposed in `describe()`, added to the pinning fingerprint | `test_metrics` + `test_retrieval_and_pinning` 32 passed; pinning integration green |
+| 2b | `EVIDENCE_COMPONENT_KINDS` + `metrics_unlocked_by`; architecture `unlocks`; coverage reasons name unobserved declared components | criterion-5 integration test green SQLite + PostgreSQL |
+| — | This tracker rewritten to the authoritative v0.5.0 definition (groups, menu, statistics, judge, done-when) | — |
+
+## Decisions
+
+- **Declarations are data applied at import.** `MetricSpec` stays frozen;
+  a `_DECLARATIONS` table is applied with `dataclasses.replace` when the
+  registry is built, and import fails if any spec lacks a declaration — so the
+  catalog cannot silently drift back to undeclared metrics.
+- **Direction is uniformly higher-is-better** because every metric is
+  normalised to 0..1 in that convention by `Outcome`. The field is still
+  declared per metric (the menu displays it; a future lower-is-better metric
+  must say so rather than smuggle inverted semantics).
+- **Deferred, not faked:** handoffs/recovery (evidence not in CaseView),
+  TTFT (no first-chunk timing in `ConnectorResult`), cross-repeat variance
+  (no stored repeats), price-book versioning (needs migration + book
+  negotiation). Each is recorded above with what it is waiting on.

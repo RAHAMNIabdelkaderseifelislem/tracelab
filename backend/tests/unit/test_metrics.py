@@ -269,6 +269,29 @@ def test_every_metric_declares_its_evidence_from_the_closed_set() -> None:
     assert catalogue["output.exact"]["evidence"] == "output"
 
 
+def test_every_metric_carries_a_complete_plugin_declaration() -> None:
+    """v0.5.0: id, definition, formula/rubric, required data, cost, direction,
+    limits — declared for every metric, from closed vocabularies. The import
+    guard already refuses a missing declaration; this pins the *shape* the
+    selection menu renders."""
+    for entry in metrics.describe():
+        assert entry["group"] in metrics.GROUPS, entry["id"]
+        assert entry["definition"].strip(), entry["id"]
+        assert entry["formula"].strip(), entry["id"]
+        assert entry["cost"] in metrics.COST_CLASSES, entry["id"]
+        assert entry["direction"] in metrics.DIRECTIONS, entry["id"]
+        assert entry["limits"], entry["id"]
+        if entry["kind"] == "model_graded":
+            assert entry["cost"] == "model", entry["id"]
+        else:
+            assert entry["cost"] == "none", entry["id"]
+    by_id = {entry["id"]: entry for entry in metrics.describe()}
+    assert by_id["tools.expected"]["group"] == "tool_use"
+    assert by_id["tools.expected"]["datasetFields"] == ["expectedTools"]
+    assert by_id["retrieval.context_recall"]["group"] == "retrieval"
+    assert by_id["judge.groundedness"]["formula"].startswith("judge rubric")
+
+
 def test_mean_is_taken_over_measured_values_only() -> None:
     assert metrics.mean([1.0, None, 0.0, None]) == pytest.approx(0.5)
     assert metrics.mean([None, None]) is None

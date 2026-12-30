@@ -60,6 +60,28 @@ EVIDENCE_KINDS: Final = frozenset(
     {"transport", "output", "latency", "cost", "tool_calls", "steps", "context"}
 )
 
+#: Metric groups, in menu order (v0.5.0 selection menu groups by these).
+GROUPS: Final[tuple[str, ...]] = (
+    "task_success",
+    "groundedness",
+    "retrieval",
+    "tool_use",
+    "trajectory",
+    "safety",
+    "performance",
+    "cost_tokens",
+    "reliability",
+)
+
+#: Scoring-cost classes: deterministic metrics cost nothing to score; judge
+#: metrics pay a model call per case.
+COST_CLASSES: Final = frozenset({"none", "model"})
+
+#: Score directions. Every metric here is normalised to 0..1 higher-is-better
+#: by ``Outcome``; the field exists so a future inverted metric must declare
+#: itself instead of smuggling semantics past the menu.
+DIRECTIONS: Final = frozenset({"higher_is_better", "lower_is_better"})
+
 #: Which *kind* of component produces each evidence, canonical span kinds
 #: (``llm``, not the observed-graph spelling ``model`` — ``canonical_kind``
 #: translates). This is a documented heuristic, and it is deliberately only
@@ -212,6 +234,18 @@ class MetricSpec:
     #: component linkage on (v0.5.0 criterion 5): a metric is only ever as
     #: available as the evidence its source component produced.
     evidence: str = "output"
+    #: The rest of the plugin declaration (v0.5.0): filled for every spec from
+    #: ``_DECLARATIONS`` at registry build — a spec without a declaration fails
+    #: import, so the catalog cannot drift back to undeclared metrics. ``cost``
+    #: is the *scoring* cost class (``none`` deterministic, ``model`` judge),
+    #: not a price.
+    group: str = ""
+    definition: str = ""
+    formula: str = ""
+    cost: str = "none"
+    direction: str = "higher_is_better"
+    limits: tuple[str, ...] = ()
+    dataset_fields: tuple[str, ...] = ()
     default_threshold: float = DEFAULT_THRESHOLD
     params: dict[str, Any] = field(default_factory=dict)
 
@@ -505,153 +539,313 @@ def _model_graded(case: CaseView, _params: dict[str, Any]) -> Outcome:
     raise RuntimeError("judge.correctness is scored by the model judge, not by metrics.evaluate")
 
 
-REGISTRY: Final[dict[str, MetricSpec]] = {
-    spec.id: spec
-    for spec in (
-        MetricSpec(
-            id="status.ok",
-            summary="The case completed without a transport, credential or contract error.",
-            kind="deterministic",
-            evaluate=_status_ok,
-            evidence="transport",
-        ),
-        MetricSpec(
-            id="output.exact",
-            summary="Output equals expectedOutput after whitespace/case normalisation.",
-            kind="deterministic",
-            evaluate=_output_exact,
-            evidence="output",
-            requires_expected=True,
-        ),
-        MetricSpec(
-            id="output.contains",
-            summary="Output contains the expected string(s).",
-            kind="deterministic",
-            evaluate=_output_contains,
-            evidence="output",
-            requires_expected=True,
-        ),
-        MetricSpec(
-            id="output.regex",
-            summary="Output matches a regular expression (from params or expectedOutput).",
-            kind="deterministic",
-            evaluate=_output_regex,
-            evidence="output",
-        ),
-        MetricSpec(
-            id="output.json_valid",
-            summary="Output parses as JSON.",
-            kind="deterministic",
-            evaluate=_output_json_valid,
-            evidence="output",
-        ),
-        MetricSpec(
-            id="output.json_schema",
-            summary="Output validates against a JSON schema given in params.schema.",
-            kind="deterministic",
-            evaluate=_output_json_schema,
-            evidence="output",
-        ),
-        MetricSpec(
-            id="output.numeric_range",
-            summary="The first number in the output is inside params.[min, max].",
-            kind="deterministic",
-            evaluate=_output_numeric_range,
-            evidence="output",
-        ),
-        MetricSpec(
-            id="latency.budget",
-            summary="Case latency is inside params.maxMs.",
-            kind="deterministic",
-            evaluate=_latency_budget,
-            evidence="latency",
-        ),
-        MetricSpec(
-            id="cost.budget",
-            summary="Reported cost is inside params.maxUsd.",
-            kind="deterministic",
-            evaluate=_cost_budget,
-            evidence="cost",
-            requires_level="L1",
-        ),
-        MetricSpec(
-            id="tools.expected",
-            summary="Every expectedTools entry was called.",
-            kind="deterministic",
-            evaluate=_tools_expected,
-            evidence="tool_calls",
-            requires_expected=True,
-            requires_level="L1",
-        ),
-        MetricSpec(
-            id="tools.forbidden",
-            summary="None of params.tools was called.",
-            kind="deterministic",
-            evaluate=_tools_not_called,
-            evidence="tool_calls",
-            requires_level="L1",
-        ),
-        MetricSpec(
-            id="facts.covered",
-            summary="Every expectedFacts entry appears in the output.",
-            kind="deterministic",
-            evaluate=_facts_covered,
-            evidence="output",
-            requires_expected=True,
-        ),
-        MetricSpec(
-            id="steps.within",
-            summary="The target took at most params.maxSteps steps.",
-            kind="deterministic",
-            evaluate=_steps_within,
-            evidence="steps",
-            requires_level="L1",
-        ),
-        MetricSpec(
-            id="retrieval.context_precision",
-            summary="The documents the target retrieved were the ones a good answer needed.",
-            kind="deterministic",
-            evaluate=_retrieval_precision,
-            evidence="context",
-            requires_expected=True,
-            requires_context=True,
-            requires_level="L1",
-        ),
-        MetricSpec(
-            id="retrieval.context_recall",
-            summary="The target retrieved every document a good answer needed.",
-            kind="deterministic",
-            evaluate=_retrieval_recall,
-            evidence="context",
-            requires_expected=True,
-            requires_context=True,
-            requires_level="L1",
-        ),
-        MetricSpec(
-            id="judge.groundedness",
-            summary="A model checks whether the answer is supported by the retrieved documents.",
-            kind="model_graded",
-            evaluate=_model_graded,
-            evidence="context",
-            requires_context=True,
-            requires_level="L1",
-        ),
-        MetricSpec(
-            id="judge.correctness",
-            summary="A model reads input, expected output and actual output and scores 0..1.",
-            kind="model_graded",
-            evaluate=_model_graded,
-            evidence="output",
-            requires_expected=True,
-            params={
-                "provider": "openai | anthropic",
-                "model": "judge model name",
-                "baseUrl": "override for a mock or gateway",
-                "rubric": "optional replacement rubric text",
-            },
-        ),
-    )
+_SPECS: Final[tuple[MetricSpec, ...]] = (
+    MetricSpec(
+        id="status.ok",
+        summary="The case completed without a transport, credential or contract error.",
+        kind="deterministic",
+        evaluate=_status_ok,
+        evidence="transport",
+    ),
+    MetricSpec(
+        id="output.exact",
+        summary="Output equals expectedOutput after whitespace/case normalisation.",
+        kind="deterministic",
+        evaluate=_output_exact,
+        evidence="output",
+        requires_expected=True,
+    ),
+    MetricSpec(
+        id="output.contains",
+        summary="Output contains the expected string(s).",
+        kind="deterministic",
+        evaluate=_output_contains,
+        evidence="output",
+        requires_expected=True,
+    ),
+    MetricSpec(
+        id="output.regex",
+        summary="Output matches a regular expression (from params or expectedOutput).",
+        kind="deterministic",
+        evaluate=_output_regex,
+        evidence="output",
+    ),
+    MetricSpec(
+        id="output.json_valid",
+        summary="Output parses as JSON.",
+        kind="deterministic",
+        evaluate=_output_json_valid,
+        evidence="output",
+    ),
+    MetricSpec(
+        id="output.json_schema",
+        summary="Output validates against a JSON schema given in params.schema.",
+        kind="deterministic",
+        evaluate=_output_json_schema,
+        evidence="output",
+    ),
+    MetricSpec(
+        id="output.numeric_range",
+        summary="The first number in the output is inside params.[min, max].",
+        kind="deterministic",
+        evaluate=_output_numeric_range,
+        evidence="output",
+    ),
+    MetricSpec(
+        id="latency.budget",
+        summary="Case latency is inside params.maxMs.",
+        kind="deterministic",
+        evaluate=_latency_budget,
+        evidence="latency",
+    ),
+    MetricSpec(
+        id="cost.budget",
+        summary="Reported cost is inside params.maxUsd.",
+        kind="deterministic",
+        evaluate=_cost_budget,
+        evidence="cost",
+        requires_level="L1",
+    ),
+    MetricSpec(
+        id="tools.expected",
+        summary="Every expectedTools entry was called.",
+        kind="deterministic",
+        evaluate=_tools_expected,
+        evidence="tool_calls",
+        requires_expected=True,
+        requires_level="L1",
+    ),
+    MetricSpec(
+        id="tools.forbidden",
+        summary="None of params.tools was called.",
+        kind="deterministic",
+        evaluate=_tools_not_called,
+        evidence="tool_calls",
+        requires_level="L1",
+    ),
+    MetricSpec(
+        id="facts.covered",
+        summary="Every expectedFacts entry appears in the output.",
+        kind="deterministic",
+        evaluate=_facts_covered,
+        evidence="output",
+        requires_expected=True,
+    ),
+    MetricSpec(
+        id="steps.within",
+        summary="The target took at most params.maxSteps steps.",
+        kind="deterministic",
+        evaluate=_steps_within,
+        evidence="steps",
+        requires_level="L1",
+    ),
+    MetricSpec(
+        id="retrieval.context_precision",
+        summary="The documents the target retrieved were the ones a good answer needed.",
+        kind="deterministic",
+        evaluate=_retrieval_precision,
+        evidence="context",
+        requires_expected=True,
+        requires_context=True,
+        requires_level="L1",
+    ),
+    MetricSpec(
+        id="retrieval.context_recall",
+        summary="The target retrieved every document a good answer needed.",
+        kind="deterministic",
+        evaluate=_retrieval_recall,
+        evidence="context",
+        requires_expected=True,
+        requires_context=True,
+        requires_level="L1",
+    ),
+    MetricSpec(
+        id="judge.groundedness",
+        summary="A model checks whether the answer is supported by the retrieved documents.",
+        kind="model_graded",
+        evaluate=_model_graded,
+        evidence="context",
+        requires_context=True,
+        requires_level="L1",
+    ),
+    MetricSpec(
+        id="judge.correctness",
+        summary="A model reads input, expected output and actual output and scores 0..1.",
+        kind="model_graded",
+        evaluate=_model_graded,
+        evidence="output",
+        requires_expected=True,
+        params={
+            "provider": "openai | anthropic",
+            "model": "judge model name",
+            "baseUrl": "override for a mock or gateway",
+            "rubric": "optional replacement rubric text",
+        },
+    ),
+)
+
+
+#: Per-metric plugin declarations (v0.5.0): group, plain-language definition,
+#: formula, dataset fields required, and honest limits. Applied to ``_SPECS``
+#: by ``_build_registry``; every spec must appear here (import fails otherwise).
+_DECLARATIONS: Final[dict[str, dict[str, Any]]] = {
+    "status.ok": {
+        "group": "task_success",
+        "definition": "The case completed without a transport, credential or contract error.",
+        "formula": "1.0 if the case has no error_class, else 0.0",
+        "dataset_fields": (),
+        "limits": ("Says nothing about answer quality — only that an answer arrived.",),
+    },
+    "output.exact": {
+        "group": "task_success",
+        "definition": "The output equals the expected output after normalisation.",
+        "formula": "1.0 if normalise(output) == normalise(expected) else 0.0",
+        "dataset_fields": ("expectedOutput",),
+        "limits": ("Paraphrases score 0; only whitespace/case normalisation.",),
+    },
+    "output.contains": {
+        "group": "task_success",
+        "definition": "The output contains the expected string(s).",
+        "formula": "fraction of expected strings present in the output",
+        "dataset_fields": ("expectedOutput",),
+        "limits": ("Substring containment only; surrounding wrongness is not detected.",),
+    },
+    "output.regex": {
+        "group": "task_success",
+        "definition": "The output matches a regular expression.",
+        "formula": "1.0 if params.pattern (else expectedOutput) searches the output",
+        "dataset_fields": ("expectedOutput",),
+        "limits": ("A params pattern overrides the dataset field; patterns are caller-supplied.",),
+    },
+    "output.json_valid": {
+        "group": "task_success",
+        "definition": "The output parses as JSON.",
+        "formula": "1.0 if the output parses as JSON, else 0.0",
+        "dataset_fields": (),
+        "limits": ("Validity only — structure is output.json_schema.",),
+    },
+    "output.json_schema": {
+        "group": "task_success",
+        "definition": "The output validates against a JSON schema.",
+        "formula": "1.0 if the output validates against params.schema (Draft 2020-12)",
+        "dataset_fields": (),
+        "limits": ("The schema is per-run (params), not per-case.",),
+    },
+    "output.numeric_range": {
+        "group": "task_success",
+        "definition": "The first number in the output lies inside the allowed range.",
+        "formula": "1.0 if params.min <= first_number(output) <= params.max",
+        "dataset_fields": (),
+        "limits": ("Only the first number in the output is judged.",),
+    },
+    "facts.covered": {
+        "group": "task_success",
+        "definition": "Every expected fact appears in the output.",
+        "formula": "fraction of expectedFacts found in the output (case-insensitive)",
+        "dataset_fields": ("expectedFacts",),
+        "limits": ("Substring containment; negation ('not 30 days') is not detected.",),
+    },
+    "latency.budget": {
+        "group": "performance",
+        "definition": "The case answered within the latency budget.",
+        "formula": "1.0 inside params.maxMs, else maxMs/latency (clamped to [0,1])",
+        "dataset_fields": (),
+        "limits": ("Whole-call wall clock including network; percentiles are in run statistics.",),
+    },
+    "cost.budget": {
+        "group": "cost_tokens",
+        "definition": "The reported cost stayed inside the cost budget.",
+        "formula": "1.0 inside params.maxUsd, else maxUsd/cost (clamped to [0,1])",
+        "dataset_fields": (),
+        "limits": ("Uses target-reported cost; unreported cost is unavailable, never free.",),
+    },
+    "tools.expected": {
+        "group": "tool_use",
+        "definition": "Every expected tool was called.",
+        "formula": "fraction of expectedTools names present among called tool names",
+        "dataset_fields": ("expectedTools",),
+        "limits": ("Names only — arguments/order/redundancy are separate metrics.",),
+    },
+    "tools.forbidden": {
+        "group": "tool_use",
+        "definition": "No forbidden tool was called.",
+        "formula": "0.0 if any of params.tools was called, else 1.0",
+        "dataset_fields": (),
+        "limits": ("Forbidden list is per-run (params.tools); needs L1 tool-call evidence.",),
+    },
+    "steps.within": {
+        "group": "trajectory",
+        "definition": "The target took no more than the allowed number of steps.",
+        "formula": "1.0 if steps <= params.maxSteps, else maxSteps/steps",
+        "dataset_fields": (),
+        "limits": ("Uses the reported step count; what a step is, the target defines.",),
+    },
+    "retrieval.context_precision": {
+        "group": "retrieval",
+        "definition": "The documents retrieved were the ones a good answer needed.",
+        "formula": "relevant retrieved / retrieved (binary text match vs expectedContext)",
+        "dataset_fields": ("expectedContext",),
+        "limits": ("Binary relevance by text match; ranking is context_mrr/context_ndcg.",),
+    },
+    "retrieval.context_recall": {
+        "group": "retrieval",
+        "definition": "Every document a good answer needed was retrieved.",
+        "formula": "expectedContext found in retrieved / expectedContext",
+        "dataset_fields": ("expectedContext",),
+        "limits": ("Binary relevance by text match; a paraphrased document counts as missed.",),
+    },
+    "judge.groundedness": {
+        "group": "groundedness",
+        "definition": "A model checks whether the answer is supported by the retrieved documents.",
+        "formula": "judge rubric 'groundedness' (versioned; rubric hash in score provenance)",
+        "cost": "model",
+        "dataset_fields": (),
+        "limits": ("Model-graded: scores are only comparable under the same rubric+model.",),
+    },
+    "judge.correctness": {
+        "group": "groundedness",
+        "definition": "A model scores correctness of the answer against the expected output.",
+        "formula": "judge rubric 'correctness' (versioned; rubric hash in score provenance)",
+        "cost": "model",
+        "dataset_fields": ("expectedOutput",),
+        "limits": ("Model-graded: scores are only comparable under the same rubric+model.",),
+    },
 }
+
+
+def _build_registry() -> dict[str, MetricSpec]:
+    """Apply ``_DECLARATIONS`` to every spec and validate the whole catalog.
+
+    A spec with no declaration, a declaration for a nonexistent spec, or a
+    value outside the closed vocabularies fails the import: the catalog is a
+    product surface, and an undeclared metric would reach the selection menu
+    with empty definition/limits instead of a loud refusal at build time.
+    """
+    from dataclasses import replace
+
+    spec_ids = {spec.id for spec in _SPECS}
+    declared_ids = set(_DECLARATIONS)
+    if spec_ids != declared_ids:
+        raise AssertionError(
+            f"catalog declarations out of sync: undeclared={sorted(spec_ids - declared_ids)} "
+            f"unknown={sorted(declared_ids - spec_ids)}"
+        )
+    registry: dict[str, MetricSpec] = {}
+    for spec in _SPECS:
+        full = replace(spec, **_DECLARATIONS[spec.id])
+        if full.group not in GROUPS:
+            raise AssertionError(f"{spec.id} declares unknown group {full.group!r}")
+        if full.cost not in COST_CLASSES:
+            raise AssertionError(f"{spec.id} declares unknown cost class {full.cost!r}")
+        if full.direction not in DIRECTIONS:
+            raise AssertionError(f"{spec.id} declares unknown direction {full.direction!r}")
+        if full.evidence not in EVIDENCE_KINDS:
+            raise AssertionError(f"{spec.id} declares unknown evidence {full.evidence!r}")
+        registry[spec.id] = full
+    return registry
+
+
+REGISTRY: Final[dict[str, MetricSpec]] = _build_registry()
 
 
 def _assert_evidence_kinds() -> None:
@@ -683,6 +877,13 @@ def describe() -> list[dict[str, Any]]:
             "requiresContext": spec.requires_context,
             "requiresLevel": spec.requires_level,
             "evidence": spec.evidence,
+            "group": spec.group,
+            "definition": spec.definition,
+            "formula": spec.formula,
+            "cost": spec.cost,
+            "direction": spec.direction,
+            "limits": list(spec.limits),
+            "datasetFields": list(spec.dataset_fields),
             "defaultThreshold": spec.default_threshold,
             "params": spec.params,
         }
@@ -759,6 +960,13 @@ def spec_fingerprint(spec: MetricSpec) -> str:
         "requiresContext": spec.requires_context,
         "requiresLevel": spec.requires_level,
         "evidence": spec.evidence,
+        "group": spec.group,
+        "definition": spec.definition,
+        "formula": spec.formula,
+        "cost": spec.cost,
+        "direction": spec.direction,
+        "limits": list(spec.limits),
+        "datasetFields": list(spec.dataset_fields),
         "defaultThreshold": spec.default_threshold,
         "params": spec.params,
         "implementation": body,
