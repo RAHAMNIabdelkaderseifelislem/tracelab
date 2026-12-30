@@ -37,11 +37,16 @@ target's README declares:
 
 - `L0` — HTTP status, latency and the mapped output only.
 - `L1` — the reply revealed metadata: tool calls, usage, cost or steps.
-- `L2` — the reply revealed spans.
+- `L2` — spans were observed for the case's trace: either revealed inline
+  (the `spans` field above) or delivered separately by an instrumented target
+  continuing the `traceparent` TraceLab sent (§8). Spans are the strongest
+  evidence there is, so they lift the case to L2 whatever the reply revealed;
+  the reply's own level is still reported separately as `replyLevel`.
 
 A run's level is the **weakest** level across its cases. One L0 case makes the
 whole run L0, because a metric that only some cases could feed must not be
-reported as if it covered them all.
+reported as if it covered them all. Levels are recomputed on read, so spans
+delivered after the run finished still raise them.
 
 ## 2. Failure classes
 
@@ -188,3 +193,20 @@ Add it to `_CONNECTORS` in `connectors/__init__.py` and the wizard, the
 validation and `/v1/connectors` all pick it up. The rule that keeps the contract
 honest: `validate_config` must be able to refuse **everything** that `call` would
 fail on, so a misconfigured target costs a 400 and not a wasted run.
+
+
+## 8. Tracing headers (v0.4.0)
+
+Every test request carries W3C `traceparent` (one trace id per case, reused
+across attempts) plus `tracelab-run-id` and `tracelab-case-id`. All three are
+**reserved**: a connector (or a target's configured headers) that tries to set
+them is refused at registration, because rewriting `traceparent` would silently
+detach the target's spans from the case.
+
+An instrumented target continues that `traceparent` and emits spans to either
+ingestion door — `POST /v1/ingest` (SDK shape) or
+`POST /v1/ingest/otlp/v1/traces` (OTLP/HTTP, JSON or protobuf). Spans whose
+trace id matches the case join it; each span should name its component with
+`tracelab.component.id` so the architecture report can compare the observed
+graph against the target's declared components. The full contract — levels,
+attribute mapping, redaction, gap findings — is `docs/TRACING.md`.

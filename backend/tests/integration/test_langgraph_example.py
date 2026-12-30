@@ -86,10 +86,18 @@ class LangGraphServer:
 
         reader = threading.Thread(target=read, daemon=True)
         reader.start()
-        reader.join(30)
+        # Importing langgraph is slow, and slower under full-suite load; the
+        # deadline is generous on purpose — what matters is that a wedged
+        # interpreter still gets reported with whatever it managed to print.
+        reader.join(120)
         if not line or "listening on" not in line[0]:
+            returncode = self.process.poll()
             self.close()
-            pytest.fail(f"langgraph agent did not start: {line!r}")
+            pytest.fail(
+                f"langgraph agent did not start within 120s: {line!r} "
+                f"(exit={returncode}; a silent exit usually means the host "
+                "could not afford the interpreter — see memory pressure)"
+            )
         match = re.search(r"http://[^:]+:(\d+)", line[0])
         if match is None:
             self.close()
