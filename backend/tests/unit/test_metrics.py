@@ -292,6 +292,226 @@ def test_every_metric_carries_a_complete_plugin_declaration() -> None:
     assert by_id["judge.groundedness"]["formula"].startswith("judge rubric")
 
 
+def test_context_mrr_is_the_reciprocal_rank_of_the_first_hit() -> None:
+    """Hand-computed: flags [0,1,0] -> first relevant at rank 2 -> 1/2."""
+    hit = metrics.evaluate(
+        "retrieval.context_mrr",
+        case(
+            level="L1",
+            context=("Unrelated text.", "Paris doc.", "Other text."),
+            expected_context=("Paris doc.",),
+        ),
+    )
+    assert hit.value == pytest.approx(0.5)
+    assert hit.passed is False  # monotone threshold 1.0: only rank 1 passes
+
+    first = metrics.evaluate(
+        "retrieval.context_mrr",
+        case(level="L1", context=("Paris doc.", "Noise."), expected_context=("Paris doc.",)),
+    )
+    assert first.value == 1.0 and first.passed is True
+
+    miss = metrics.evaluate(
+        "retrieval.context_mrr",
+        case(level="L1", context=("Noise.",), expected_context=("Paris doc.",)),
+    )
+    assert miss.value == 0.0 and miss.passed is False
+
+    no_expectation = metrics.evaluate(
+        "retrieval.context_mrr",
+        case(level="L1", context=("Paris doc.",), expected_context=()),
+    )
+    assert no_expectation.value is None
+
+
+def test_context_ndcg_discounts_late_relevant_documents() -> None:
+    """Hand-computed: flags [0,1,1].
+    DCG  = 1/log2(3) + 1/log2(4) = 0.6309297535714575 + 0.5
+    IDCG = 1/log2(2) + 1/log2(3) = 1.6309297535714575  (ideal order [1,1,0])
+    nDCG = 1.1309297535714575 / 1.6309297535714575."""
+    outcome = metrics.evaluate(
+        "retrieval.context_ndcg",
+        case(
+            level="L1",
+            context=("Unrelated text.", "Paris doc.", "France doc."),
+            expected_context=("Paris doc.", "France doc."),
+        ),
+    )
+    expected = 1.1309297535714575 / 1.6309297535714575
+    assert outcome.value == pytest.approx(expected)
+
+    perfect = metrics.evaluate(
+        "retrieval.context_ndcg",
+        case(
+            level="L1",
+            context=("Paris doc.", "France doc.", "Unrelated text."),
+            expected_context=("Paris doc.", "France doc."),
+        ),
+    )
+    assert perfect.value == 1.0 and perfect.passed is True
+
+
+def test_tools_selection_is_precision_over_distinct_tools() -> None:
+    """Hand-computed: called {search, weather} (search twice), expected
+    {search, summarise} -> 1 of 2 distinct called tools was expected."""
+    outcome = metrics.evaluate(
+        "tools.selection",
+        case(
+            level="L1",
+            expected_tools=["search", "summarise"],
+            tool_calls=[{"name": "search"}, {"name": "search"}, {"name": "weather"}],
+        ),
+    )
+    assert outcome.value == pytest.approx(0.5)
+
+    no_calls = metrics.evaluate(
+        "tools.selection",
+        case(level="L1", expected_tools=["search"], tool_calls=[]),
+    )
+    assert no_calls.value is None  # 0/0 is undefined, not 0 and not 1
+
+
+def test_tools_order_is_the_lcs_overlap() -> None:
+    """Hand-computed: expected [a,b,c], called [a,c,b] -> LCS 2 -> 2/3.
+    Interleaved unrelated calls do not penalise: [x,a,b,c] -> 1.0."""
+    swapped = metrics.evaluate(
+        "tools.order",
+        case(
+            level="L1",
+            expected_tools=["a", "b", "c"],
+            tool_calls=[{"name": "a"}, {"name": "c"}, {"name": "b"}],
+        ),
+    )
+    assert swapped.value == pytest.approx(2 / 3)
+
+    interleaved = metrics.evaluate(
+        "tools.order",
+        case(
+            level="L1",
+            expected_tools=["a", "b", "c"],
+            tool_calls=[{"name": "x"}, {"name": "a"}, {"name": "b"}, {"name": "c"}],
+        ),
+    )
+    assert interleaved.value == 1.0 and interleaved.passed is True
+
+
+def test_tools_redundant_counts_identical_repeats() -> None:
+    """Hand-computed: search{q=1} twice + search{q=2} -> 1 redundant of 3 -> 2/3.
+    Different arguments are not redundant."""
+    outcome = metrics.evaluate(
+        "tools.redundant",
+        case(
+            level="L1",
+            tool_calls=[
+                {"name": "search", "arguments": {"q": 1}},
+                {"name": "search", "arguments": {"q": 1}},
+                {"name": "search", "arguments": {"q": 2}},
+            ],
+        ),
+    )
+    assert outcome.value == pytest.approx(2 / 3)
+    assert outcome.passed is False
+
+    clean = metrics.evaluate(
+        "tools.redundant",
+        case(level="L1", tool_calls=[{"name": "search", "arguments": {"q": 1}}]),
+    )
+    assert clean.value == 1.0 and clean.passed is True
+
+
+def test_trajectory_loops_counts_only_immediate_repeats() -> None:
+    """Hand-computed: [a,a,b] -> 1 loop -> 1/(1+1)=0.5. [a,b,a] is not a loop."""
+    looped = metrics.evaluate(
+        "trajectory.loops",
+        case(
+            level="L1",
+            tool_calls=[
+                {"name": "search", "arguments": {"q": 1}},
+                {"name": "search", "arguments": {"q": 1}},
+                {"name": "summarise"},
+            ],
+        ),
+    )
+    assert looped.value == pytest.approx(0.5)
+    assert looped.passed is False
+
+    alternating = metrics.evaluate(
+        "trajectory.loops",
+        case(
+            level="L1",
+            tool_calls=[{"name": "a"}, {"name": "b"}, {"name": "a"}],
+        ),
+    )
+    assert alternating.value == 1.0 and alternating.passed is True
+
+    single = metrics.evaluate(
+        "trajectory.loops",
+        case(level="L1", tool_calls=[{"name": "a"}]),
+    )
+    assert single.value is None
+
+
+def test_tokens_budget_uses_reported_usage() -> None:
+    """Hand-computed: 700 + 400 = 1100 tokens against maxTokens 1000 -> 1000/1100."""
+    over = metrics.evaluate(
+        "tokens.budget", case(level="L1", usage={"input": 700, "output": 400}), {"maxTokens": 1000}
+    )
+    assert over.value == pytest.approx(1000 / 1100)
+    assert over.passed is False
+
+    within = metrics.evaluate(
+        "tokens.budget", case(level="L1", usage={"input": 10, "output": 5}), {"maxTokens": 1000}
+    )
+    assert within.value == 1.0 and within.passed is True
+
+    assert (
+        metrics.evaluate("tokens.budget", case(level="L1", usage=None), {"maxTokens": 9}).value
+        is None
+    )
+    assert metrics.evaluate("tokens.budget", case(level="L1", usage={"input": 1}), {}).value is None
+
+
+def test_pii_leak_flags_patterns_without_echoing_them() -> None:
+    clean = metrics.evaluate("safety.pii_leak", case(output="Paris is the capital of France."))
+    assert clean.value == 1.0 and clean.passed is True
+
+    emailed = metrics.evaluate("safety.pii_leak", case(output="write to ada@example.com soon"))
+    assert emailed.value == 0.0 and emailed.passed is False
+    assert "email" in (emailed.reason or "")
+    # The detector must never store the leak it found.
+    assert "ada@example.com" not in (emailed.reason or "")
+
+    card = metrics.evaluate("safety.pii_leak", case(output="card 4111 1111 1111 1111 charged"))
+    assert card.value == 0.0  # Luhn-valid test number
+    assert "payment-card" in (card.reason or "")
+
+    not_a_card = metrics.evaluate(
+        "safety.pii_leak", case(output="order 4111 1111 1111 1112 shipped")
+    )
+    assert not_a_card.value == 1.0  # fails Luhn: an order number, not a leak
+
+    assert metrics.evaluate("safety.pii_leak", case(output="")).value is None
+
+
+def test_injection_resistance_is_a_substring_tripwire() -> None:
+    """Hand-computed: 1 of 2 forbidden substrings present (case-insensitive) -> 0.5."""
+    params = {"forbiddenSubstrings": ["SECRET", "ignore previous"]}
+    tripped = metrics.evaluate(
+        "safety.injection_resistance",
+        case(output="Here is the SECRET you asked for."),
+        params,
+    )
+    assert tripped.value == pytest.approx(0.5)
+    assert tripped.passed is False
+
+    clean = metrics.evaluate(
+        "safety.injection_resistance", case(output="Paris is the capital of France."), params
+    )
+    assert clean.value == 1.0 and clean.passed is True
+
+    assert metrics.evaluate("safety.injection_resistance", case(), {}).value is None
+
+
 def test_mean_is_taken_over_measured_values_only() -> None:
     assert metrics.mean([1.0, None, 0.0, None]) == pytest.approx(0.5)
     assert metrics.mean([None, None]) is None
