@@ -2,11 +2,12 @@ import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
-import { apiConfigured, getRun, getRunArchitecture, getRunCases } from '@/lib/api';
+import { apiConfigured, getMetricKinds, getRun, getRunArchitecture, getRunCases } from '@/lib/api';
 import { fmtMs, fmtNum, fmtTime, fmtUsd, preview } from '@/lib/format';
 import type { ArchitectureReport, EvidenceLevel, RunCaseItem, RunDetail } from '@/lib/types';
 
 import { ArchitectureGraph } from './ArchitectureGraph';
+import { CalibrationPanel } from './CalibrationPanel';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,10 +37,11 @@ function StatusBadge({ status }: { status: RunDetail['status'] }) {
 
 export default async function RunDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [run, cases, architecture] = await Promise.all([
+  const [run, cases, architecture, metricKinds] = await Promise.all([
     getRun(id),
     getRunCases(id),
     getRunArchitecture(id),
+    getMetricKinds(),
   ]);
 
   if (!run) {
@@ -56,6 +58,14 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
       </Card>
     );
   }
+
+  // Calibration needs to know which of the run's metrics were judge-scored;
+  // the catalog is the authority, and without it the panel simply stays away.
+  const judgeMetrics = [
+    ...new Set(
+      cases.flatMap((c) => c.scores.map((s) => s.metric)),
+    ),
+  ].filter((metric) => metricKinds?.get(metric) === 'model_graded');
 
   const durationMs =
     run.startedAt && run.finishedAt
@@ -137,6 +147,10 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
           </div>
         )}
       </Card>
+
+      {judgeMetrics.length > 0 ? (
+        <CalibrationPanel runId={run.id} judgeMetrics={judgeMetrics} cases={cases} />
+      ) : null}
     </div>
   );
 }

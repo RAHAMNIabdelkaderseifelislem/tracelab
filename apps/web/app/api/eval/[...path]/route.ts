@@ -32,7 +32,20 @@ const API_KEY = process.env.TRACELAB_API_KEY ?? '';
  * widens what a compromised page could reach. When the wizard grows a step that needs
  * one, add the pattern here in the same commit that adds the caller.
  */
-const GET_PATHS = [/^v1\/metrics$/, /^v1\/targets$/, /^v1\/targets\/[^/]+$/, /^v1\/datasets$/, /^v1\/runs\/[^/]+$/, /^v1\/runs\/[^/]+\/cases$/];
+const GET_PATHS = [
+  /^v1\/metrics$/,
+  /^v1\/targets$/,
+  /^v1\/targets\/[^/]+$/,
+  /^v1\/datasets$/,
+  /^v1\/runs\/[^/]+$/,
+  /^v1\/runs\/[^/]+\/cases$/,
+  // Judge calibration reads (v0.5.0 stage E): the run page labels cases and
+  // summarises agreement; both are scoped to one run by construction.
+  /^v1\/runs\/[^/]+\/labels$/,
+  /^v1\/runs\/[^/]+\/calibration$/,
+];
+const PUT_PATHS = [/^v1\/runs\/[^/]+\/cases\/[^/]+\/labels\/[^/]+$/];
+
 const POST_PATHS = [
   /^v1\/targets$/,
   /^v1\/targets\/[^/]+\/probe$/,
@@ -42,7 +55,8 @@ const POST_PATHS = [
 ];
 
 function allowed(method: string, path: string): boolean {
-  const patterns = method === 'GET' ? GET_PATHS : method === 'POST' ? POST_PATHS : [];
+  const patterns =
+    method === 'GET' ? GET_PATHS : method === 'POST' ? POST_PATHS : method === 'PUT' ? PUT_PATHS : [];
   return patterns.some((pattern) => pattern.test(path));
 }
 
@@ -60,8 +74,15 @@ export async function POST(
   return proxy('POST', request, context);
 }
 
+export async function PUT(
+  request: Request,
+  context: { params: Promise<{ path: string[] }> },
+): Promise<NextResponse> {
+  return proxy('PUT', request, context);
+}
+
 async function proxy(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT',
   request: Request,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<NextResponse> {
@@ -91,7 +112,7 @@ async function proxy(
   if (API_KEY) headers.authorization = `Bearer ${API_KEY}`;
 
   let body: string | undefined;
-  if (method === 'POST') {
+  if (method === 'POST' || method === 'PUT') {
     headers['content-type'] = 'application/json';
     body = await request.text();
   }

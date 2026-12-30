@@ -13,10 +13,48 @@ export interface MetricSpec {
   summary: string;
   kind: 'deterministic' | 'model_graded';
   requiresExpected: boolean;
+  requiresContext?: boolean;
   requiresLevel: 'L0' | 'L1' | 'L2';
   requiresModelKey: boolean;
+  /** Scoring cost class: 'none' (deterministic) or 'model' (a judge call). */
+  cost?: string;
+  group?: string;
+  definition?: string;
+  formula?: string;
+  direction?: string;
+  limits?: string[];
+  /** Dataset fields this metric needs; drives the menu's greyed-out state. */
+  datasetFields?: string[];
+  evidence?: string;
   defaultThreshold: number;
   params: Record<string, unknown>;
+}
+
+export interface HumanLabel {
+  id: string;
+  runId: string;
+  runCaseId: string;
+  metric: string;
+  label: number;
+  labeler: string | null;
+  note: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface CalibrationEntry {
+  metric: string;
+  kind: string | null;
+  model: string | null;
+  promptVersion: string | null;
+  rubricHashes: string[];
+  labelled: number;
+  paired: number;
+  mae: number | null;
+  bias: number | null;
+  pearson: number | null;
+  agreement: number | null;
+  kappa: number | null;
 }
 
 export interface TargetSummary {

@@ -107,6 +107,12 @@ export async function getTrace(
   return { data: null, demo: true };
 }
 
+export async function getMetricKinds(): Promise<Map<string, string> | null> {
+  const data = await request<{ items: Array<{ id: string; kind: string }> }>('/v1/metrics');
+  if (!data) return null;
+  return new Map(data.items.map((item) => [item.id, item.kind]));
+}
+
 /**
  * Run reads (detail, cases, architecture). Unlike the trace reads above these
  * have no demo fallback: a run is a record of evidence, and inventing one —
