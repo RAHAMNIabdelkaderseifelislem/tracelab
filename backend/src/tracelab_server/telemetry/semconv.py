@@ -186,6 +186,8 @@ class Mapping:
         }
         if self.kind_source is not None:
             meta["kindSource"] = self.kind_source
+        if self.component_id is not None:
+            meta["componentId"] = self.component_id
         return meta
 
 
@@ -350,3 +352,13 @@ def map_attributes(attributes: dict[str, Any] | None) -> Mapping:
         unknown=unknown,
         recognised=recognised,
     )
+
+
+def component_id_of(attributes: dict[str, Any] | None) -> str | None:
+    """The graph identity a span's attributes declare, if any.
+
+    Used by the ingest path for *every* door, not only OTLP: the SDK can send
+    ``tracelab.component.id`` too, and a graph that only understands one of the two
+    would describe half the product.
+    """
+    return map_attributes(attributes).component_id

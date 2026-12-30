@@ -31,6 +31,7 @@ from tracelab_server.config import get_settings
 from tracelab_server.core.errors import forbidden, invalid_payload, not_found
 from tracelab_server.core.shaping import project_stats, to_trace_list_item
 from tracelab_server.db.models import Score, Span, Trace
+from tracelab_server.telemetry import semconv
 from tracelab_server.tenancy.service import AuthContext
 
 
@@ -303,6 +304,7 @@ def ingest_traces(session: Session, ctx: AuthContext, traces: list[dict[str, Any
         for span in trace.get("spans") or []:
             usage = span.get("usage")
             raw_cost = span.get("costUsd")
+            meta = span.get("attributesMeta") or span.get("attributes_meta") or {}
             _upsert_span(
                 session,
                 {
@@ -329,7 +331,9 @@ def ingest_traces(session: Session, ctx: AuthContext, traces: list[dict[str, Any
                     # the attributes themselves, and it holds names rather than
                     # values (mapping version, recognised/unknown keys, OTLP
                     # scope). Redacting a list of key names would be theatre.
-                    "attributes_meta": span.get("attributesMeta") or span.get("attributes_meta"),
+                    "attributes_meta": meta,
+                    "component_id": meta.get("componentId")
+                    or semconv.component_id_of(span.get("attributes")),
                     "error": span.get("error"),
                 },
                 ctx,

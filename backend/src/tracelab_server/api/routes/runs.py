@@ -28,7 +28,7 @@ from tracelab_server.db.models import RunCase
 from tracelab_server.evaluation import catalog
 from tracelab_server.evaluation import metrics as metrics_module
 from tracelab_server.evaluation import service as scoring
-from tracelab_server.runs import engine, evidence
+from tracelab_server.runs import architecture, engine, evidence
 
 router = APIRouter()
 
@@ -160,4 +160,70 @@ def list_cases(
         "total": run.total_cases,
         "offset": offset,
         "limit": limit,
+    }
+
+
+@router.get("/v1/runs/{run_id}/architecture")
+def run_architecture(
+    run_id: str,
+    session: DbSession,
+    auth: Auth,
+    history: Annotated[int, Query(ge=0, le=50)] = 10,
+) -> dict[str, Any]:
+    """The declared architecture against the one this run actually exhibited.
+
+    Built from spans, so a declared component with no span is *missing* — the third
+    acceptance criterion of the release: a missing span is a coverage gap, and the
+    gap has to be named rather than inferred from an empty box in a diagram.
+
+    ``history`` bounds how many earlier runs of the same target are consulted to
+    tell "never observed at all" from "observed before, not in this run". Bounded
+    because this is a diagnostic endpoint, not a report a dashboard polls at 10 Hz.
+    """
+    from tracelab_server.db.models import Run, RunCase, TargetVersion
+
+    run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
+    version = session.get(TargetVersion, run.target_version_id)
+    cases = list(session.scalars(select(RunCase).where(RunCase.run_id == run.id)))
+    trace_ids = architecture.group_trace_ids_by_case(session, cases)
+    observed = architecture.observed_graph(session, trace_ids)
+
+    seen_elsewhere: set[str] = set()
+    if history and version is not None:
+        sibling_versions = list(
+            session.scalars(
+                select(TargetVersion.id).where(TargetVersion.target_id == version.target_id)
+            )
+        )
+        earlier_runs = list(
+            session.scalars(
+                select(Run.id)
+                .where(
+                    Run.target_version_id.in_(sibling_versions),
+                    Run.id != run.id,
+                )
+                .order_by(Run.created_at.desc())
+                .limit(history)
+            )
+        )
+        if earlier_runs:
+            earlier_cases = list(
+                session.scalars(select(RunCase).where(RunCase.run_id.in_(earlier_runs)))
+            )
+            seen_elsewhere = architecture.ever_observed(
+                session, architecture.group_trace_ids_by_case(session, earlier_cases)
+            )
+
+    report = architecture.compare(
+        observed,
+        declared_components=list(version.declared_components or []) if version else [],
+        declared_edges=list(version.declared_edges or []) if version else [],
+        seen_elsewhere=seen_elsewhere,
+    )
+    return {
+        "runId": run.id,
+        "targetId": version.target_id if version else None,
+        "targetVersion": version.version if version else None,
+        "traceIds": trace_ids,
+        **report,
     }

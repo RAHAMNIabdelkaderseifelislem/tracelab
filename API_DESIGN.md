@@ -797,3 +797,68 @@ a version computes would silently rewrite the meaning of every score already sto
 A changed metric has to ship as a new version. (v0.3.0 pins a single catalog version,
 `1.0.0`; no test can currently be invalidated by an in-place edit, which is exactly
 why the guard is enforced in the schema-backed store rather than by convention.)
+
+## 16. v0.4.0 endpoints (tracing, spans, architecture)
+
+Added with instrumented tracing (L1/L2). The ingestion door is described in
+`docs/TRACING.md`; what follows is the shape of the API around it.
+
+| Method | Path | Status | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/v1/ingest/otlp/v1/traces` | 200 | OTLP/HTTP, `application/json` or `application/x-protobuf`, `Content-Encoding: gzip` accepted. Empty object on success; `partialSuccess` when spans were refused |
+| `GET` | `/v1/runs/{id}/architecture` | 200 | declared vs observed; `?history=N` (default 10, max 50) bounds the earlier runs consulted |
+
+`POST /v1/ingest/otlp/v1/traces` answers with OTLP's own vocabulary rather than
+ours, because its client is an exporter: `200` with `{}` for full success,
+`partialSuccess: {rejectedSpans, errorMessage}` when part of the batch could not be
+read, `400` for a body that is not OTLP, `415` for a media type it does not accept.
+
+### Case-level evidence
+
+Every test request now carries a W3C `traceparent` plus `tracelab-run-id` and
+`tracelab-case-id`. Those three headers are **reserved**: a target configuration
+that tries to set them is refused at registration, because a target that rewrote
+`traceparent` would silently stop its own spans from joining the case.
+
+`GET /v1/runs/{id}/cases` reports the two levels separately rather than blending
+them:
+
+```json
+{"level": "L2", "replyLevel": "L0", "traceId": "4bf92f35…", "spanCount": 3}
+```
+
+`level` is what a reader should use — spans are the strongest evidence there is.
+`replyLevel` is what the HTTP reply itself revealed. A case at `L2`/`L0` is an
+instrumented target that answers in prose; a case at `L0`/`L0` is a black box, and
+the run's `level` is the weakest case's, so a run never claims more than its least
+observable case.
+
+`GET /v1/runs/{id}` recomputes that level on read (and returns an `evidence` block
+with the span count), so spans delivered after the run finished still raise it.
+
+### The architecture report
+
+```json
+{
+  "runId": "evr_…", "targetId": "tgt_…", "targetVersion": 3,
+  "declared": {"components": [{"id": "retriever", "kind": "retriever", "observed": true, "spanCount": 2}],
+               "edges": [{"from": "router", "to": "retriever", "observed": true, "count": 2}]},
+  "observed": {"components": [{"id": "router", "kind": "agent", "spanCount": 6, "inferred": false}],
+               "edges": [{"from": "router", "to": "retriever", "count": 2}]},
+  "gaps": {"missing": [], "neverExercised": [], "unexpected": [], "unobservedEdges": []},
+  "summary": {"declaredComponents": 3, "observedComponents": 3, "missing": 0,
+              "neverExercised": 0, "unexpected": 0, "complete": true}
+}
+```
+
+The three findings are deliberately distinct. **missing** — declared, and not
+observed in this run *or any earlier one*: the declaration may be fiction, or an
+instrumentor is broken. **never exercised** — declared, observed in an earlier run
+of the same target, absent here: the component exists and this run did not reach
+it, which is a coverage hole rather than a lie. **unexpected** — observed, not
+declared: the map is out of date. A declared edge that never fired is reported the
+same way.
+
+A target that declares nothing cannot be `complete`, however tidy its observed
+graph looks: there is nothing to check it against, and calling that a match is the
+opposite of the truth.

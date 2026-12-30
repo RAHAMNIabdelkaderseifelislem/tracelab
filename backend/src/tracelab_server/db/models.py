@@ -213,6 +213,11 @@ class Span(Base):
     #: out of ``attributes`` on purpose: the attribute map is what arrived, and a
     #: record of our reading must not be indistinguishable from the client's data.
     attributes_meta: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    #: The component this span came from, as its instrumentor named it
+    #: (``tracelab.component.id``). This is what the architecture graph is built
+    #: from and what the declared-vs-observed comparison joins on; NULL means the
+    #: span did not say, and the graph falls back to the span name, flagged.
+    component_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     error: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     created_at = timestamp_column(server_default=func.now(), nullable=False)
 
