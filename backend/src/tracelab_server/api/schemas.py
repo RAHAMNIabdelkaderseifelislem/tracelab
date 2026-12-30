@@ -15,8 +15,16 @@ from pydantic.alias_generators import to_camel
 from tracelab_core.clock import parse_iso
 
 SpanType = Literal[
-    "llm", "tool", "retriever", "agent", "chain", "embedding", "event",
-    "memory", "guardrail", "handoff",
+    "llm",
+    "tool",
+    "retriever",
+    "agent",
+    "chain",
+    "embedding",
+    "event",
+    "memory",
+    "guardrail",
+    "handoff",
 ]
 SpanStatus = Literal["ok", "error", "unset"]
 ScoreSource = Literal["api", "evaluator", "human"]

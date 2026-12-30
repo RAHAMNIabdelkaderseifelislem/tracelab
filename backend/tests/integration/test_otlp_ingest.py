@@ -41,9 +41,7 @@ def _post_otlp(
 def test_protobuf_ingestion_stores_a_queryable_trace(
     client: TestClient, auth: dict[str, str]
 ) -> None:
-    response = _post_otlp(
-        client, auth, content_type="application/x-protobuf", body=protobuf_body()
-    )
+    response = _post_otlp(client, auth, content_type="application/x-protobuf", body=protobuf_body())
     assert response.status_code == 200, response.text
     assert response.json() == {}
 
@@ -62,12 +60,11 @@ def test_protobuf_ingestion_stores_a_queryable_trace(
     assert any(span["type"] == "event" for span in trace["spans"])
 
 
-def test_json_and_protobuf_land_the_same_spans(
-    client: TestClient, auth: dict[str, str]
-) -> None:
-    assert _post_otlp(
-        client, auth, content_type="application/json", body=json_body()
-    ).status_code == 200
+def test_json_and_protobuf_land_the_same_spans(client: TestClient, auth: dict[str, str]) -> None:
+    assert (
+        _post_otlp(client, auth, content_type="application/json", body=json_body()).status_code
+        == 200
+    )
     from_proto = client.get(f"/v1/traces/{TRACE_ID_HEX}", headers=auth).json()["trace"]
     proto_shape = sorted(
         (span["id"], span.get("parentId"), span["type"], span["status"])
@@ -77,9 +74,12 @@ def test_json_and_protobuf_land_the_same_spans(
     # Re-posting the same trace id through the other encoding upserts, it does not
     # duplicate: the ids are the client's, which is what makes retrying an export
     # safe.
-    assert _post_otlp(
-        client, auth, content_type="application/x-protobuf", body=protobuf_body()
-    ).status_code == 200
+    assert (
+        _post_otlp(
+            client, auth, content_type="application/x-protobuf", body=protobuf_body()
+        ).status_code
+        == 200
+    )
     from_json = client.get(f"/v1/traces/{TRACE_ID_HEX}", headers=auth).json()["trace"]
     json_shape = sorted(
         (span["id"], span.get("parentId"), span["type"], span["status"])
@@ -196,7 +196,7 @@ def test_the_new_span_kinds_are_accepted_and_stored(
 def test_the_sdk_endpoint_accepts_the_product_spelling_of_a_kind(
     client: TestClient, auth: dict[str, str]
 ) -> None:
-    """"model" and "retrieval" are accepted and stored as llm/retriever."""
+    """ "model" and "retrieval" are accepted and stored as llm/retriever."""
     response = client.post(
         "/v1/ingest",
         headers=auth,

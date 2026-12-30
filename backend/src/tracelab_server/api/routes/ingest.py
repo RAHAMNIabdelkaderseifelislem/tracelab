@@ -87,7 +87,12 @@ async def ingest_otlp(request: Request, session: DbSession, auth: Auth) -> JSONR
 
     if not readable:
         raise invalid_payload(
-            [{"path": "resourceSpans", "message": "No trace in this request belongs to this project"}]
+            [
+                {
+                    "path": "resourceSpans",
+                    "message": "No trace in this request belongs to this project",
+                }
+            ]
         )
 
     accepted = service.ingest_traces(session, auth, readable)
@@ -100,7 +105,9 @@ async def ingest_otlp(request: Request, session: DbSession, auth: Auth) -> JSONR
             "rejectedSpans": rejected,
             "errorMessage": f"{rejected} span(s) could not be read: {paths}"[:1024],
         }
-    return JSONResponse(response, status_code=status.HTTP_200_OK, headers={"x-tracelab-traces": str(accepted)})
+    return JSONResponse(
+        response, status_code=status.HTTP_200_OK, headers={"x-tracelab-traces": str(accepted)}
+    )
 
 
 @router.post("/v1/scores", status_code=status.HTTP_202_ACCEPTED)

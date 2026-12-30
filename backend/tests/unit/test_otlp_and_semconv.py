@@ -21,12 +21,9 @@ from typing import Any
 
 import pytest
 
-from tracelab_server.telemetry import otlp, semconv
-
 # ---------------------------------------------------------------------------
 # Fixtures: one small agent trace, in both encodings
 # ---------------------------------------------------------------------------
-
 from tests.otlp_fixtures import (  # noqa: F401 - re-exported for the tests below
     LLM_SPAN_HEX,
     ROOT_SPAN_HEX,
@@ -37,6 +34,7 @@ from tests.otlp_fixtures import (  # noqa: F401 - re-exported for the tests belo
     json_body,
     protobuf_body,
 )
+from tracelab_server.telemetry import otlp, semconv
 
 # ---------------------------------------------------------------------------
 # The mapping
@@ -80,9 +78,7 @@ def test_product_aliases_land_on_the_wire_vocabulary() -> None:
 
 
 def test_openinference_span_kind_is_understood() -> None:
-    mapping = semconv.map_attributes(
-        {"openinference.span.kind": "RETRIEVER", "some.key": "x"}
-    )
+    mapping = semconv.map_attributes({"openinference.span.kind": "RETRIEVER", "some.key": "x"})
     assert mapping.kind == "retriever"
     assert mapping.kind_source == "openinference.span.kind"
     assert "some.key" in mapping.unknown
@@ -195,10 +191,10 @@ def test_span_events_become_event_children() -> None:
 
 
 def test_protobuf_and_json_decode_to_the_same_trace() -> None:
-    from_json = _translate(otlp.decode("application/json", json.dumps(_otlp_json_payload()).encode()))
-    from_proto = _translate(
-        otlp.decode("application/x-protobuf", _otlp_protobuf_body())
+    from_json = _translate(
+        otlp.decode("application/json", json.dumps(_otlp_json_payload()).encode())
     )
+    from_proto = _translate(otlp.decode("application/x-protobuf", _otlp_protobuf_body()))
 
     def shape(trace: dict[str, Any]) -> list[tuple]:
         return [
@@ -213,7 +209,9 @@ def test_protobuf_and_json_decode_to_the_same_trace() -> None:
                 json.dumps(span.get("usage"), sort_keys=True),
                 round(float(span.get("durationMs") or 0.0), 3),
             )
-            for span in sorted(trace["spans"], key=lambda item: (item["parentId"] or "", item["id"]))
+            for span in sorted(
+                trace["spans"], key=lambda item: (item["parentId"] or "", item["id"])
+            )
         ]
 
     assert shape(from_proto) == shape(from_json)

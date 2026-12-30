@@ -97,7 +97,9 @@ class Translation:
 class OtlpError(Exception):
     """A request that cannot be read as OTLP. Carries per-item detail."""
 
-    def __init__(self, message: str, *, code: str = "invalid_otlp", issues: list[dict] | None = None):
+    def __init__(
+        self, message: str, *, code: str = "invalid_otlp", issues: list[dict] | None = None
+    ):
         super().__init__(message)
         self.message = message
         self.code = code
@@ -109,7 +111,9 @@ class OtlpError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def decode(content_type: str | None, body: bytes, content_encoding: str | None = None) -> dict[str, Any]:
+def decode(
+    content_type: str | None, body: bytes, content_encoding: str | None = None
+) -> dict[str, Any]:
     """Turn a request body into the OTLP/JSON dict shape."""
     if not body:
         raise OtlpError("The request body is empty", code="invalid_otlp")
@@ -117,7 +121,11 @@ def decode(content_type: str | None, body: bytes, content_encoding: str | None =
     media = (content_type or "").split(";")[0].strip().lower()
     if media in {"", JSON_CONTENT_TYPE, "application/json; charset=utf-8", "text/json"}:
         return _decode_json(payload)
-    if media in {PROTOBUF_CONTENT_TYPE, "application/protobuf", "application/x-protobuf; charset=utf-8"}:
+    if media in {
+        PROTOBUF_CONTENT_TYPE,
+        "application/protobuf",
+        "application/x-protobuf; charset=utf-8",
+    }:
         return _decode_protobuf(payload)
     raise OtlpError(
         f"Unsupported content type {media!r}: OTLP/HTTP is accepted as "
@@ -298,7 +306,9 @@ def to_traces(payload: dict[str, Any], *, project: str) -> Translation:
     for resource_index, entry in enumerate(resource_spans):
         if not isinstance(entry, dict):
             rejected += 1
-            issues.append({"path": f"resourceSpans[{resource_index}]", "message": "Expected an object"})
+            issues.append(
+                {"path": f"resourceSpans[{resource_index}]", "message": "Expected an object"}
+            )
             continue
         resource = _attributes((entry.get("resource") or {}).get("attributes"))
         scope_spans = entry.get("scopeSpans") or entry.get("scope_spans") or []
@@ -314,7 +324,9 @@ def to_traces(payload: dict[str, Any], *, project: str) -> Translation:
                 continue
             scope = scope_entry.get("scope") or {}
             for span_index, raw in enumerate(scope_entry.get("spans") or []):
-                path = f"resourceSpans[{resource_index}].scopeSpans[{scope_index}].spans[{span_index}]"
+                path = (
+                    f"resourceSpans[{resource_index}].scopeSpans[{scope_index}].spans[{span_index}]"
+                )
                 if not isinstance(raw, dict):
                     rejected += 1
                     issues.append({"path": path, "message": "Expected an object"})
@@ -360,7 +372,10 @@ def _convert_spans(
     for raw, path in pairs:
         span_id = _hex_id(raw.get("spanId") or raw.get("span_id"))
         if not span_id:
-            raise OtlpError("A span is missing spanId", issues=[{"path": f"{path}.spanId", "message": "Required"}])
+            raise OtlpError(
+                "A span is missing spanId",
+                issues=[{"path": f"{path}.spanId", "message": "Required"}],
+            )
         attributes = _attributes(raw.get("attributes"))
         mapping = semconv.map_attributes(attributes)
         if notes["sessionId"] is None and mapping.session_id:
@@ -417,7 +432,9 @@ def _convert_spans(
         end = _iso(raw.get("endTimeUnixNano") or raw.get("end_time_unix_nano"))
         duration_ms = None
         if end is not None:
-            start_ns = _as_int(raw.get("startTimeUnixNano") or raw.get("start_time_unix_nano"), 0) or 0
+            start_ns = (
+                _as_int(raw.get("startTimeUnixNano") or raw.get("start_time_unix_nano"), 0) or 0
+            )
             end_ns = _as_int(raw.get("endTimeUnixNano") or raw.get("end_time_unix_nano"), 0) or 0
             duration_ms = max(0.0, (end_ns - start_ns) / 1_000_000)
 
@@ -426,7 +443,9 @@ def _convert_spans(
                 "id": span_id,
                 "traceId": "",
                 "parentId": _hex_id(raw.get("parentSpanId") or raw.get("parent_span_id")),
-                "name": str(raw.get("name") or mapping.component_name or mapping.kind or "span")[:256],
+                "name": str(raw.get("name") or mapping.component_name or mapping.kind or "span")[
+                    :256
+                ],
                 "type": mapping.kind or "chain",
                 "startTime": start,
                 "endTime": end,
@@ -509,12 +528,18 @@ def _assemble_trace(
     root = roots[0] if roots else spans[0]
 
     service_name = resource.get("service.name")
-    name = service_name if isinstance(service_name, str) and service_name else root.get("name", trace_id)
+    name = (
+        service_name
+        if isinstance(service_name, str) and service_name
+        else root.get("name", trace_id)
+    )
     metadata: dict[str, Any] = {"otel": {"resource": resource}} if resource else {}
     session_id = extras.get("sessionId")
     user_id = extras.get("userId")
 
-    environment = resource.get("deployment.environment.name") or resource.get("deployment.environment")
+    environment = resource.get("deployment.environment.name") or resource.get(
+        "deployment.environment"
+    )
     release = resource.get("service.version")
     return {
         "id": trace_id,

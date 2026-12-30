@@ -167,9 +167,7 @@ def _otlp_protobuf_body() -> bytes:
                 attributes=[integer("ttft_ms", 42)],
             )
         ],
-        status=trace_pb2.Status(
-            code=trace_pb2.Status.STATUS_CODE_ERROR, message="rate limited"
-        ),
+        status=trace_pb2.Status(code=trace_pb2.Status.STATUS_CODE_ERROR, message="rate limited"),
     )
     request = trace_service_pb2.ExportTraceServiceRequest(
         resource_spans=[
