@@ -17,6 +17,7 @@ import type {
   ProjectStats,
   RunCaseItem,
   RunDetail,
+  RunDiagnosis,
   Score,
   TraceDetail,
   TraceListItem,
@@ -131,6 +132,12 @@ export async function getRunCases(id: string): Promise<RunCaseItem[]> {
     `/v1/runs/${encodeURIComponent(id)}/cases?projectId=${encodeURIComponent(PROJECT_ID)}&limit=200`,
   );
   return data?.items ?? [];
+}
+
+export async function getRunDiagnosis(id: string): Promise<RunDiagnosis | null> {
+  return request<RunDiagnosis>(
+    `/v1/runs/${encodeURIComponent(id)}/diagnosis?projectId=${encodeURIComponent(PROJECT_ID)}`,
+  );
 }
 
 export async function getRunArchitecture(

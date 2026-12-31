@@ -170,6 +170,75 @@ export interface RunCaseItem {
   }>;
 }
 
+/** One suspect of a diagnosis finding: a component when spans justify naming
+ * one, a role otherwise; spanIds point at the stored spans behind the claim. */
+export interface DiagnosisSuspect {
+  component: string | null;
+  role: string;
+  spanIds: string[];
+}
+
+export interface DiagnosisEvidenceRef {
+  type: 'span' | 'score' | 'case';
+  id: string;
+}
+
+export interface DiagnosisFinding {
+  kind: string;
+  cluster: 'transport' | 'contract' | 'execution';
+  confidence: 'high' | 'medium' | 'low';
+  source: 'deterministic' | 'model';
+  summary: string;
+  suggestedCheck: string | null;
+  suspects: DiagnosisSuspect[];
+  evidence: DiagnosisEvidenceRef[];
+}
+
+export interface RejectedClaim {
+  kind: string | null;
+  summary: string | null;
+  spanIds: string[];
+  reason: string;
+}
+
+/** One case's diagnosis from `GET /v1/runs/{id}/cases/{caseId}/diagnosis`. */
+export interface CaseDiagnosis {
+  caseId: string;
+  runId: string;
+  lineNo: number;
+  status: string;
+  verdict: 'diagnosed' | 'inconclusive' | 'passing';
+  localisation: 'internal' | 'partial' | 'none';
+  level: EvidenceLevel;
+  replyLevel: EvidenceLevel;
+  errorClass: string | null;
+  findings: DiagnosisFinding[];
+  modelFindings: DiagnosisFinding[];
+  rejectedClaims: RejectedClaim[];
+  attribution: {
+    status: 'not_run' | 'completed' | 'unavailable';
+    reason: string | null;
+    provenance: Record<string, unknown> | null;
+  };
+  missingEvidence: string[];
+  stored: boolean;
+}
+
+export interface DiagnosisCluster {
+  kind: string;
+  cluster: string;
+  count: number;
+  caseIds: string[];
+}
+
+/** The run-level diagnosis roll-up from `GET /v1/runs/{id}/diagnosis`. */
+export interface RunDiagnosis {
+  runId: string;
+  items: CaseDiagnosis[];
+  clusters: DiagnosisCluster[];
+  summary: { failedCases: number; diagnosed: number; inconclusive: number };
+}
+
 export interface ArchitectureComponent {
   id: string;
   kind: string | null;

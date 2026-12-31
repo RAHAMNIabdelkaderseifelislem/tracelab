@@ -43,6 +43,10 @@ const GET_PATHS = [
   // summarises agreement; both are scoped to one run by construction.
   /^v1\/runs\/[^/]+\/labels$/,
   /^v1\/runs\/[^/]+\/calibration$/,
+  // Failure diagnosis reads (v0.6.0): the run page's diagnosis panel refetches
+  // after its actions; scoped to one run by construction.
+  /^v1\/runs\/[^/]+\/diagnosis$/,
+  /^v1\/runs\/[^/]+\/cases\/[^/]+\/diagnosis$/,
 ];
 const PUT_PATHS = [/^v1\/runs\/[^/]+\/cases\/[^/]+\/labels\/[^/]+$/];
 
@@ -52,6 +56,11 @@ const POST_PATHS = [
   /^v1\/datasets$/,
   /^v1\/runs$/,
   /^v1\/runs\/[^/]+\/cancel$/,
+  // Diagnosis actions (v0.6.0): snapshot a run's diagnoses, attribute one
+  // case with the model, replay one case. One run/case each, by construction.
+  /^v1\/runs\/[^/]+\/diagnosis$/,
+  /^v1\/runs\/[^/]+\/cases\/[^/]+\/diagnose$/,
+  /^v1\/runs\/[^/]+\/cases\/[^/]+\/replay$/,
 ];
 
 function allowed(method: string, path: string): boolean {
