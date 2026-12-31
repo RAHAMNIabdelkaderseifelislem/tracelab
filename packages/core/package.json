@@ -1,6 +1,6 @@
 {
   "name": "@tracelab/core",
-  "version": "0.1.1",
+  "version": "0.6.0",
   "description": "TraceLab domain model: traces, spans, scores, evals, redaction and cost accounting",
   "license": "MIT",
   "type": "module",

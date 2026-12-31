@@ -1,6 +1,6 @@
 {
   "name": "@tracelab/sdk",
-  "version": "0.1.1",
+  "version": "0.6.0",
   "description": "Instrumentation SDK for TraceLab: traces, spans, generations and scores",
   "license": "MIT",
   "type": "module",
@@ -21,7 +21,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@tracelab/core": "0.1.1"
+    "@tracelab/core": "0.6.0"
   },
   "keywords": ["llm", "observability", "tracing", "sdk", "tracelab"],
   "repository": {
