@@ -13,9 +13,10 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 
 from tracelab_server.api.deps import Auth, DbSession
-from tracelab_server.api.schemas_eval import DiagnoseRequest
+from tracelab_server.api.schemas_eval import DiagnoseRequest, ReplayRequest
 from tracelab_server.diagnosis import service
 from tracelab_server.runs import engine
 
@@ -73,3 +74,36 @@ def diagnose_case(
     wire = service.diagnose_case_with_model(session, run, case, payload.judge)
     session.commit()
     return wire
+
+
+@router.post("/v1/runs/{run_id}/cases/{case_id}/replay", status_code=202)
+def replay_case(
+    run_id: str,
+    case_id: str,
+    payload: ReplayRequest,
+    session: DbSession,
+    auth: Auth,
+) -> JSONResponse:
+    """Re-execute one case as a new single-case run against the same target
+    version, metrics and judge configuration as the original run.
+
+    Answers 202 with the new run, shaped like run creation (including the
+    side-effect warning for a non-sandbox target, which needs a fresh
+    ``confirmSideEffects``). The original run is never modified.
+    """
+    run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
+    case = service.get_case(session, run, case_id)
+    replayed = service.replay_case(
+        session, auth, run, case, confirm_side_effects=payload.confirm_side_effects
+    )
+    body = engine.to_wire(session, replayed)
+    body["warning"] = (
+        engine.SIDE_EFFECT_WARNING
+        if (replayed.config or {}).get("targetEnvironment") != "sandbox"
+        else None
+    )
+    body["replayedFromRunId"] = run.id
+    body["replayedFromCaseId"] = case.id
+    session.commit()
+    engine.start(replayed.id)
+    return JSONResponse(status_code=202, content=body)

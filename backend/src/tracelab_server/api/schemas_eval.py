@@ -210,3 +210,14 @@ class DiagnoseRequest(WireModel):
     """
 
     judge: dict[str, Any] | None = None
+
+
+class ReplayRequest(WireModel):
+    """Re-execute one case against its run's target version (v0.6.0).
+
+    ``confirm_side_effects`` mirrors run creation: replaying sends real
+    requests again, so a non-sandbox target needs the acknowledgement again
+    rather than inheriting the original run's.
+    """
+
+    confirm_side_effects: bool = False

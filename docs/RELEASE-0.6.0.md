@@ -113,3 +113,4 @@ snapshot exists yet).
 | 2 | Taxonomy mapping + pure analyzers + `GET` diagnosis endpoints | `test_diagnosis.py` (24 tests) |
 | 3 | Done-when integration suite: every fault diagnosed, clean run silent, L0 inconclusive | `test_diagnosis_demo.py` (15 tests) |
 | 4 | Migration `0010` (`diagnoses`/`diagnosis_findings`/`diagnosis_evidence`), evidence-checked writes, model attributor (redacted + delimited prompt, ghost-citation rejection), `POST` refresh + per-case diagnose | `test_attributor.py` (13) + `test_diagnosis_model.py` (4); SQLite migration gate green (22 tables), PG gate deferred to CI (no server binaries in sandbox) |
+| 5 | Replay one case: fresh single-item dataset version + new run pinned to the original target version/metrics/judge (`POST .../replay`, 202, fresh side-effect confirmation) | `test_replay_reruns_one_case_against_current_behaviour` |

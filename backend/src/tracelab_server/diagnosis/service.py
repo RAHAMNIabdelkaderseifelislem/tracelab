@@ -29,9 +29,12 @@ from sqlalchemy.orm import Session
 from tracelab_core.ids import new_id
 
 from tracelab_server.core.errors import ApiError, not_found
+from tracelab_server.datasets.service import add_version, canonical_jsonl, items_to_parsed
 from tracelab_server.db.models import (
     CaseScore,
+    Dataset,
     DatasetItem,
+    DatasetVersion,
     Diagnosis,
     DiagnosisEvidence,
     DiagnosisFinding,
@@ -50,6 +53,8 @@ from tracelab_server.diagnosis.analyzers import (
 from tracelab_server.diagnosis.analyzers import Diagnosis as AnalyzerDiagnosis
 from tracelab_server.diagnosis.taxonomy import KINDS
 from tracelab_server.evaluation.judge import JudgeConfig
+from tracelab_server.runs import engine
+from tracelab_server.tenancy.service import AuthContext
 
 #: metric → (passed siblings, measured siblings) across the whole run.
 SiblingTotals = dict[str, tuple[int, int]]
@@ -567,3 +572,70 @@ def diagnose_case_with_model(
     }
     session.flush()
     return _wire_from_stored(session, run, case, row)
+
+
+def replay_case(
+    session: Session,
+    auth: AuthContext,
+    run: Run,
+    case: RunCase,
+    *,
+    confirm_side_effects: bool,
+) -> Run:
+    """Re-execute one case as a new single-case run (v0.6.0 stage 5).
+
+    The replay is a new run, never a mutation: the case's dataset item is
+    copied into a fresh version of the same dataset (notes record the
+    provenance), and the new run pins the original run's target version,
+    metrics, metric parameters, judge configuration and limits. The
+    original run's stored evidence is untouched, so a replay answers "does
+    it still fail?" without rewriting the record that it failed.
+
+    ``confirm_side_effects`` is the caller's fresh acknowledgement, not the
+    original run's: replaying sends real requests again.
+    """
+    item = session.get(DatasetItem, case.dataset_item_id) if case.dataset_item_id else None
+    if item is None:
+        raise ApiError(
+            409,
+            {
+                "error": "case_has_no_item",
+                "message": (
+                    "this case is not linked to a dataset item, so there is "
+                    "nothing defined to replay"
+                ),
+            },
+        )
+    version = session.get(DatasetVersion, item.dataset_version_id)
+    dataset = session.get(Dataset, version.dataset_id) if version is not None else None
+    if version is None or dataset is None:  # pragma: no cover - FKs guarantee both
+        raise ApiError(
+            409,
+            {
+                "error": "case_has_no_item",
+                "message": "this case's dataset item no longer resolves to a dataset",
+            },
+        )
+    content = canonical_jsonl(items_to_parsed([item]))
+    new_version = add_version(
+        session,
+        auth,
+        dataset,
+        fmt="jsonl",
+        content=content,
+        notes=f"Replay of case {case.id} from run {run.id} (line {case.line_no})",
+    )
+    config = run.config or {}
+    return engine.create(
+        session,
+        auth,
+        dataset_version_id=new_version.id,
+        target_version_id=run.target_version_id,
+        metrics=list(run.metrics or []),
+        concurrency=run.concurrency,
+        retries=run.retries,
+        cost_cap_usd=float(run.cost_cap_usd) if run.cost_cap_usd is not None else None,
+        confirm_side_effects=confirm_side_effects,
+        judge_payload=config.get("judge"),
+        metric_params=config.get("metricParams") or {},
+    )

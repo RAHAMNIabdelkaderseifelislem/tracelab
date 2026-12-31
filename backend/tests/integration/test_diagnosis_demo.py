@@ -426,3 +426,44 @@ def test_l0_target_failure_is_inconclusive(client: TestClient, auth: dict[str, s
         assert any("L0" in note for note in item["missingEvidence"])
     finally:
         bare.close()
+
+
+# ---------------------------------------------------------------------------
+# Replay: one case re-executed against the current target behaviour
+# ---------------------------------------------------------------------------
+
+
+def test_replay_reruns_one_case_against_current_behaviour(harness: Any) -> None:
+    client, auth = harness.client, harness.auth
+    original_run_id, _keyed = run_fault(harness, "none")
+    cases = client.get(f"/v1/runs/{original_run_id}/cases", headers=auth).json()["items"]
+    order_case = next(case for case in cases if "A-1001" in str(case["input"]))
+
+    # The target's behaviour changes after the original run (the operator
+    # switches the fault in — the replay must see the world as it is now).
+    switched = httpx.post(f"{harness.demo.base_url}/faults", json={"fault": "loop"}, timeout=5)
+    assert switched.is_success, switched.text
+
+    replay = client.post(
+        f"/v1/runs/{original_run_id}/cases/{order_case['id']}/replay",
+        headers=auth,
+        json={},
+    )
+    assert replay.status_code == 202, replay.text
+    body = replay.json()
+    assert body["replayedFromRunId"] == original_run_id
+    assert body["replayedFromCaseId"] == order_case["id"]
+    new_run_id = str(body["id"])
+    assert new_run_id != original_run_id
+
+    finished = _wait(client, auth, new_run_id)
+    assert finished["totalCases"] == 1
+    _replay_spans(harness, new_run_id)
+
+    diagnosis = client.get(f"/v1/runs/{new_run_id}/diagnosis", headers=auth).json()
+    assert len(diagnosis["items"]) == 1
+    assert _top(diagnosis["items"][0])["kind"] == "loop"
+
+    # The original run is untouched: still a clean, passing record.
+    original = client.get(f"/v1/runs/{original_run_id}/diagnosis", headers=auth).json()
+    assert original["items"] == []
