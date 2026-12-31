@@ -49,6 +49,10 @@ EXPECTED_TABLES = {
     "evaluator_versions",
     # v0.5.0 judge calibration labels.
     "human_labels",
+    # v0.6.0 stored failure diagnoses.
+    "diagnoses",
+    "diagnosis_findings",
+    "diagnosis_evidence",
 }
 
 

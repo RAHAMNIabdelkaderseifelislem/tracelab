@@ -1,10 +1,11 @@
 """Diagnosis endpoints (v0.6.0): where and why did this run's cases fail?
 
-Read-only in stage 2: deterministic findings computed live from stored rows
-(``stored: false`` on every payload). The model attributor and its
-persisted diagnoses arrive in stage 4 behind ``POST``; the ``GET`` shape
-already carries ``modelFindings``/``rejectedClaims`` so clients do not
-change when stored snapshots start answering instead.
+``GET`` serves the stored snapshot when one exists and computes live
+otherwise (``stored: false``). Writes are explicit and narrow:
+``POST /v1/runs/{id}/diagnosis`` snapshots the deterministic findings for
+the run, and ``POST .../cases/{caseId}/diagnose`` runs the model attributor
+for one case — redacted evidence in, validated findings out, rejections
+recorded rather than hidden.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter
 
 from tracelab_server.api.deps import Auth, DbSession
+from tracelab_server.api.schemas_eval import DiagnoseRequest
 from tracelab_server.diagnosis import service
 from tracelab_server.runs import engine
 
@@ -36,3 +38,38 @@ def case_diagnosis(run_id: str, case_id: str, session: DbSession, auth: Auth) ->
     """One case's diagnosis, including the honest ``passing`` verdict."""
     run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
     return service.single_case_diagnosis(session, run, case_id)
+
+
+@router.post("/v1/runs/{run_id}/diagnosis")
+def refresh_diagnosis(run_id: str, session: DbSession, auth: Auth) -> dict[str, Any]:
+    """Snapshot deterministic diagnoses for the run's failed cases.
+
+    After this, ``GET`` answers from the stored rows (``stored: true``)
+    until the next refresh. Model findings already stored survive.
+    """
+    run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
+    wire = service.refresh_run(session, run)
+    session.commit()
+    return wire
+
+
+@router.post("/v1/runs/{run_id}/cases/{case_id}/diagnose")
+def diagnose_case(
+    run_id: str,
+    case_id: str,
+    payload: DiagnoseRequest,
+    session: DbSession,
+    auth: Auth,
+) -> dict[str, Any]:
+    """Run the model attributor on one case and store its validated findings.
+
+    An unavailable attributor (no key, no spans, model down) is not an error:
+    the response is the deterministic diagnosis with ``attribution.status``
+    saying why the model stage did not run. A passing case is a 409 — there
+    is no failure to spend a model call on.
+    """
+    run = engine.get(session, org_id=auth.org_id, project_id=auth.project_id, run_id=run_id)
+    case = service.get_case(session, run, case_id)
+    wire = service.diagnose_case_with_model(session, run, case, payload.judge)
+    session.commit()
+    return wire

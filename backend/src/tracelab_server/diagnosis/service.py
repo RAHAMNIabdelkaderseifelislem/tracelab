@@ -1,33 +1,55 @@
-"""From stored rows to a diagnosis wire payload (v0.6.0 stage 2).
+"""From stored rows to a diagnosis wire payload (v0.6.0 stages 2 and 4).
 
-The service layer is the only part of diagnosis that touches the database:
-it loads one case's rows (case, scores, spans, dataset item) plus the run's
-sibling pass totals, builds a :class:`CaseEvidence`, and lets the pure
-analyzers speak. Until the model attributor lands (stage 4), diagnoses are
-computed live from stored rows and flagged ``stored: false`` — a stored
-snapshot, once it exists, is what ``GET`` returns instead.
+The service layer is the only part of diagnosis that touches the database.
+Reads load one case's rows (case, scores, spans, dataset item) plus the
+run's sibling pass totals, build a :class:`CaseEvidence`, and let the pure
+analyzers speak.
 
-Nothing here writes: a ``GET`` must be safe to poll, and recomputing pure
-analyzers over a run's cases is cheaper than the questions it would raise.
+Writes are explicit: ``POST /v1/runs/{id}/diagnosis`` snapshots the
+deterministic findings, and the per-case model diagnose stores the
+attributor's validated findings. A ``GET`` serves the stored snapshot when
+one exists (``stored: true``) and computes live otherwise — a poll must
+never write, and recomputing pure analyzers is cheaper than the questions
+a stale snapshot would raise.
+
+Every write passes the evidence check in :func:`_resolvable`: a finding
+whose references do not resolve to stored rows — a span of this case's
+trace, a score of this case, the case row itself — is rejected and recorded
+on the diagnosis, never inserted (roadmap criterion 1).
 """
 
 from __future__ import annotations
 
+import json
+import os
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from tracelab_core.ids import new_id
 
-from tracelab_server.core.errors import not_found
-from tracelab_server.db.models import CaseScore, DatasetItem, Run, RunCase, Span
-from tracelab_server.diagnosis import analyzers
+from tracelab_server.core.errors import ApiError, not_found
+from tracelab_server.db.models import (
+    CaseScore,
+    DatasetItem,
+    Diagnosis,
+    DiagnosisEvidence,
+    DiagnosisFinding,
+    Run,
+    RunCase,
+    Span,
+)
+from tracelab_server.diagnosis import analyzers, attributor
 from tracelab_server.diagnosis.analyzers import (
     CaseEvidence,
+    EvidenceRef,
     Finding,
     ScoreEvidence,
     SpanEvidence,
 )
+from tracelab_server.diagnosis.analyzers import Diagnosis as AnalyzerDiagnosis
 from tracelab_server.diagnosis.taxonomy import KINDS
+from tracelab_server.evaluation.judge import JudgeConfig
 
 #: metric → (passed siblings, measured siblings) across the whole run.
 SiblingTotals = dict[str, tuple[int, int]]
@@ -134,7 +156,17 @@ def load_evidence(session: Session, case: RunCase, totals: SiblingTotals) -> Cas
         scores=scores,
         spans=spans,
         sibling_pass_rate=_sibling_rates(case, totals),
+        input_text=_render_input(case.input),
+        expected_output=_render_input(case.expected_output),
     )
+
+
+def _render_input(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, sort_keys=True, default=str)
 
 
 def _finding_wire(finding: Finding) -> dict[str, Any]:
@@ -160,7 +192,11 @@ def _finding_wire(finding: Finding) -> dict[str, Any]:
 def case_diagnosis(
     session: Session, run: Run, case: RunCase, totals: SiblingTotals
 ) -> dict[str, Any]:
-    """The wire diagnosis for one case, computed live from stored rows."""
+    """The wire diagnosis for one case: the stored snapshot if the run has
+    one, else computed live from stored rows (``stored: false``)."""
+    stored = _stored_row(session, case.id)
+    if stored is not None:
+        return _wire_from_stored(session, run, case, stored)
     evidence = load_evidence(session, case, totals)
     result = analyzers.diagnose(evidence)
     return {
@@ -178,6 +214,7 @@ def case_diagnosis(
         # UI already knows; empty until then, never absent.
         "modelFindings": [],
         "rejectedClaims": [],
+        "attribution": {"status": "not_run", "reason": None, "provenance": None},
         "missingEvidence": list(result.missing_evidence),
         "stored": False,
     }
@@ -240,3 +277,293 @@ def single_case_diagnosis(session: Session, run: Run, case_id: str) -> dict[str,
     case = get_case(session, run, case_id)
     totals = sibling_totals(session, run.id)
     return case_diagnosis(session, run, case, totals)
+
+
+# ---------------------------------------------------------------------------
+# Persistence (stage 4): stored snapshots behind explicit POSTs
+# ---------------------------------------------------------------------------
+
+
+def _stored_row(session: Session, case_id: str) -> Diagnosis | None:
+    return session.scalars(select(Diagnosis).where(Diagnosis.run_case_id == case_id)).first()
+
+
+def _finding_row_wire(
+    row: DiagnosisFinding, evidence_rows: list[DiagnosisEvidence]
+) -> dict[str, Any]:
+    return {
+        "kind": row.kind,
+        "cluster": row.cluster,
+        "confidence": row.confidence,
+        "source": row.source,
+        "summary": row.summary,
+        "suggestedCheck": row.suggested_check,
+        "suspects": row.suspects or [],
+        "evidence": [{"type": ref.ref_type, "id": ref.ref_id} for ref in evidence_rows],
+    }
+
+
+def _wire_from_stored(session: Session, run: Run, case: RunCase, row: Diagnosis) -> dict[str, Any]:
+    """The wire diagnosis from a stored snapshot: deterministic findings in
+    rank order, then model findings in theirs.
+
+    Findings and evidence are read with fresh queries rather than through
+    the relationship collections: a ``POST`` that just inserted model
+    findings in this session must answer with them, and the parent's
+    ``findings`` collection is not guaranteed to have caught up.
+    """
+    finding_rows = list(
+        session.scalars(select(DiagnosisFinding).where(DiagnosisFinding.diagnosis_id == row.id))
+    )
+    evidence_by_finding: dict[str, list[DiagnosisEvidence]] = {}
+    if finding_rows:
+        evidence_rows = session.scalars(
+            select(DiagnosisEvidence).where(
+                DiagnosisEvidence.finding_id.in_([f.id for f in finding_rows])
+            )
+        ).all()
+        for evidence_row in evidence_rows:
+            evidence_by_finding.setdefault(evidence_row.finding_id, []).append(evidence_row)
+    ordered = sorted(finding_rows, key=lambda f: (0 if f.source == "deterministic" else 1, f.rank_))
+    deterministic = [
+        _finding_row_wire(f, evidence_by_finding.get(f.id, []))
+        for f in ordered
+        if f.source == "deterministic"
+    ]
+    model = [
+        _finding_row_wire(f, evidence_by_finding.get(f.id, []))
+        for f in ordered
+        if f.source == "model"
+    ]
+    findings = deterministic + model
+    attributor_provenance = (row.provenance or {}).get("attributor")
+    if isinstance(attributor_provenance, dict) and attributor_provenance:
+        attribution = {
+            "status": "unavailable" if attributor_provenance.get("unavailable") else "completed",
+            "reason": attributor_provenance.get("unavailableReason"),
+            "provenance": attributor_provenance,
+        }
+    else:
+        attribution = {"status": "not_run", "reason": None, "provenance": None}
+    return {
+        "caseId": case.id,
+        "runId": run.id,
+        "lineNo": case.line_no,
+        "status": case.status,
+        # A model finding backed by resolvable span evidence is a diagnosis
+        # even when the deterministic stage had to say inconclusive.
+        "verdict": "diagnosed" if findings else row.verdict,
+        "localisation": row.localisation,
+        "level": row.level,
+        "replyLevel": (case.level or "L0").upper(),
+        "errorClass": case.error_class,
+        "findings": findings,
+        "modelFindings": model,
+        "rejectedClaims": list(row.rejected_claims or []),
+        "attribution": attribution,
+        "missingEvidence": [] if findings else list(row.missing_evidence or []),
+        "stored": True,
+    }
+
+
+def _resolvable(session: Session, case: RunCase, ref: EvidenceRef) -> bool:
+    """Does this reference point at a stored row *of this case*?
+
+    The write-time half of criterion 1: references are checked against the
+    case they claim to describe, so a span from another trace (or a score
+    from another case) rejects exactly like a nonexistent id.
+    """
+    if ref.type == "case":
+        return ref.id == case.id
+    if ref.type == "score":
+        score = session.get(CaseScore, ref.id)
+        return score is not None and score.run_case_id == case.id
+    if ref.type == "span":
+        if case.trace_id is None:
+            return False
+        span = session.get(Span, ref.id)
+        return span is not None and span.trace_id == case.trace_id
+    return False
+
+
+def _store_findings(
+    session: Session,
+    case: RunCase,
+    row: Diagnosis,
+    findings: tuple[Finding, ...] | list[Finding],
+    *,
+    source: str,
+) -> list[dict[str, Any]]:
+    """Insert findings and their evidence rows; reject what does not resolve.
+
+    Returns the rejected claims in the same shape the attributor records, so
+    a write-time rejection (which the attributor's own validation should
+    already have caught) lands in the same auditable list.
+    """
+    rejected: list[dict[str, Any]] = []
+    for rank, finding in enumerate(findings):
+        bad = [ref for ref in finding.evidence if not _resolvable(session, case, ref)]
+        if not finding.evidence or bad:
+            rejected.append(
+                {
+                    "kind": finding.kind,
+                    "summary": finding.summary,
+                    "spanIds": [ref.id for ref in finding.evidence if ref.type == "span"],
+                    "reason": (
+                        "cites no evidence"
+                        if not finding.evidence
+                        else "unresolvable evidence: "
+                        + ", ".join(f"{ref.type}:{ref.id}" for ref in bad[:3])
+                    ),
+                }
+            )
+            continue
+        finding_row = DiagnosisFinding(
+            id=new_id("diaf"),
+            org_id=case.org_id,
+            project_id=case.project_id,
+            diagnosis_id=row.id,
+            kind=finding.kind,
+            cluster=finding.cluster,
+            confidence=finding.confidence,
+            source=source,
+            summary=finding.summary,
+            suggested_check=finding.suggested_check,
+            suspects=[
+                {
+                    "component": suspect.component,
+                    "role": suspect.role,
+                    "spanIds": list(suspect.span_ids),
+                }
+                for suspect in finding.suspects
+            ],
+            rank_=rank,
+        )
+        session.add(finding_row)
+        for ref in finding.evidence:
+            session.add(
+                DiagnosisEvidence(
+                    id=new_id("diae"),
+                    org_id=case.org_id,
+                    project_id=case.project_id,
+                    finding_id=finding_row.id,
+                    ref_type=ref.type,
+                    ref_id=ref.id,
+                )
+            )
+    return rejected
+
+
+def _ensure_deterministic_row(
+    session: Session, case: RunCase, ev: CaseEvidence, result: AnalyzerDiagnosis
+) -> Diagnosis:
+    """Store (or rewrite) the deterministic snapshot for one failed case.
+
+    Model findings already on the row survive a refresh: deterministic
+    evidence is recomputed, model claims are the operator's explicit spend
+    and are replaced only by running the attributor again.
+    """
+    row = _stored_row(session, case.id)
+    if row is None:
+        row = Diagnosis(
+            id=new_id("diag"),
+            org_id=case.org_id,
+            project_id=case.project_id,
+            run_id=case.run_id,
+            run_case_id=case.id,
+            verdict=result.verdict,
+            localisation=result.localisation,
+            level=ev.level,
+            source="deterministic",
+            missing_evidence=list(result.missing_evidence),
+            rejected_claims=[],
+            provenance={},
+        )
+        session.add(row)
+        session.flush()
+    else:
+        had_model = any(f.source == "model" for f in row.findings)
+        row.verdict = result.verdict
+        row.localisation = result.localisation
+        row.level = ev.level
+        row.missing_evidence = list(result.missing_evidence)
+        if not had_model:
+            row.source = "deterministic"
+        for existing in list(row.findings):
+            if existing.source == "deterministic":
+                session.delete(existing)
+        session.flush()
+    rejected = _store_findings(session, case, row, result.findings, source="deterministic")
+    if rejected:
+        row.rejected_claims = [*(row.rejected_claims or []), *rejected]
+    return row
+
+
+def refresh_run(session: Session, run: Run) -> dict[str, Any]:
+    """Snapshot deterministic diagnoses for every failed case in the run.
+
+    Cases that now pass (evidence can arrive late, changing a verdict) lose
+    any stale snapshot row, so ``GET`` never reports a diagnosis for a case
+    the current evidence passes.
+    """
+    cases = list(
+        session.scalars(select(RunCase).where(RunCase.run_id == run.id).order_by(RunCase.line_no))
+    )
+    totals = sibling_totals(session, run.id)
+    for case in cases:
+        ev = load_evidence(session, case, totals)
+        result = analyzers.diagnose(ev)
+        if result.verdict == "passing":
+            stale = _stored_row(session, case.id)
+            if stale is not None:
+                session.delete(stale)
+                session.flush()
+            continue
+        _ensure_deterministic_row(session, case, ev, result)
+    session.flush()
+    return run_diagnosis(session, run)
+
+
+def diagnose_case_with_model(
+    session: Session, run: Run, case: RunCase, judge_payload: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Run the model attributor for one case and store its validated claims.
+
+    The deterministic snapshot is refreshed first (so the row exists whatever
+    the model says), then model findings replace any previous model findings.
+    An unavailable attributor — no key, no spans, model down — still returns
+    the deterministic diagnosis with the reason recorded, never an error:
+    the model stage is additive by design.
+    """
+    totals = sibling_totals(session, run.id)
+    ev = load_evidence(session, case, totals)
+    det = analyzers.diagnose(ev)
+    if det.verdict == "passing":
+        raise ApiError(
+            409,
+            {
+                "error": "case_passing",
+                "message": "this case passed; there is no failure to attribute",
+            },
+        )
+    row = _ensure_deterministic_row(session, case, ev, det)
+    config = JudgeConfig.from_wire(judge_payload)
+    api_key = (os.environ.get(config.api_key_env) or None) if config.api_key_env else None
+    outcome = attributor.attribute(ev, det, config, api_key=api_key)
+    for existing in list(row.findings):
+        if existing.source == "model":
+            session.delete(existing)
+    session.flush()
+    rejected = list(outcome.rejected_claims)
+    if outcome.status == "ok":
+        rejected += _store_findings(session, case, row, outcome.findings, source="model")
+        row.source = "model"
+    # The latest attributor run's rejections replace the previous run's:
+    # rejectedClaims always describes the claims just judged.
+    row.rejected_claims = rejected
+    row.provenance = {
+        **(row.provenance or {}),
+        "attributor": {**outcome.provenance, "unavailableReason": outcome.reason},
+    }
+    session.flush()
+    return _wire_from_stored(session, run, case, row)

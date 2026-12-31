@@ -107,6 +107,12 @@ class CaseEvidence:
     #: metric → fraction of *sibling* cases (this case excluded) with a
     #: measured pass; ``None`` when no sibling was measured on that metric.
     sibling_pass_rate: dict[str, float | None] = field(default_factory=dict)
+    #: The case input, rendered as text. No deterministic analyzer reads it;
+    #: it exists so the model attributor sees the question that was asked.
+    input_text: str = ""
+    #: The expected output, rendered as text, for the same reason: the
+    #: attributor's core judgement is expected-versus-actual.
+    expected_output: str = ""
 
 
 @dataclass(frozen=True)

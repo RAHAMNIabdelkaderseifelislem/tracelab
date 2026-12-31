@@ -112,3 +112,4 @@ snapshot exists yet).
 | 1 | Demo faults: `loop`, `bad_tool_args`, `tool_error`, `no_documents`, `guardrail`, `rate_limit`, `empty_response` | Fault smoke across span tree |
 | 2 | Taxonomy mapping + pure analyzers + `GET` diagnosis endpoints | `test_diagnosis.py` (24 tests) |
 | 3 | Done-when integration suite: every fault diagnosed, clean run silent, L0 inconclusive | `test_diagnosis_demo.py` (15 tests) |
+| 4 | Migration `0010` (`diagnoses`/`diagnosis_findings`/`diagnosis_evidence`), evidence-checked writes, model attributor (redacted + delimited prompt, ghost-citation rejection), `POST` refresh + per-case diagnose | `test_attributor.py` (13) + `test_diagnosis_model.py` (4); SQLite migration gate green (22 tables), PG gate deferred to CI (no server binaries in sandbox) |

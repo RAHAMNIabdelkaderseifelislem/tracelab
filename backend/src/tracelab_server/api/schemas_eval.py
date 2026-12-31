@@ -199,3 +199,14 @@ class MetricPublishRequest(WireModel):
     """Pin the live metric catalog, or just the named metrics."""
 
     metric_ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+class DiagnoseRequest(WireModel):
+    """Ask the model attributor (v0.6.0) to attribute one case's failure.
+
+    ``judge`` is the same shape as a run's judge configuration; omit it to use
+    the server's configured judge. The attributor sees only redacted,
+    delimited evidence, and its claims are validated against the spans sent.
+    """
+
+    judge: dict[str, Any] | None = None
