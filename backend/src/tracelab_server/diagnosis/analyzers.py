@@ -391,6 +391,13 @@ def from_bad_arguments(ev: CaseEvidence) -> Finding | None:
         return None
     spec = KINDS["bad_tool_arguments"]
     called = _called_names(ev)
+    # "Bad arguments" presupposes a call. tools.arguments also fails when the
+    # expected call never happened at all; that absence is missing_tool_call's
+    # claim to make, and letting this analyzer outrank it would misname a
+    # skipped step as a malformed one.
+    expected_names = set(ev.expected_tool_names)
+    if expected_names and not (expected_names & set(called)):
+        return None
     # Every expected tool was called, with wrong arguments: the failure is
     # fully explained. A missing name too would leave room for doubt.
     expected = set(ev.expected_tool_names)

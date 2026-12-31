@@ -234,6 +234,22 @@ def test_bad_arguments_high_when_every_expected_tool_was_called() -> None:
     assert finding.evidence[0].type == "score"
 
 
+def test_absent_call_is_missing_not_bad_arguments() -> None:
+    """tools.arguments fails when nothing was called, too. A skipped call is
+    a missing tool call; bad arguments presupposes that a call happened."""
+    ev = evidence(
+        expected_tool_names=("lookup_order",),
+        tool_calls=(),
+        scores=(
+            score("tools.arguments", passed=False, reason="no matching call"),
+            score("tools.expected", passed=False, reason="missing tool(s): lookup_order"),
+        ),
+    )
+    kinds = [finding.kind for finding in diagnose(ev).findings]
+    assert "bad_tool_arguments" not in kinds
+    assert kinds[0] == "missing_tool_call"
+
+
 def test_missing_and_unexpected_tool_calls() -> None:
     missing = evidence(
         expected_tool_names=("lookup_order",),

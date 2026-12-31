@@ -109,3 +109,6 @@ snapshot exists yet).
 | Stage | What landed | Evidence |
 | --- | --- | --- |
 | 0 | Tracker + `docs/FAILURE_TAXONOMY.md` (MAST, SWE-agent/SWE-EVO informed) | — |
+| 1 | Demo faults: `loop`, `bad_tool_args`, `tool_error`, `no_documents`, `guardrail`, `rate_limit`, `empty_response` | Fault smoke across span tree |
+| 2 | Taxonomy mapping + pure analyzers + `GET` diagnosis endpoints | `test_diagnosis.py` (24 tests) |
+| 3 | Done-when integration suite: every fault diagnosed, clean run silent, L0 inconclusive | `test_diagnosis_demo.py` (15 tests) |
