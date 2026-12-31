@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import type * as React from 'react';
 
+import webPackage from '../package.json';
+
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -37,7 +39,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </Link>
               ))}
             </nav>
-            <span className="ml-auto font-mono text-xs text-muted-foreground">v0.3.0</span>
+            <span className="ml-auto font-mono text-xs text-muted-foreground">
+              v{webPackage.version}
+            </span>
           </div>
         </header>
         <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
