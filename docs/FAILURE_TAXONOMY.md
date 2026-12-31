@@ -54,7 +54,7 @@ attributor) produced it.
 | `server_error` | connector `server_error` (5xx) | case error class | Check the target's own logs for the 5xx window |
 | `ssrf_blocked` | connector `ssrf_blocked` | case error class | The URL resolved to a blocked address; check DNS/proxy config |
 | `credential_unresolved` | connector `credential_unresolved` | case error class | The credential reference did not resolve; fix the env var or vault entry |
-| `target_error` | LLM span with error status | error span | Inspect the model-provider error on that span |
+| `target_error` | a non-tool, non-guardrail span with error status (the model provider is the usual case) | error span | Inspect the error on that span |
 
 ### Contract cluster — the reply could not be read as contracted
 

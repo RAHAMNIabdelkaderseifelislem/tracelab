@@ -76,13 +76,24 @@ nothing.
 | fault | what it looks like | what should catch it |
 | --- | --- | --- |
 | `none` | the healthy system | everything passes |
-| `hallucinate` | "90 days" instead of "30 days" — confident, plausible, wrong | `output.exact`, `output.contains`, `facts.covered` |
-| `drop_tool` | the tool call never happens, the writer answers anyway | `tools.expected` |
-| `slow` | every hop adds 600ms, answers stay correct | `latency.budget` |
+| `hallucinate` | "90 days" instead of "30 days" — confident, plausible, wrong | `output.exact`, `output.contains`, `facts.covered`; diagnosis: `wrong_answer` |
+| `drop_tool` | the tool call never happens, the writer answers anyway | `tools.expected`; diagnosis: `missing_tool_call` |
+| `bad_retrieval` | the shipping policy answers every question | retrieval metrics; diagnosis: `retrieval_miss` |
+| `loop` | the order agent repeats one lookup four times | `trajectory.loops`, `tools.redundant`; diagnosis: `loop` |
+| `bad_tool_args` | the order agent looks up A-9999 whatever was asked | `tools.arguments`; diagnosis: `bad_tool_arguments` |
+| `tool_error` | the order lookup raises inside its span | the span's error status; diagnosis: `tool_exception` |
+| `no_documents` | retrieval returns nothing for a question that has an answer | `facts.covered`; diagnosis: `empty_retrieval` |
+| `guardrail` | an output guardrail blocks the reply | the guardrail span's block decision; diagnosis: `guardrail_block` |
+| `slow` | every hop adds 600ms, answers stay correct | `latency.budget`; diagnosis: `slow` |
 | `flaky` | every second request answers 500 | retries, then `status.ok` |
-| `timeout` | the request sleeps past any sane timeout | `status.ok` with `errorClass: timeout` |
-| `bad_json` | the reply is HTML | `status.ok` with `errorClass: invalid_json` |
-| `auth` | the reply is 401 and is **not** retried | `status.ok` with `errorClass: auth_failed` |
+| `timeout` | the request sleeps past any sane timeout | `status.ok` with `errorClass: timeout`; diagnosis: `timeout` |
+| `bad_json` | the reply is HTML | `status.ok` with `errorClass: invalid_json`; diagnosis: `invalid_json` |
+| `auth` | the reply is 401 and is **not** retried | `status.ok` with `errorClass: auth_failed`; diagnosis: `auth_failed` (`target.auth`) |
+| `rate_limit` | every request answers 429 with a Retry-After | `status.ok` with `errorClass: rate_limited`; diagnosis: `rate_limited` |
+| `empty_response` | a well-formed 200 with no text in it | diagnosis: `empty_response` (`target.response`) |
+
+Run a case under any fault and open the run page's **Failure diagnosis**
+panel: each fault above is named there with its suspect and its evidence.
 
 Switch at runtime, so a run can be poisoned mid-flight:
 

@@ -11,6 +11,41 @@ v0.4.0 — instrumented tracing (L1 and L2). In progress on
 join *test cases*; `docs/RELEASE-0.4.0.md` tracks every promised item against the
 specification requirement it satisfies.
 
+### Added (v0.6.0 — errors and fault localisation, `docs/RELEASE-0.6.0.md`)
+
+- **Failure diagnosis engine.** For every failed case: ranked findings with
+  confidence labels, suspect components/spans, a suggested check, and evidence
+  references that resolve to stored rows. A documented taxonomy
+  (`docs/FAILURE_TAXONOMY.md`, informed by the MAST multi-agent failure
+  taxonomy and SWE-agent execution-failure categories) names the kinds across
+  three clusters — transport, contract, execution — and connector error
+  classes map onto distinct boundary components, so a credential rejection is
+  `target.auth` and never a quality regression.
+- **Level-bounded localisation.** Suspects name internal components only when
+  spans exist; at L1 they name roles; at L0 the engine says internal
+  localisation is not possible and answers `inconclusive` with what evidence
+  is missing. A passing case produces no finding; unavailable metrics on a
+  passing case stay in coverage, not in faults.
+- **Two stages, one evidence discipline.** Deterministic analyzers first
+  (error classes, error/blocked spans, bad/missing/unexpected tool calls,
+  loops, empty and missed retrieval, latency, empty output, divergence from
+  passing siblings — a pure ranker: identical inputs, identical findings).
+  Then an optional model attributor that sees only redacted traces with target
+  output delimited as untrusted data; its claims are validated against the
+  spans actually shown, and a claim citing nonexistent evidence is rejected
+  and recorded. Analysis: `GET /v1/runs/{id}/diagnosis` (per-case findings +
+  cluster roll-up), `GET .../cases/{caseId}/diagnosis`,
+  `POST /v1/runs/{id}/diagnosis` (store a snapshot),
+  `POST .../cases/{caseId}/diagnose` (model attribution),
+  `POST .../cases/{caseId}/replay` (re-execute one case as a new run).
+- **Stored diagnoses** (migration `0010`): `diagnoses`, `diagnosis_findings`,
+  `diagnosis_evidence` — normalised so every finding's evidence is its own
+  row, resolvable at write time or rejected. The run page groups failures by
+  cluster and shows per-case expected-vs-actual, suspects with trace links,
+  rejected model claims, and diagnose/replay actions.
+- **Demo faults** for every analyzer: `loop`, `bad_tool_args`, `tool_error`,
+  `no_documents`, `guardrail`, `rate_limit`, `empty_response`.
+
 ### Added (v0.5.0, stacked on v0.4.0 — `docs/RELEASE-0.5.0.md`)
 
 - **Declared metric requirements are enforced.** The catalog's `requires_level` /
