@@ -395,3 +395,27 @@ def judge(
         reason=why or f"judge scored {value}",
         provenance={**provenance, "rawReply": preview(reply, api_key)},
     )
+
+
+def call_model(
+    prompt: str,
+    config: JudgeConfig,
+    *,
+    api_key: str | None,
+    timeout_ms: int = 30_000,
+) -> str:
+    """One completion through the configured transport. Raises ``ConnectorError``.
+
+    The public door onto the two transports above, for callers that need a
+    reply rather than a score — the v0.6.0 diagnosis attributor is the first.
+    The caller owns the consequences of a failed call (unavailable, in its
+    own vocabulary); this wrapper only guarantees the reply text or the error.
+    """
+    if config.provider == "anthropic":
+        # Anthropic is never keyless (see JudgeConfig.keyless), so a caller
+        # that reached here without a key gets the transport's 401-shaped
+        # error rather than a silently unauthenticated request.
+        return _call_anthropic(config, prompt, api_key or "", timeout_ms)
+    if config.provider in OPENAI_COMPATIBLE_PROVIDERS:
+        return _call_openai(config, prompt, api_key, timeout_ms)
+    raise ConnectorError("contract_mismatch", f"unknown model provider {config.provider!r}")

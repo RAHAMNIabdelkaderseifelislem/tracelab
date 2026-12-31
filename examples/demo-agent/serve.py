@@ -136,6 +136,17 @@ class Handler(BaseHTTPRequestHandler):
         if fault == "auth":
             self._send(401, {"error": "unauthorized", "message": "the demo agent wants a key"})
             return
+        if fault == "rate_limit":
+            body = json.dumps(
+                {"error": "rate_limited", "message": "too many requests; retry in a minute"}
+            ).encode()
+            self.send_response(429)
+            self.send_header("content-type", "application/json")
+            self.send_header("retry-after", "60")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if fault == "flaky" and number % 2 == 0:
             self._send(500, {"error": "server_error", "message": "every second request fails"})
             return
@@ -159,6 +170,10 @@ class Handler(BaseHTTPRequestHandler):
         if fault == "slow":
             time.sleep(0.6)
         wire = to_wire(reply)
+        if fault == "empty_response":
+            # A well-formed 200 whose mapped output is empty: the contract reads,
+            # the success looks successful, and there is nothing in it.
+            wire["output"] = {"text": ""}
         wire["latencyMs"] = round((time.perf_counter() - started) * 1000, 1)
         self._send(200, wire)
         # After the reply, on purpose: an exporter that delays the answer would be

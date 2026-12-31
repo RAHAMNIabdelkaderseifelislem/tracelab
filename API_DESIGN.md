@@ -507,10 +507,10 @@ answerable identically in the UI, the CLI and a run.
 
 ## 14. Alerts, incidents, diagnoses
 
-> **Alerts and incidents are post-1.0** (ADR-0029). The endpoints below are
-> designed and reserved; no release before 1.0 serves them. The `diagnoses`
-> endpoints ship at v0.6.0 and are listed here for locality — see also
-> [ROADMAP.md](ROADMAP.md) §"post-1.0".
+> **Alerts and incidents are post-1.0** (ADR-0029). The alert/incident endpoints
+> below are designed and reserved; no release before 1.0 serves them.
+> **Diagnoses shipped at v0.6.0**, run-scoped (the queued window-scoped design
+> sketched here earlier is superseded by what shipped).
 
 | Endpoint | Method | Scope | Notes |
 | --- | --- | --- | --- |
@@ -520,28 +520,36 @@ answerable identically in the UI, the CLI and a run.
 | `/v1/alerts/{id}/test` | POST | `admin` | Evaluate against current data; **no** notification sent |
 | `/v1/incidents` | GET / POST | `read` / `admin` | |
 | `/v1/incidents/{id}` | GET / PATCH | `read` / `admin` | Status transitions |
-| `/v1/diagnoses` | POST | `read` | `{scope:"window"|"trace"|"run", …}` → queued diagnosis |
-| `/v1/diagnoses/{id}` | GET | `read` | Findings + evidence + optional narrative |
-| `/v1/diagnoses/{id}/export` | GET | `read` | Markdown/JSON for a postmortem |
+| `/v1/runs/{runId}/diagnosis` | GET | `read` | Every failed case diagnosed + cluster roll-up; stored snapshot or live-computed (`stored` flag) |
+| `/v1/runs/{runId}/diagnosis` | POST | `read` | Snapshot deterministic diagnoses for the run |
+| `/v1/runs/{runId}/cases/{caseId}/diagnosis` | GET | `read` | One case, including the honest `passing` verdict |
+| `/v1/runs/{runId}/cases/{caseId}/diagnose` | POST | `read` | Model attribution for one case; optional `judge` config |
+| `/v1/runs/{runId}/cases/{caseId}/replay` | POST | `read` | Re-execute one case as a new single-case run (202) |
 
 ```json
-GET /v1/diagnoses/dg_… 
-{ "id": "dg_…", "verdict": "likely_cause", "engineVersion": "1.2.0",
-  "window": { "from": "…", "to": "…" },
+GET /v1/runs/evr_…/cases/rca_…/diagnosis
+{ "caseId": "rca_…", "verdict": "diagnosed", "localisation": "internal",
+  "level": "L2", "replyLevel": "L1", "stored": true,
   "findings": [{
-    "rank": 1, "analyzer": "retrieval_miss", "confidence": 0.87, "sampleSize": 412,
-    "hypothesis": "42% of failing traces retrieved zero documents after the 09:14 deploy",
-    "evidence": [
-      { "kind": "span", "id": "spn_01J…", "field": "attributes.retrieval.count", "value": 0 },
-      { "kind": "deployment", "id": "dep_…", "note": "deployed 09:14, first failure 09:16" }
-    ] }],
-  "aiNarrative": { "validated": true, "model": "llama3.1:8b", "text": "…" },
-  "degradedEvidence": [] }
+    "kind": "tool_exception", "cluster": "execution", "confidence": "high",
+    "source": "deterministic",
+    "summary": "Tool 'lookup_order' raised inside its span. (RuntimeError: …)",
+    "suspects": [{ "component": "order-agent", "role": "tool", "spanIds": ["…"] }],
+    "evidence": [{ "type": "span", "id": "…" }],
+    "suggestedCheck": "Reproduce the tool call with the recorded arguments directly." }],
+  "modelFindings": [], "rejectedClaims": [],
+  "attribution": { "status": "not_run", "reason": null, "provenance": null },
+  "missingEvidence": [] }
 ```
 
-If an evidence reference no longer resolves, the finding is returned with
-`"confidence": null` and appears in `degradedEvidence` — it is **not** silently
-dropped and its confidence is **not** left as if still supported.
+Evidence is resolved at **write** time, not read time: a finding is stored
+only when every reference resolves to a stored row of that case (a span of
+its trace, one of its scores, or the case row itself). A model claim citing
+a span id that was not shown to it is rejected whole and recorded under
+`rejectedClaims` — so a `GET` never carries a dangling reference, and
+`inconclusive` (with `missingEvidence` saying what was lacking) is a
+first-class verdict rather than an error. See `docs/FAILURE_TAXONOMY.md` for
+the kind vocabulary and `docs/RELEASE-0.6.0.md` for the stage contract.
 
 ---
 

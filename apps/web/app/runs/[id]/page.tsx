@@ -2,12 +2,26 @@ import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
-import { apiConfigured, getMetricKinds, getRun, getRunArchitecture, getRunCases } from '@/lib/api';
+import {
+  apiConfigured,
+  getMetricKinds,
+  getRun,
+  getRunArchitecture,
+  getRunCases,
+  getRunDiagnosis,
+} from '@/lib/api';
 import { fmtMs, fmtNum, fmtTime, fmtUsd, preview } from '@/lib/format';
-import type { ArchitectureReport, EvidenceLevel, RunCaseItem, RunDetail } from '@/lib/types';
+import type {
+  ArchitectureReport,
+  CaseDiagnosis,
+  EvidenceLevel,
+  RunCaseItem,
+  RunDetail,
+} from '@/lib/types';
 
 import { ArchitectureGraph } from './ArchitectureGraph';
 import { CalibrationPanel } from './CalibrationPanel';
+import { DiagnosisPanel } from './DiagnosisPanel';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,11 +51,12 @@ function StatusBadge({ status }: { status: RunDetail['status'] }) {
 
 export default async function RunDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [run, cases, architecture, metricKinds] = await Promise.all([
+  const [run, cases, architecture, metricKinds, diagnosis] = await Promise.all([
     getRun(id),
     getRunCases(id),
     getRunArchitecture(id),
     getMetricKinds(),
+    getRunDiagnosis(id),
   ]);
 
   if (!run) {
@@ -67,6 +82,12 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
   // the catalog is the authority, and without it the panel simply stays away.
   const judgeMetrics = [...new Set(cases.flatMap((c) => c.scores.map((s) => s.metric)))].filter(
     (metric) => metricKinds?.get(metric) === 'model_graded',
+  );
+
+  // The diagnosis roll-up, keyed for the cases table's per-row chip. Absent
+  // when the API cannot answer; the panel below stays away with it.
+  const diagnosisByCase = new Map<string, CaseDiagnosis>(
+    (diagnosis?.items ?? []).map((item) => [item.caseId, item]),
   );
 
   const durationMs =
@@ -119,6 +140,10 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
         complete={architecture.data?.summary.complete}
       />
 
+      {diagnosis && diagnosis.items.length > 0 ? (
+        <DiagnosisPanel runId={run.id} initial={diagnosis} cases={cases} />
+      ) : null}
+
       <Card className="overflow-hidden">
         <div className="border-b border-border/60 px-4 py-3">
           <h2 className="text-sm font-medium">Cases</h2>
@@ -143,7 +168,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
               </thead>
               <tbody className="divide-y divide-border/40">
                 {cases.map((c) => (
-                  <CaseRow key={c.id} c={c} />
+                  <CaseRow key={c.id} c={c} diagnosis={diagnosisByCase.get(c.id)} />
                 ))}
               </tbody>
             </table>
@@ -158,10 +183,11 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
   );
 }
 
-function CaseRow({ c }: { c: RunCaseItem }) {
+function CaseRow({ c, diagnosis }: { c: RunCaseItem; diagnosis?: CaseDiagnosis }) {
   const measured = c.scores.filter((s) => s.value !== null);
   const passed = measured.filter((s) => s.passed).length;
   const firstFailure = c.scores.find((s) => s.passed === false || s.unavailableReason);
+  const primaryKind = diagnosis?.findings[0]?.kind;
   return (
     <tr className="align-top">
       <td className="max-w-md px-4 py-2.5">
@@ -177,6 +203,15 @@ function CaseRow({ c }: { c: RunCaseItem }) {
           <p className="mt-0.5 pl-8 font-mono text-[11px] text-rose-300">
             {c.errorClass}
             {c.errorMessage ? `: ${c.errorMessage}` : ''}
+          </p>
+        ) : null}
+        {diagnosis ? (
+          <p className="mt-0.5 pl-8 text-[11px]">
+            <a href={`#diag-${c.id}`} className="font-mono text-primary hover:underline">
+              {diagnosis.verdict === 'inconclusive'
+                ? 'inconclusive — why?'
+                : `${primaryKind ?? 'diagnosed'} (${diagnosis.findings[0]?.confidence ?? ''})`}
+            </a>
           </p>
         ) : null}
       </td>

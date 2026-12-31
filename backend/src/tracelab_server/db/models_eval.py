@@ -589,3 +589,137 @@ class EvaluatorVersion(Base):
     #: SHA-256 over the metric's declared spec *and* its implementation source.
     spec_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     pinned_at = timestamp_column(server_default=func.now(), nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# Failure diagnosis (v0.6.0)
+# ---------------------------------------------------------------------------
+
+
+class Diagnosis(Base):
+    """One case's stored diagnosis: the verdict, its localisation bound, and
+    the evidence graph under it.
+
+    One row per diagnosed case. A deterministic refresh rewrites the
+    deterministic findings; a model attribution replaces the model ones.
+    ``rejected_claims`` keeps what the evidence check refused — a rejected
+    model assertion must stay auditable rather than vanish, because the
+    refusal *is* the finding about that claim. ``provenance`` records the
+    attributor's model configuration and prompt version whenever the model
+    stage ran, mirroring how judge scores record theirs.
+    """
+
+    __tablename__ = "diagnoses"
+    __table_args__ = (
+        UniqueConstraint("run_case_id", name="uq_diagnoses_run_case"),
+        Index("ix_diagnoses_run_id", "run_id"),
+        CheckConstraint("verdict IN ('diagnosed','inconclusive')", name="verdict_valid"),
+        CheckConstraint("localisation IN ('internal','partial','none')", name="localisation_valid"),
+        CheckConstraint("source IN ('deterministic','model')", name="source_valid"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
+    run_case_id: Mapped[str] = mapped_column(
+        ForeignKey("run_cases.id", ondelete="CASCADE"), nullable=False
+    )
+    verdict: Mapped[str] = mapped_column(String(16), nullable=False)
+    localisation: Mapped[str] = mapped_column(String(16), nullable=False)
+    level: Mapped[str] = mapped_column(String(4), nullable=False, default="L0")
+    #: Which stage wrote findings last; both stages' findings can coexist.
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="deterministic")
+    missing_evidence: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    rejected_claims: Mapped[list[dict[str, Any]]] = mapped_column(
+        JsonType, nullable=False, default=list
+    )
+    provenance: Mapped[dict[str, Any]] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+    updated_at = timestamp_column(server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    findings: Mapped[list[DiagnosisFinding]] = relationship(
+        back_populates="diagnosis", cascade="all, delete-orphan", order_by="DiagnosisFinding.rank_"
+    )
+
+
+class DiagnosisFinding(Base):
+    """One ranked claim about one case: kind, confidence, suspects.
+
+    ``rank`` is the position within its source stage's ordering (the pure
+    ranker's order for deterministic findings; the attributor's returned
+    order for model ones), so reading a diagnosis back is deterministic.
+    """
+
+    __tablename__ = "diagnosis_findings"
+    __table_args__ = (
+        Index("ix_diagnosis_findings_diagnosis_id_rank", "diagnosis_id", "rank"),
+        CheckConstraint("confidence IN ('high','medium','low')", name="confidence_valid"),
+        CheckConstraint("source IN ('deterministic','model')", name="source_valid"),
+        CheckConstraint("rank >= 0", name="rank_non_negative"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    diagnosis_id: Mapped[str] = mapped_column(
+        ForeignKey("diagnoses.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(48), nullable=False)
+    cluster: Mapped[str] = mapped_column(String(16), nullable=False)
+    confidence: Mapped[str] = mapped_column(String(8), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    suggested_check: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suspects: Mapped[list[dict[str, Any]]] = mapped_column(JsonType, nullable=False, default=list)
+    rank_: Mapped[int] = mapped_column("rank", Integer, nullable=False)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+
+    diagnosis: Mapped[Diagnosis] = relationship(back_populates="findings")
+    evidence: Mapped[list[DiagnosisEvidence]] = relationship(
+        back_populates="finding", cascade="all, delete-orphan"
+    )
+
+
+class DiagnosisEvidence(Base):
+    """One evidence reference from a finding to a stored row.
+
+    ``ref_type`` selects the table: ``span`` (a span of the case's trace),
+    ``score`` (one of the case's score rows) or ``case`` (the case row
+    itself). Resolvability is enforced at write time by the diagnosis
+    service — a reference that does not resolve is rejected before insert,
+    never stored (roadmap criterion 1) — so this table can be read as a
+    promise: every row here pointed at a real row when it was written.
+    """
+
+    __tablename__ = "diagnosis_evidence"
+    __table_args__ = (
+        UniqueConstraint(
+            "finding_id", "ref_type", "ref_id", name="uq_diagnosis_evidence_finding_ref"
+        ),
+        CheckConstraint("ref_type IN ('span','score','case')", name="ref_type_valid"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    finding_id: Mapped[str] = mapped_column(
+        ForeignKey("diagnosis_findings.id", ondelete="CASCADE"), nullable=False
+    )
+    ref_type: Mapped[str] = mapped_column(String(8), nullable=False)
+    ref_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+
+    finding: Mapped[DiagnosisFinding] = relationship(back_populates="evidence")

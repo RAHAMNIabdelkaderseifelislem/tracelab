@@ -18,6 +18,7 @@ from tracelab_server.api.deps import bearer_token
 from tracelab_server.api.routes import (
     credentials,
     datasets,
+    diagnosis,
     health,
     ingest,
     jobs,
@@ -256,6 +257,7 @@ def create_app() -> FastAPI:
     app.include_router(targets.router)
     app.include_router(datasets.router)
     app.include_router(runs.router)
+    app.include_router(diagnosis.router)
     return app
 
 

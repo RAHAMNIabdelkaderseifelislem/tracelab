@@ -41,6 +41,10 @@ PREFIXES: Final = frozenset(
         "csc",
         # v0.5.0 calibration labels.
         "hlb",
+        # v0.6.0 failure diagnosis: diagnoses, their findings, their evidence.
+        "diag",
+        "diaf",
+        "diae",
     }
 )
 

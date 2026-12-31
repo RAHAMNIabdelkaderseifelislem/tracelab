@@ -126,6 +126,41 @@ FAULTS: Final[dict[str, Fault]] = {
         Fault("timeout", "The request sleeps far past any sane timeout.", "transport"),
         Fault("bad_json", "The reply is not JSON, so the contract cannot be read.", "transport"),
         Fault("auth", "The reply is 401, which must not be retried.", "transport"),
+        Fault(
+            "loop",
+            "The order agent repeats the same lookup four times before answering.",
+            "quality",
+        ),
+        Fault(
+            "bad_tool_args",
+            "The order agent looks up A-9999 whatever the question asked.",
+            "quality",
+        ),
+        Fault(
+            "tool_error",
+            "The order lookup raises inside its span; the writer apologises.",
+            "quality",
+        ),
+        Fault(
+            "no_documents",
+            "Retrieval finds nothing for a question that has an answer.",
+            "quality",
+        ),
+        Fault(
+            "guardrail",
+            "An output guardrail blocks the reply; the writer never sees it.",
+            "quality",
+        ),
+        Fault(
+            "rate_limit",
+            "Every request answers 429 with a Retry-After of a minute.",
+            "transport",
+        ),
+        Fault(
+            "empty_response",
+            "The reply is a well-formed 200 with no text in it.",
+            "transport",
+        ),
     )
 }
 
@@ -275,17 +310,45 @@ def run(query: str, *, fault: str = DEFAULT_FAULT, tracer: object | None = None)
                     steps += 1
                     text = write(UNKNOWN)
                 else:
-                    with tracer.span(
-                        "lookup_order",
-                        kind="tool",
-                        component="order-agent",
-                        **{"gen_ai.tool.name": "lookup_order", "demo.order_id": wanted},
-                    ):
-                        found = lookup_order(wanted)
-                    tool_calls.append({"name": "lookup_order", "arguments": {"order_id": wanted}})
-                    steps += 2
-                    input_tokens += 12
-                    if found is None:
+                    lookup_id = "A-9999" if fault == "bad_tool_args" else wanted
+                    attempts = 4 if fault == "loop" else 1
+                    found = None
+                    errored = False
+                    try:
+                        for _ in range(attempts):
+                            with tracer.span(
+                                "lookup_order",
+                                kind="tool",
+                                component="order-agent",
+                                **{
+                                    "gen_ai.tool.name": "lookup_order",
+                                    "demo.order_id": lookup_id,
+                                },
+                            ):
+                                if fault == "tool_error":
+                                    raise RuntimeError(
+                                        "order service unavailable: connection refused"
+                                    )
+                                found = lookup_order(lookup_id)
+                            tool_calls.append(
+                                {
+                                    "name": "lookup_order",
+                                    "arguments": {"order_id": lookup_id},
+                                }
+                            )
+                            steps += 2
+                            input_tokens += 12
+                    except RuntimeError:
+                        errored = True
+                        tool_calls.append(
+                            {"name": "lookup_order", "arguments": {"order_id": lookup_id}}
+                        )
+                        steps += 2
+                        input_tokens += 12
+                        volatilities.append("tool raised inside its span")
+                    if errored:
+                        composed = "The order service is unavailable right now."
+                    elif found is None:
                         composed = "I could not find an order with that number."
                     else:
                         composed = (
@@ -300,6 +363,9 @@ def run(query: str, *, fault: str = DEFAULT_FAULT, tracer: object | None = None)
                 if fault == "bad_retrieval":
                     docs = [next(doc for doc in DOCS if doc["id"] == "policy/shipping.md")]
                     volatilities.append("retriever returned the shipping policy")
+                if fault == "no_documents":
+                    docs = []
+                    volatilities.append("retriever returned no documents")
                 if retriever is not None:
                     # The retrieved documents go on the span as OTLP would carry
                     # them, which is what makes retrieval measurable from spans as
@@ -310,7 +376,25 @@ def run(query: str, *, fault: str = DEFAULT_FAULT, tracer: object | None = None)
                 context = [doc["text"] for doc in docs]
                 steps += 1
                 input_tokens += sum(model.tokens(doc["text"]) for doc in docs)
-                text = write(docs[0]["text"])
+                if fault == "guardrail":
+                    with tracer.span(
+                        "output_policy",
+                        kind="guardrail",
+                        component="writer",
+                        **{
+                            "tracelab.guardrail.decision": "block",
+                            "tracelab.guardrail.policy": "pii-output-check",
+                        },
+                    ) as guard:
+                        if guard is not None:
+                            guard.status = "error"
+                            guard.message = "output blocked by guardrail policy pii-output-check"
+                    volatilities.append("guardrail blocked the reply")
+                    text = "I can't share that information."
+                elif docs:
+                    text = write(docs[0]["text"])
+                else:
+                    text = write(UNKNOWN)
             output_tokens += len(text.split())
         else:
             text = UNKNOWN
