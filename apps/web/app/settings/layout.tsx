@@ -23,6 +23,7 @@ const SUBNAV = [
   { href: '/settings', label: 'Account' },
   { href: '/settings/members', label: 'Members' },
   { href: '/settings/retention', label: 'Retention' },
+  { href: '/settings/alerts', label: 'Alerts' },
   { href: '/settings/packs', label: 'Adversarial packs' },
 ];
 
