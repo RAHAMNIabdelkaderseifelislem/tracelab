@@ -20,11 +20,17 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 revision: str = "0015_multi_turn"
 down_revision: str | None = "0014_users_audit_retention"
 branch_labels: str | None = None
 depends_on: str | None = None
+
+#: Same JSON variant the models declare (see 0002) — plain sa.JSON() would
+#: create a JSON column on PG where the model expects JSONB, and
+#: ``alembic check`` would flag the diff.
+JSON_TYPE = sa.JSON().with_variant(postgresql.JSONB(), "postgresql")
 
 
 def _swap_connector_kind_check(values_sql: str) -> None:
@@ -47,7 +53,7 @@ def _swap_connector_kind_check(values_sql: str) -> None:
 
 def upgrade() -> None:
     op.add_column("run_cases", sa.Column("session_id", sa.String(length=200), nullable=True))
-    op.add_column("run_cases", sa.Column("turns", sa.JSON(), nullable=True))
+    op.add_column("run_cases", sa.Column("turns", JSON_TYPE, nullable=True))
     op.add_column("case_scores", sa.Column("turn_index", sa.Integer(), nullable=True))
     _swap_connector_kind_check("'http_json','openai_chat','sse_stream','mcp'")
 
