@@ -11,6 +11,66 @@ v0.4.0 — instrumented tracing (L1 and L2). In progress on
 join *test cases*; `docs/RELEASE-0.4.0.md` tracks every promised item against the
 specification requirement it satisfies.
 
+### Added (v0.7.0 — fault-injection benchmark and regression gate, `docs/RELEASE-0.7.0.md`)
+
+- **Fault-injection benchmark.** `tools/benchmark/` runs 16 labelled
+  faults crossed with the 6-item golden set (tune/held-out split frozen
+  in the corpus before the gate existed) plus clean controls, and
+  scores top-1/top-3 localisation and false positives for rules-only,
+  model-only and both modes — model modes report `unavailable` when no
+  judge is configured, never a stub. Published as measured in
+  `docs/benchmarks/v0.7.0-results.{json,md}`: rules mode held-out
+  top-1 kind **100%** (26/26), top-1 component 96%, false-positive
+  rate **0%**; overall top-1 kind 98% (54/55), with the two misses
+  documented rather than tuned away. One command reproduces it:
+  `python tools/benchmark/run_benchmark.py`.
+- **Baselines and run comparison** (migration `0011`). Promote a run to
+  a per-project named baseline (`POST /v1/baselines`, unique names,
+  resolve by `?name=`), and compare any two runs live:
+  `GET /v1/runs/{id}/comparison?baseline={runId}` returns metric deltas,
+  per-case transitions (newly failing/fixed/still…), the observed
+  architecture diff, and cross-run localisation — a metric failing
+  nearly everywhere against a quiet baseline is *systematic*
+  (component `target`), an isolated failure is *case-specific*
+  (component `dataset_item`), with different components and wording.
+- **Prompt/config registry** (roadmap M10, migration `0012`):
+  `prompts`, immutable `prompt_versions`, movable `prompt_aliases`,
+  `config_versions` — register, version, alias and resolve endpoints,
+  project-scoped. The registry stores and versions; consumers
+  interpret. Code-shipped system prompts keep their version constants
+  in score provenance.
+- **`tracelab gate` CLI.** Baseline vs candidate → verdict with
+  process exit codes: `pass` 0, `regression` 1, `inconclusive` 2
+  (undersized data is never a quiet pass), gate error 3. Two triggers:
+  per-metric drop beyond `--max-drop 0.05` (both sides measured at
+  least `--min-measured 3`) and systematic localisation regardless of
+  drop size. Human summary on stdout, deterministic JSON and
+  self-contained HTML reports. Example dispatch/schedule GitHub
+  Actions workflow in `examples/gate-regression/` with a recorded
+  end-to-end run (seeded regression blocks, fix unblocks), and
+  `docs/GATE.md` documenting the scheduled gate as the pre-1.0
+  alerting primitive (ADR-0029).
+- **Calibration in CI.** `backend/scripts/check_calibration.py`
+  computes Cohen's κ (the production implementation) over a committed,
+  disclosed synthetic reference corpus and fails below κ 0.60; plus a
+  test pinning the judge-determinism invariant: `model_graded` scores
+  carry model/prompt-version/params/parsing provenance, and
+  deterministic results are byte-identical with the judge present,
+  absent, and deleted.
+
+### Fixed (v0.7.0)
+
+- **Timestamp defaults missing from migrations 0009/0010.** `human_labels`
+  and the diagnosis tables were created with NOT NULL
+  `created_at`/`updated_at` columns lacking the `DEFAULT
+  CURRENT_TIMESTAMP` the models declare, so inserts relying on the
+  default failed on migrated databases (invisible to `create_all`
+  test schemas; found by the gate example running against a migrated
+  server). Repair migration `0013_timestamp_defaults` batch-alters the
+  six columns (safe on PostgreSQL and SQLite); `check_migrations.py`
+  now compares server defaults model-vs-migrated so the drift fails
+  CI instead of shipping.
+
 ### Added (v0.6.0 — errors and fault localisation, `docs/RELEASE-0.6.0.md`)
 
 - **Failure diagnosis engine.** For every failed case: ranked findings with

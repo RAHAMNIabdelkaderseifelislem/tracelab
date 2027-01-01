@@ -79,7 +79,9 @@ def test_filters_search_status_and_tags(client: TestClient, auth: dict[str, str]
     assert [
         i["id"] for i in client.get("/v1/traces?tags=prod,beta", headers=auth).json()["items"]
     ] == ["trc_c"]
-    assert client.get("/v1/traces?from=2027-01-01T00:00:00Z", headers=auth).json()["items"] == []
+    # A `from` bound after every ingested trace (derived from the same
+    # clock as the fixtures, so this cannot become a time bomb again).
+    assert client.get(f"/v1/traces?from={at_offset(10_000)}", headers=auth).json()["items"] == []
 
 
 def test_cursor_pagination_walks_every_trace_once(client: TestClient, auth: dict[str, str]) -> None:

@@ -723,3 +723,153 @@ class DiagnosisEvidence(Base):
     created_at = timestamp_column(server_default=func.now(), nullable=False)
 
     finding: Mapped[DiagnosisFinding] = relationship(back_populates="evidence")
+
+
+class Prompt(Base):
+    """A named, versioned prompt template (v0.7.0, M10).
+
+    The prompt *body* lives on version rows and is immutable once written;
+    this row is only the stable name bookkeeping (unique per project).
+    System prompts shipped in code (judge rubrics, diagnosis attribution)
+    keep their code-level version constants — provenance strings already
+    record them — and operators mirror bodies here when they want them
+    under change control.
+    """
+
+    __tablename__ = "prompts"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_prompts_project_name"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+
+    versions: Mapped[list[PromptVersion]] = relationship(
+        back_populates="prompt", cascade="all, delete-orphan", order_by="PromptVersion.version"
+    )
+    aliases: Mapped[list[PromptAlias]] = relationship(
+        back_populates="prompt", cascade="all, delete-orphan"
+    )
+
+
+class PromptVersion(Base):
+    """One immutable body of a prompt, numbered per prompt from 1."""
+
+    __tablename__ = "prompt_versions"
+    __table_args__ = (
+        UniqueConstraint("prompt_id", "version", name="uq_prompt_versions_prompt_version"),
+        Index("ix_prompt_versions_prompt_id_version", "prompt_id", "version"),
+        CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    prompt_id: Mapped[str] = mapped_column(
+        ForeignKey("prompts.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    #: Generation parameters that belong with this body (temperature, ...).
+    params: Mapped[dict[str, Any]] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+
+    prompt: Mapped[Prompt] = relationship(back_populates="versions")
+
+
+class PromptAlias(Base):
+    """A movable name -> version pointer (``prod`` -> version 3).
+
+    Moving an alias is the promotion act: clients resolve the alias, pin
+    what they got, and never see a half-moved pointer.
+    """
+
+    __tablename__ = "prompt_aliases"
+    __table_args__ = (
+        UniqueConstraint("prompt_id", "alias", name="uq_prompt_aliases_prompt_alias"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    prompt_id: Mapped[str] = mapped_column(
+        ForeignKey("prompts.id", ondelete="CASCADE"), nullable=False
+    )
+    alias: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_version_id: Mapped[str] = mapped_column(
+        ForeignKey("prompt_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+    updated_at = timestamp_column(server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    prompt: Mapped[Prompt] = relationship(back_populates="aliases")
+    prompt_version: Mapped[PromptVersion] = relationship()
+
+
+class ConfigVersion(Base):
+    """A named configuration, versioned like prompt bodies (v0.7.0, M10).
+
+    ``kind`` groups consumers (``judge``, ``gate``, ``run``); ``payload``
+    is that consumer's own JSON shape. The registry stores and versions
+    payloads; interpreting them stays with the consumer.
+    """
+
+    __tablename__ = "config_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id", "kind", "name", "version", name="uq_config_versions_project_kind_name"
+        ),
+        CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+
+
+class Baseline(Base):
+    """A named pointer to a run promoted as the project's reference (v0.7.0, M11).
+
+    The regression gate compares candidates against a baseline run.
+    Promotion is an explicit operator act, so the name lives in its own
+    row rather than as a flag on the run: a run is a measurement (mutable
+    history), a baseline is a decision (stable until deliberately moved).
+    One name per project; the row dies with its run.
+    """
+
+    __tablename__ = "baselines"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_baselines_project_name"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)

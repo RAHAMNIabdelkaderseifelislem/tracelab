@@ -1,0 +1,1792 @@
+{
+  "meta": {
+    "generated_at": "2027-01-01T06:32:08+00:00",
+    "git_sha": "1267b9cb007c6de132eaa4ed3be2912cd57587a8",
+    "judge_configured": false,
+    "faults_run": [
+      "none",
+      "auth",
+      "bad_json",
+      "bad_retrieval",
+      "bad_tool_args",
+      "drop_tool",
+      "empty_response",
+      "flaky",
+      "guardrail",
+      "hallucinate",
+      "loop",
+      "no_documents",
+      "rate_limit",
+      "slow",
+      "timeout",
+      "tool_error"
+    ]
+  },
+  "results": {
+    "overall": {
+      "rules": {
+        "tune": {
+          "n": 29,
+          "top1_kind": 0.9655,
+          "top3_kind": 0.9655,
+          "top1_component": 0.9231,
+          "component_n": 26
+        },
+        "heldout": {
+          "n": 26,
+          "top1_kind": 1.0,
+          "top3_kind": 1.0,
+          "top1_component": 0.9565,
+          "component_n": 23
+        },
+        "all": {
+          "n": 55,
+          "top1_kind": 0.9818,
+          "top3_kind": 0.9818,
+          "top1_component": 0.9388,
+          "component_n": 49
+        },
+        "false_positive_rate": {
+          "tune": 0.0,
+          "heldout": 0.0,
+          "all": 0.0
+        }
+      },
+      "model": "unavailable",
+      "both": "unavailable"
+    },
+    "faults": {
+      "none": {
+        "expected_kind": null,
+        "expected_component": null,
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "heldout": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "auth": {
+        "expected_kind": "auth_failed",
+        "expected_component": "target.auth",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 6
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "bad_json": {
+        "expected_kind": "invalid_json",
+        "expected_component": "target.contract.json",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 6
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "bad_retrieval": {
+        "expected_kind": "retrieval_miss",
+        "expected_component": "retriever",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "bad_tool_args": {
+        "expected_kind": "bad_tool_arguments",
+        "expected_component": "order-agent",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "drop_tool": {
+        "expected_kind": "missing_tool_call",
+        "expected_component": "order-agent",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 0.0,
+              "component_n": 2
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "empty_response": {
+        "expected_kind": "empty_response",
+        "expected_component": "target.response",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 6
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "flaky": {
+        "expected_kind": "server_error",
+        "expected_component": "target.server",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            },
+            "all": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "guardrail": {
+        "expected_kind": "guardrail_block",
+        "expected_component": "writer",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "hallucinate": {
+        "expected_kind": "wrong_answer",
+        "expected_component": "writer",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "loop": {
+        "expected_kind": "loop",
+        "expected_component": "order-agent",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "no_documents": {
+        "expected_kind": "empty_retrieval",
+        "expected_component": "retriever",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "rate_limit": {
+        "expected_kind": "rate_limited",
+        "expected_component": "target.rate_limit",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 6
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "slow": {
+        "expected_kind": "slow",
+        "expected_component": null,
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": null,
+              "component_n": 0
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "timeout": {
+        "expected_kind": "timeout",
+        "expected_component": "target.timeout",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 6
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      },
+      "tool_error": {
+        "expected_kind": "tool_exception",
+        "expected_component": "order-agent",
+        "modes": {
+          "rules": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            }
+          },
+          "model": "unavailable",
+          "both": "unavailable"
+        },
+        "false_positives_rules": {
+          "tune": 0,
+          "heldout": 0,
+          "all": 0
+        }
+      }
+    },
+    "model_available": false
+  },
+  "records": [
+    {
+      "fault": "none",
+      "item": 0,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "none",
+      "item": 1,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "none",
+      "item": 2,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "none",
+      "item": 3,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "none",
+      "item": 4,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "none",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "auth",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["auth_failed", "target.auth"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "auth",
+      "item": 1,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["auth_failed", "target.auth"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "auth",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["auth_failed", "target.auth"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "auth",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["auth_failed", "target.auth"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "auth",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["auth_failed", "target.auth"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "auth",
+      "item": 5,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["auth_failed", "target.auth"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_json",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["invalid_json", "target.contract.json"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_json",
+      "item": 1,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["invalid_json", "target.contract.json"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_json",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["invalid_json", "target.contract.json"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_json",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["invalid_json", "target.contract.json"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_json",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["invalid_json", "target.contract.json"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_json",
+      "item": 5,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["invalid_json", "target.contract.json"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_retrieval",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["retrieval_miss", "retriever"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_retrieval",
+      "item": 1,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_retrieval",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["retrieval_miss", "retriever"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_retrieval",
+      "item": 3,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_retrieval",
+      "item": 4,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_retrieval",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_tool_args",
+      "item": 0,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_tool_args",
+      "item": 1,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_tool_args",
+      "item": 2,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_tool_args",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_tool_args",
+      "item": 4,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "bad_tool_args",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 0,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 1,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 2,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["missing_tool_call", "router"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["missing_tool_call", "router"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 1,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 5,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["server_error", "target.server"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 1,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["server_error", "target.server"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 3,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["server_error", "target.server"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 1,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 3,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 4,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "hallucinate",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "hallucinate",
+      "item": 1,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "hallucinate",
+      "item": 2,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "hallucinate",
+      "item": 3,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "hallucinate",
+      "item": 4,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "hallucinate",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "loop",
+      "item": 0,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "loop",
+      "item": 1,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "loop",
+      "item": 2,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "loop",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["loop", "order-agent"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "loop",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["loop", "order-agent"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "loop",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "no_documents",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "no_documents",
+      "item": 1,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "no_documents",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "no_documents",
+      "item": 3,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "no_documents",
+      "item": 4,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "no_documents",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "rate_limit",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["rate_limited", "target.rate_limit"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "rate_limit",
+      "item": 1,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["rate_limited", "target.rate_limit"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "rate_limit",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["rate_limited", "target.rate_limit"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "rate_limit",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["rate_limited", "target.rate_limit"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "rate_limit",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["rate_limited", "target.rate_limit"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "rate_limit",
+      "item": 5,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["rate_limited", "target.rate_limit"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "slow",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["slow", "router"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "slow",
+      "item": 1,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["slow", "router"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "slow",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["slow", "router"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "slow",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["slow", "router"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "slow",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["slow", "router"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "slow",
+      "item": 5,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["slow", "router"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "timeout",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["timeout", "target.timeout"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "timeout",
+      "item": 1,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["timeout", "target.timeout"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "timeout",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["timeout", "target.timeout"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "timeout",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["timeout", "target.timeout"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "timeout",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["timeout", "target.timeout"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "timeout",
+      "item": 5,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["timeout", "target.timeout"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "tool_error",
+      "item": 0,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "tool_error",
+      "item": 1,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "tool_error",
+      "item": 2,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "tool_error",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["tool_exception", "order-agent"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "tool_error",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["tool_exception", "order-agent"], ["wrong_answer", "writer"]],
+        "model": null,
+        "both": null
+      }
+    },
+    {
+      "fault": "tool_error",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": null,
+        "both": null
+      }
+    }
+  ]
+}

@@ -308,7 +308,9 @@ class Job(Base):
 # same schema. Placed last because they are a separate module only to keep this
 # file readable, not to introduce a layer.
 from tracelab_server.db.models_eval import (  # noqa: E402
+    Baseline,
     CaseScore,
+    ConfigVersion,
     Credential,
     Dataset,
     DatasetItem,
@@ -318,6 +320,9 @@ from tracelab_server.db.models_eval import (  # noqa: E402
     DiagnosisFinding,
     EvaluatorVersion,
     HumanLabel,
+    Prompt,
+    PromptAlias,
+    PromptVersion,
     Run,
     RunCase,
     Target,
@@ -326,7 +331,9 @@ from tracelab_server.db.models_eval import (  # noqa: E402
 
 __all__ = [
     "ApiKey",
+    "Baseline",
     "CaseScore",
+    "ConfigVersion",
     "Credential",
     "Dataset",
     "DatasetItem",
@@ -339,6 +346,9 @@ __all__ = [
     "Job",
     "Organization",
     "Project",
+    "Prompt",
+    "PromptAlias",
+    "PromptVersion",
     "Run",
     "RunCase",
     "Score",

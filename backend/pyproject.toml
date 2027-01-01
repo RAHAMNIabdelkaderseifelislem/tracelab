@@ -54,6 +54,7 @@ dev = [
 ]
 
 [project.scripts]
+tracelab = "tracelab_server.cli:main"
 tracelab-api = "tracelab_server.cli:api"
 tracelab-worker = "tracelab_server.cli:worker"
 tracelab-db = "tracelab_server.cli:db"

@@ -908,3 +908,76 @@ Corollary for reads: on a single SQLite file a read should not request the
 write lock at all, which is why sessions open with `BEGIN IMMEDIATE` only on
 the write path (`SQLITE_BUSY_TIMEOUT_MS` and the slow-transaction log in
 `db/session.py` make the remaining waits visible rather than mysterious).
+
+## 20. v0.7.0 endpoints (baselines, run comparison, prompt/config registry)
+
+The regression gate's surface. Everything is project-scoped under the
+caller's API key, like the rest of the v0.3.0+ API. The gate CLI
+(`tracelab gate`, exit codes 0/1/2/3, JSON/HTML reports) is documented
+in `docs/GATE.md`; the benchmark that proves localisation lives in
+`tools/benchmark/` with frozen results in `docs/benchmarks/`.
+
+| Method | Path | Status | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/v1/baselines` | 201 | Promote a run: `{name, runId}`. `409` on duplicate name in the project, `404` on unknown run |
+| `GET` | `/v1/baselines?{name}` | 200 | List; `?name=` is the gate's by-name resolution path |
+| `GET` | `/v1/baselines/{id}` | 200 | |
+| `DELETE` | `/v1/baselines/{id}` | 204 | Unpromote; the run itself is untouched |
+| `GET` | `/v1/runs/{id}/comparison?baseline={runId}` | 200 | Metric deltas, case transitions, architecture diff, cross-run localisation (below). `404` on unknown runs |
+| `POST` | `/v1/prompts` | 201 | Register a prompt name `{name, description?}`; `409` on duplicate name per project |
+| `GET` | `/v1/prompts` · `/v1/prompts/{id}` | 200 | |
+| `DELETE` | `/v1/prompts/{id}` | 204 | Cascades versions and aliases |
+| `POST` | `/v1/prompts/{id}/versions` | 201 | Append an immutable body `{body, params?}`; numbers increase monotonically per prompt |
+| `GET` | `/v1/prompts/{id}/versions` · `.../versions/{v}` | 200 | `404` on unknown version number |
+| `PUT` | `/v1/prompts/{id}/aliases/{alias}` | 200 | Move the alias to `{version}` (the promotion act) |
+| `GET` | `/v1/prompts/{id}/aliases/{alias}` | 200 | Resolve: the pinned version's wire shape plus the alias name |
+| `POST` | `/v1/configs` | 201 | Append a payload version `{kind, name, payload}` (judge, gate, run knobs) |
+| `GET` | `/v1/configs?{kind,name}` · `/v1/configs/{id}` | 200 | |
+| `GET` | `/v1/configs/latest?kind=&name=` | 200 | Highest version of a `(kind, name)` stream; registered before `/{id}` so `latest` is never an id |
+
+### The comparison document
+
+`GET /v1/runs/{candidate}/comparison?baseline={run}` is computed live
+from stored rows — a view, never a stored artefact — and is what
+`docs/GATE.md`'s verdicts consume:
+
+- **`metrics[]`** — per-metric baseline/candidate means, measured,
+  passed and failed counts, `delta`, `higherIsBetter` (from the metric
+  registry; every registered metric is normalised higher-is-better
+  today) and a `direction` (`regression|improvement|unchanged|unavailable`).
+- **`transitions`** — per dataset item, by outcome on both sides:
+  `newlyFailing`, `fixed`, `stillFailing`, `stillPassing`, `other`,
+  with counts and the candidate's failed metrics per case; items only
+  on one side are listed separately (`addedItems`/`removedItems`).
+- **`architecture`** — added/removed components and edges between the
+  two runs' *observed* graphs, plus per-component span-count deltas.
+- **`findings[]`** — cross-run localisation. A metric failing on ≥80%
+  of measured candidate cases (≥2) against a baseline failing ≤20% is
+  **systematic** → component `target`; newly failing cases no
+  systematic metric explains are **case-specific** → component
+  `dataset_item`. Different scopes, different components, different
+  wording, by design.
+
+### Baselines are pointers, not snapshots
+
+The planned endpoint table above imagined frozen snapshots; as built
+(migration `0011`), a baseline is a per-project unique *name pointing
+at an immutable run row*. The run cannot change under the name (runs
+are append-only results), so the pointer is as stable as a snapshot —
+and `--baseline` accepts the name or the run id directly. The gate's
+`--min-measured`/`--max-drop` thresholds live in the CLI, not stored
+on the baseline.
+
+### Registry: what shipped vs what was planned
+
+As built (migration `0012`, roadmap M10): prompts are names, bodies
+are immutable version rows, aliases are movable pointers, and
+`(kind, name)` config streams version payloads. Consumers (judge,
+gate) interpret bodies and payloads; the registry only guarantees the
+bookkeeping. Deferred from the planned table: `POST
+/v1/prompts/{id}/render` (rendering stays consumer-side in 0.7.0) and
+content-hash dedup on versions (monotonic numbering instead). System
+prompts shipped in code (judge rubrics, diagnosis attribution) keep
+their code-level version constants — provenance on scores already
+records them; the registry mirrors operator prompts under change
+control.

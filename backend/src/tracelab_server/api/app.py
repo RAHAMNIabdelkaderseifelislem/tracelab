@@ -16,12 +16,14 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from tracelab_server import VERSION
 from tracelab_server.api.deps import bearer_token
 from tracelab_server.api.routes import (
+    baselines,
     credentials,
     datasets,
     diagnosis,
     health,
     ingest,
     jobs,
+    prompts,
     runs,
     targets,
     traces,
@@ -258,6 +260,8 @@ def create_app() -> FastAPI:
     app.include_router(datasets.router)
     app.include_router(runs.router)
     app.include_router(diagnosis.router)
+    app.include_router(baselines.router)
+    app.include_router(prompts.router)
     return app
 
 

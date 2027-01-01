@@ -1,0 +1,70 @@
+# Example: Tracelab regression gate in GitHub Actions (v0.7.0).
+#
+# Copy this file into YOUR repository as .github/workflows/gate.yml and set:
+#   vars.TRACELAB_BASE_URL        e.g. https://tracelab.internal.example
+#   secrets.TRACELAB_API_KEY      a project API key for the gate's project
+#
+# Two shapes in one file:
+#   * workflow_dispatch — run the gate on demand against a candidate run id
+#     (this is also how a PR job blocks: create the candidate run in an
+#     earlier step/job via the API, then dispatch or call this gate step;
+#     exit 1 fails the job and blocks the merge).
+#   * schedule — the pre-1.0 alerting primitive (ADR-0029): a cron-run gate
+#     that exits non-zero IS the alert. GitHub notifies on failed scheduled
+#     runs; add a notification step on failure() if you need it louder.
+#
+# Exit codes: 0 pass · 1 regression · 2 inconclusive (undersized data —
+# treat as a failure to investigate, never a pass) · 3 gate error.
+
+name: tracelab-gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Candidate run id to judge (evr_...)"
+        required: true
+        type: string
+      baseline:
+        description: "Baseline name or run id"
+        required: false
+        default: "mainline"
+        type: string
+  schedule:
+    # Weekly scheduled gate against the latest run named by MANAGED_RUN_ID
+    # below — replace with whatever produces your candidate run. Disabled
+    # by default shape: uncomment and wire your run producer.
+    # - cron: "0 6 * * 1"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # Install the gate CLI from your pinned source (PyPI wheel or your
+      # internal index). Pin the version: gate semantics are versioned.
+      - name: Install tracelab gate CLI
+        run: pip install "tracelab-server==0.7.0"
+
+      - name: Run regression gate
+        env:
+          TRACELAB_BASE_URL: ${{ vars.TRACELAB_BASE_URL }}
+          TRACELAB_API_KEY: ${{ secrets.TRACELAB_API_KEY }}
+        run: |
+          tracelab gate \
+            --run "${{ inputs.run_id }}" \
+            --baseline "${{ inputs.baseline || 'mainline' }}" \
+            --json-out gate-report.json \
+            --html-out gate-report.html
+
+      - name: Archive gate reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-report
+          path: |
+            gate-report.json
+            gate-report.html

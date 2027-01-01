@@ -212,6 +212,41 @@ class DiagnoseRequest(WireModel):
     judge: dict[str, Any] | None = None
 
 
+class BaselineCreate(WireModel):
+    """Promote an existing run to a named baseline (v0.7.0, M11)."""
+
+    name: str = Field(min_length=1, max_length=128)
+    run_id: str
+
+
+class PromptCreate(WireModel):
+    """Register a prompt name (v0.7.0, M10). Bodies arrive as versions."""
+
+    name: str = Field(min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=4000)
+
+
+class PromptVersionCreate(WireModel):
+    """Append an immutable body to a prompt (v0.7.0, M10)."""
+
+    body: str = Field(min_length=1, max_length=65536)
+    params: dict[str, Any] | None = None
+
+
+class PromptAliasSet(WireModel):
+    """Point an alias at a specific version number (v0.7.0, M10)."""
+
+    version: int = Field(ge=1)
+
+
+class ConfigVersionCreate(WireModel):
+    """Append a payload version to a named configuration (v0.7.0, M10)."""
+
+    kind: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=128)
+    payload: dict[str, Any]
+
+
 class ReplayRequest(WireModel):
     """Re-execute one case against its run's target version (v0.6.0).
 

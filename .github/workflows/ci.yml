@@ -109,6 +109,11 @@ jobs:
           mkdir -p .ci
           python backend/scripts/check_migrations.py
 
+      # Roadmap v0.7.0 criterion 4: calibration computed over the committed
+      # disclosed reference corpus; fails below kappa 0.60.
+      - name: Judge calibration (reference corpus, κ ≥ 0.60)
+        run: python backend/scripts/check_calibration.py
+
   python-postgres:
     name: python (postgres)
     runs-on: ubuntu-latest

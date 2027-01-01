@@ -958,6 +958,24 @@ Aliases are mutable pointers; versions are immutable. `traces.prompt_version_id`
 stores the **resolved** version, not the alias, so historical traces remain
 interpretable after an alias moves.
 
+**v0.7.0 as built (migrations `0011`–`0013`).** The shipped columns are a
+deliberate subset of the sketches above. `baselines` (§8.5) carries no
+`snapshot`/`created_by`: a baseline is a per-project unique name pointing at an
+immutable run row (`run_id` FK, `ON DELETE CASCADE`) — runs are append-only, so
+the pointer is as stable as a snapshot. `prompts` has no `slug`, `deleted_at` or
+`content_hash`: names are unique per project and versions are numbered
+monotonically instead of hash-deduped, so hard delete (cascading) replaced soft
+delete in 0.7.0. `prompt_versions` keeps `body` + `params` (no `variables`
+array, no hash index). `config_versions` gained a `kind` column (`judge`,
+`gate`, `run`, …) and is unique on `(project_id, kind, name, version)`.
+Interfaces that reference future columns (`prompt_version_id` on
+`experiment_variants`, lines above) remain design, not yet migrated.
+Migration `0013` additionally repaired timestamp defaults: 0009/0010 had
+created NOT NULL `created_at`/`updated_at` columns without the models'
+`DEFAULT CURRENT_TIMESTAMP` — invisible under `create_all` test schemas, fatal
+on migrated deployments — and `check_migrations.py` now compares server
+defaults model-vs-migrated as part of the gate.
+
 ---
 
 ## 10. Metrics, alerting, incidents, diagnosis, deployments, audit, jobs
