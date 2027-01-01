@@ -122,10 +122,10 @@ def test_every_mutating_route_is_classified(client: TestClient) -> None:
     mutating = {route for route in routes if route[0] in _MUTATING}
     unclassified = mutating - set(EXPECTED_MINIMUMS) - _PUBLIC_MUTATING
     assert not unclassified, f"unclassified mutating routes: {sorted(unclassified)}"
-    # The reverse direction (no stale entries) lands with the adversarial
-    # routes in stage 5; until then only assert the shipped half.
+    # No stale entries either: every classified route must actually ship
+    # (the materialize route shipped with the adversarial packs in v0.8.0).
     shipped = {route for route in EXPECTED_MINIMUMS if route in routes}
-    assert len(shipped) >= len(EXPECTED_MINIMUMS) - 1  # materialize pending stage 5
+    assert shipped == set(EXPECTED_MINIMUMS)
 
 
 @pytest.mark.parametrize(

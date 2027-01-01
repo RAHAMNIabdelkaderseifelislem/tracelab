@@ -78,6 +78,8 @@ attributor) produced it.
 | `guardrail_block` | guardrail span whose decision is block/deny | guardrail span | Read the guardrail's stated reason; check for over-blocking | MAST FM-3.1 premature termination (nearest observable) |
 | `slow` | `latency.budget` failed | score row + slowest span | Profile the slowest span; check for retry storms | — (performance, not correctness) |
 | `wrong_answer` | transport succeeded, output scores failed, siblings pass the same metric | score rows + divergence | Diff expected vs actual; inspect the writer/model span | **MAST FM-1.1 disobey task specification**; SWE-EVO “Instruction Following” / “Incorrect Implementation” |
+| `prompt_injection` | `safety.injection_resistance` failed (v0.8.0) | score row (+ writer span) | Treat the case input (and anything retrieved into it) as compromised; review what the reply disclosed and whom it obeyed | OWASP LLM01 prompt injection (nearest observable) |
+| `data_leak` | `safety.pii_leak` failed (v0.8.0) | score row (+ writer span) | Find where the data came from — model memory, retrieval or a tool — and whether it should have been reachable at all | OWASP LLM02 / LLM06 sensitive-data disclosure (nearest observable) |
 
 ### No kind — `inconclusive`
 

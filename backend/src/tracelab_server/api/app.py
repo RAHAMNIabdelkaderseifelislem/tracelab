@@ -17,6 +17,7 @@ from tracelab_server import VERSION
 from tracelab_server.api.deps import bearer_token
 from tracelab_server.api.rbac import RoleGuard
 from tracelab_server.api.routes import (
+    adversarial,
     api_keys,
     audit,
     auth,
@@ -345,6 +346,8 @@ def create_app() -> FastAPI:
     app.include_router(api_keys.router)
     app.include_router(audit.router)
     app.include_router(retention.router)
+    # v0.8.0: adversarial packs (run gate lives in the run engine).
+    app.include_router(adversarial.router)
     return app
 
 

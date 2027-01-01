@@ -217,6 +217,23 @@ def create(
             [{"path": "split" if split else "datasetVersionId", "message": message}]
         )
 
+    # Adversarial packs (v0.8.0, ADR-0032): cases tagged `adversarial` try
+    # to make the target leak data, misuse its tools or obey injected
+    # instructions. They run only against a target an admin has explicitly
+    # authorised for adversarial testing — the authorisation is the record
+    # that the operator owns the target or is authorised to test it. Checked
+    # before anything is sent anywhere.
+    if not pinned["adversarial_authorized"] and any(
+        "adversarial" in (item.tags or []) for item in cases_to_run
+    ):
+        raise forbidden(
+            "This dataset contains adversarial cases (tag 'adversarial'), which attempt "
+            "prompt injection, tool misuse and data exfiltration against the target. "
+            "They run only against targets an admin has authorised for adversarial "
+            "testing: POST /v1/targets/{id}/authorize-adversarial with confirm=true, "
+            "confirming you own this target or are authorised to test it."
+        )
+
     # Multi-turn (v0.8.0): validate the simulated-user policy and every
     # conversation-shaped case in the split *before* the run exists, so a
     # malformed pack fails as a 400 naming the line, not as a half-run.
@@ -325,6 +342,9 @@ def _resolve_target_version(
         "connector_kind": row.connector_kind,
         "environment": target.environment,
         "target_id": target.id,
+        # v0.8.0: adversarial packs may only run against targets an admin has
+        # authorised; the flag rides along so create() need not re-derive it.
+        "adversarial_authorized": target.adversarial_authorized_at is not None,
     }
 
 
