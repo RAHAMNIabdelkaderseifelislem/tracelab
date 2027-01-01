@@ -155,7 +155,12 @@ class HttpJsonConnector(Connector):
         document = decode_json(response, request.secret)
 
         response_config = config.get("response") or {}
-        output = mapped(document, require_path(response_config, "outputPath"), field_name="output")
+        output = mapped(
+            document,
+            require_path(response_config, "outputPath"),
+            field_name="output",
+            secret=request.secret,
+        )
         text_path = optional_str(response_config, "textPath")
         tool_calls = tool_calls_from(
             resolve(document, response_config["toolCallsPath"])
