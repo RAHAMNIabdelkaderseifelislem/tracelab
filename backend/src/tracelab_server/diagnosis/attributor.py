@@ -73,7 +73,7 @@ _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[redacted-secret]"),
     (
         re.compile(
-            r"(?i)\b((?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^/\s:@]+:)[^@\s]+(?=@)"
+            r"(?i)\b((?:postgresql|postgres|mongodb\+srv|mongodb|mysql|redis|amqp)://[^/\s:@]+:)[^@\s]{1,64}(?=@)"
         ),
         r"\1[redacted]",
     ),

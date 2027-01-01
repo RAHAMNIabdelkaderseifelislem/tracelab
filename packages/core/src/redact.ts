@@ -39,8 +39,10 @@ const SECRET_VALUE_PATTERNS: RegExp[] = [
   /(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi,
   /(Basic\s+)[A-Za-z0-9+/=]{12,}/gi,
   // Connection-string passwords: keep scheme/user readable, drop the
-  // password between ":" and "@" (#11 corpus, mirrors redact.py).
-  /((?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^/\s:@]+:)[^@\s]+(?=@)/gi,
+  // password between ":" and "@" (#11 corpus, mirrors redact.py). Explicit
+  // scheme alternation + bounded password: optional-group nesting with an
+  // unbounded tail was flagged as a ReDoS shape (CodeQL js/redos).
+  /((?:postgresql|postgres|mongodb\+srv|mongodb|mysql|redis|amqp):\/\/[^/\s:@]+:)[^@\s]{1,64}(?=@)/gi,
 ];
 
 /**

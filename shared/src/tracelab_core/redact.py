@@ -46,9 +46,13 @@ _SECRET_VALUE_PATTERNS: Final = [
     re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}", re.IGNORECASE),
     re.compile(r"(Basic\s+)[A-Za-z0-9+/=]{12,}", re.IGNORECASE),
     # Connection-string passwords: the scheme/user prefix stays readable,
-    # only the password between ":" and "@" goes (#11 corpus).
+    # only the password between ":" and "@" goes (#11 corpus). The scheme
+    # alternation is explicit and the password bounded: optional-group
+    # nesting plus an unbounded tail is a ReDoS shape on crafted input
+    # (CodeQL js/redos), and a password longer than the bound is missed
+    # deliberately rather than matched slowly.
     re.compile(
-        r"((?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^/\s:@]+:)[^@\s]+(?=@)",
+        r"((?:postgresql|postgres|mongodb\+srv|mongodb|mysql|redis|amqp)://[^/\s:@]+:)[^@\s]{1,64}(?=@)",
         re.IGNORECASE,
     ),
 ]
