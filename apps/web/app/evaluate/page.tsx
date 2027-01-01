@@ -32,6 +32,7 @@ const CONNECTORS = [
   { id: 'http_json', label: 'HTTP + JSON mapping' },
   { id: 'openai_chat', label: 'OpenAI-compatible chat' },
   { id: 'sse_stream', label: 'HTTP + SSE stream' },
+  { id: 'mcp', label: 'MCP tool server' },
 ] as const;
 
 /** The default mapping for the demo agent, prefilled because it is the common shape. */
@@ -213,6 +214,9 @@ export default function EvaluatePage() {
     useState<(typeof CONNECTORS)[number]['id']>('http_json');
   const [url, setUrl] = useState('http://127.0.0.1:8099/run');
   const [mapping, setMapping] = useState<Record<string, string>>(DEMO_MAPPING);
+  // MCP (v0.8.0): the default tool every case calls; a case may override per
+  // item with input.tool. Blank means the dataset must name the tool.
+  const [mcpTool, setMcpTool] = useState('');
   const [targetId, setTargetId] = useState<string | null>(null);
   const [targetVersionId, setTargetVersionId] = useState<string | null>(null);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
@@ -288,7 +292,9 @@ export default function EvaluatePage() {
     const config =
       connectorKind === 'http_json'
         ? { url, method: 'POST', body: { input: '{{input}}' }, response: mapping }
-        : { url };
+        : connectorKind === 'mcp'
+          ? { url, ...(mcpTool.trim() ? { tool: mcpTool.trim() } : {}) }
+          : { url };
     const created = await call<{ id: string; versions: { id: string }[] }>('POST', 'v1/targets', {
       name: targetName,
       environment,
@@ -517,6 +523,16 @@ export default function EvaluatePage() {
             <Field label="Endpoint URL">
               <input className={INPUT} value={url} onChange={(e) => setUrl(e.target.value)} />
             </Field>
+            {connectorKind === 'mcp' ? (
+              <Field label="Tool (optional)">
+                <input
+                  className={INPUT}
+                  value={mcpTool}
+                  placeholder="default tool for every case"
+                  onChange={(e) => setMcpTool(e.target.value)}
+                />
+              </Field>
+            ) : null}
           </div>
 
           {connectorKind === 'http_json' ? (

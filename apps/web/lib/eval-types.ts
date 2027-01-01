@@ -61,9 +61,11 @@ export interface TargetSummary {
   id: string;
   name: string;
   environment: 'sandbox' | 'dev' | 'staging' | 'production';
-  connectorKind: 'http_json' | 'openai_chat' | 'sse_stream';
+  connectorKind: 'http_json' | 'openai_chat' | 'sse_stream' | 'mcp';
   currentVersion: number;
   createdAt: string;
+  /** v0.8.0: when an admin authorised this target for adversarial packs. */
+  adversarialAuthorizedAt?: string | null;
 }
 
 export interface TargetVersion {

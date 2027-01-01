@@ -16,6 +16,7 @@ const NAV = [
   { href: '/traces', label: 'Traces' },
   { href: '/runs', label: 'Runs' },
   { href: '/evaluate', label: 'Evaluate' },
+  { href: '/settings', label: 'Settings' },
 ];
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

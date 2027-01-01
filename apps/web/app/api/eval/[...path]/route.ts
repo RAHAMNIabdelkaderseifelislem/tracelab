@@ -47,8 +47,16 @@ const GET_PATHS = [
   // after its actions; scoped to one run by construction.
   /^v1\/runs\/[^/]+\/diagnosis$/,
   /^v1\/runs\/[^/]+\/cases\/[^/]+\/diagnosis$/,
+  // User surfaces (v0.8.0): identity, members, retention, adversarial packs.
+  // These carry the caller's session token when logged in (see below).
+  /^v1\/auth\/me$/,
+  /^v1\/members$/,
+  /^v1\/retention\/policy$/,
+  /^v1\/adversarial\/packs$/,
 ];
-const PUT_PATHS = [/^v1\/runs\/[^/]+\/cases\/[^/]+\/labels\/[^/]+$/];
+const PUT_PATHS = [/^v1\/runs\/[^/]+\/cases\/[^/]+\/labels\/[^/]+$/, /^v1\/retention\/policy$/];
+const PATCH_PATHS = [/^v1\/members\/[^/]+$/];
+const DELETE_PATHS = [/^v1\/members\/[^/]+$/];
 
 const POST_PATHS = [
   /^v1\/targets$/,
@@ -61,6 +69,15 @@ const POST_PATHS = [
   /^v1\/runs\/[^/]+\/diagnosis$/,
   /^v1\/runs\/[^/]+\/cases\/[^/]+\/diagnose$/,
   /^v1\/runs\/[^/]+\/cases\/[^/]+\/replay$/,
+  // User surfaces (v0.8.0). Login is public on the API; the rest ride on the
+  // caller's session token (forwarded below) or the server project key.
+  /^v1\/auth\/login$/,
+  /^v1\/auth\/logout$/,
+  /^v1\/members$/,
+  /^v1\/retention\/dry-run$/,
+  /^v1\/retention\/apply$/,
+  /^v1\/adversarial\/packs\/[^/]+\/materialize$/,
+  /^v1\/targets\/[^/]+\/authorize-adversarial$/,
 ];
 
 function allowed(method: string, path: string): boolean {
@@ -71,7 +88,11 @@ function allowed(method: string, path: string): boolean {
         ? POST_PATHS
         : method === 'PUT'
           ? PUT_PATHS
-          : [];
+          : method === 'PATCH'
+            ? PATCH_PATHS
+            : method === 'DELETE'
+              ? DELETE_PATHS
+              : [];
   return patterns.some((pattern) => pattern.test(path));
 }
 
@@ -96,8 +117,24 @@ export async function PUT(
   return proxy('PUT', request, context);
 }
 
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ path: string[] }> },
+): Promise<NextResponse> {
+  return proxy('PATCH', request, context);
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ path: string[] }> },
+): Promise<NextResponse> {
+  return proxy('DELETE', request, context);
+}
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
 async function proxy(
-  method: 'GET' | 'POST' | 'PUT',
+  method: Method,
   request: Request,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<NextResponse> {
@@ -124,10 +161,20 @@ async function proxy(
   const url = new URL(request.url);
   const target = `${API_URL}/${suffix}${url.search}`;
   const headers: Record<string, string> = { accept: 'application/json' };
-  if (API_KEY) headers.authorization = `Bearer ${API_KEY}`;
+  // A browser-held user session (v0.8.0) is forwarded as-is: it identifies a
+  // person, carries their role, and the API enforces the matrix against it.
+  // Without one, the server-held project key authenticates the call, as it
+  // always has for the wizard. The caller's header wins; a page cannot
+  // smuggle the project key in by setting its own (it never sees it).
+  const callerAuthorization = request.headers.get('authorization');
+  if (callerAuthorization) {
+    headers.authorization = callerAuthorization;
+  } else if (API_KEY) {
+    headers.authorization = `Bearer ${API_KEY}`;
+  }
 
   let body: string | undefined;
-  if (method === 'POST' || method === 'PUT') {
+  if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
     headers['content-type'] = 'application/json';
     body = await request.text();
   }
