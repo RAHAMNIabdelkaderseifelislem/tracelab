@@ -185,9 +185,7 @@ def _run_facts(
     # over cases, and per-turn rows would double-count a multi-turn case.
     scores = list(
         session.scalars(
-            select(CaseScore).where(
-                CaseScore.run_id == run_id, CaseScore.turn_index.is_(None)
-            )
+            select(CaseScore).where(CaseScore.run_id == run_id, CaseScore.turn_index.is_(None))
         )
     )
     by_case: dict[str, list[CaseScore]] = {}

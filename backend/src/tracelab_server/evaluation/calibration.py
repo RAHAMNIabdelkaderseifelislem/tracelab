@@ -150,9 +150,7 @@ def calibration_report(session: Session, run: Run) -> dict[str, Any]:
     scores = {
         (row.run_case_id, row.metric): row
         for row in session.scalars(
-            select(CaseScore).where(
-                CaseScore.run_id == run.id, CaseScore.turn_index.is_(None)
-            )
+            select(CaseScore).where(CaseScore.run_id == run.id, CaseScore.turn_index.is_(None))
         ).all()
     }
 

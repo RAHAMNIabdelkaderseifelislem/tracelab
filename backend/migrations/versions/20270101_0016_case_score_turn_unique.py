@@ -22,6 +22,7 @@ down_revision: str | None = "0015_multi_turn"
 branch_labels: str | None = None
 depends_on: str | None = None
 
+
 def upgrade() -> None:
     with op.batch_alter_table("case_scores", recreate="always") as batch:
         batch.drop_constraint("uq_case_scores_run_case_id_metric", type_="unique")

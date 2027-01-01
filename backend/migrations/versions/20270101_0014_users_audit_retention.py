@@ -39,16 +39,12 @@ def upgrade() -> None:
         sa.Column("org_id", sa.String(length=64), nullable=False),
         sa.Column("email", sa.String(length=320), nullable=False),
         sa.Column("password_hash", sa.String(length=255), nullable=False),
-        sa.Column(
-            "role", sa.String(length=16), nullable=False, server_default="viewer"
-        ),
+        sa.Column("role", sa.String(length=16), nullable=False, server_default="viewer"),
         sa.Column("display_name", sa.String(length=200), nullable=True),
         sa.Column("created_at", _TS, server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", _TS, server_default=sa.func.now(), nullable=False),
         sa.Column("last_login_at", _TS, nullable=True),
-        sa.CheckConstraint(
-            "role IN ('viewer','annotator','admin')", name="org_members_role_valid"
-        ),
+        sa.CheckConstraint("role IN ('viewer','annotator','admin')", name="org_members_role_valid"),
         sa.ForeignKeyConstraint(["org_id"], ["organizations.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("email"),
@@ -91,12 +87,8 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(
-        "ix_audit_events_org_created", "audit_events", ["org_id", "created_at"]
-    )
-    op.create_index(
-        "ix_audit_events_project_created", "audit_events", ["project_id", "created_at"]
-    )
+    op.create_index("ix_audit_events_org_created", "audit_events", ["org_id", "created_at"])
+    op.create_index("ix_audit_events_project_created", "audit_events", ["project_id", "created_at"])
 
     op.create_table(
         "retention_policies",
@@ -130,9 +122,7 @@ def upgrade() -> None:
             "api_keys_role_valid", "role IN ('viewer','annotator','admin')"
         )
 
-    op.add_column(
-        "targets", sa.Column("adversarial_authorized_at", _TS, nullable=True)
-    )
+    op.add_column("targets", sa.Column("adversarial_authorized_at", _TS, nullable=True))
     op.add_column(
         "targets", sa.Column("adversarial_authorized_by", sa.String(length=64), nullable=True)
     )
