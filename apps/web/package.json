@@ -6,7 +6,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "next dev -p 3000 -H 0.0.0.0",
-    "build": "next build",
+    "build": "npm run build --workspace @tracelab/core && next build",
     "start": "next start -p 3000 -H 0.0.0.0",
     "clean": "rm -rf .next"
   },
