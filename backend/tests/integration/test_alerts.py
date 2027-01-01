@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 from tracelab_core.ids import new_id
 
 from tracelab_server.config import reset_settings_cache
+from tracelab_server.core import ssrf
 from tracelab_server.db.models import Span, Trace
 from tracelab_server.db.models_eval import CaseScore, Run, RunCase
 from tracelab_server.db.session import session_scope
@@ -393,6 +394,58 @@ def test_delivery_retries_are_bounded(
     recovered = client.post(f"/v1/alerts/rules/{created['id']}/test", headers=auth).json()
     assert recovered["status"] == "delivered"
     assert recovered["attempts"] == 2
+
+
+def test_delivery_dials_validated_addresses_not_a_fresh_resolution(
+    client: TestClient,
+    auth: dict[str, str],
+    receiver: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DNS-rebinding regression: delivery dials the guard's addresses only.
+
+    The rule's hostname does not exist (``.test`` never resolves), so the
+    POST can reach the receiver solely by dialling the pinned candidate the
+    SSRF guard returned — a fresh resolution at dial time would fail DNS
+    and record a failed delivery. The configured name must still arrive in
+    the Host header.
+    """
+    port = receiver.server_address[1]
+    host = "hooks.example.test"
+
+    def fake_resolve(url: str, **kwargs: Any) -> list[ssrf.ResolvedTarget]:
+        return [
+            ssrf.ResolvedTarget(
+                url=url,
+                scheme="http",
+                host=host,
+                port=port,
+                ip="127.0.0.1",
+                path="/hook",
+                query="",
+            )
+        ]
+
+    monkeypatch.setattr(ssrf, "resolve_all", fake_resolve)
+    created = client.post(
+        "/v1/alerts/rules",
+        headers=auth,
+        json={
+            "name": "pinned-delivery",
+            "metricKind": "error_rate",
+            "comparator": "gt",
+            "threshold": 0.5,
+            "windowMinutes": 60,
+            "webhookUrl": f"http://{host}:{port}/hook",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    fired = client.post(f"/v1/alerts/rules/{created.json()['id']}/test", headers=auth)
+    assert fired.status_code == 200, fired.text
+    assert fired.json()["status"] == "delivered"
+    assert len(_ReceiverHandler.received) == 1
+    assert _ReceiverHandler.received[0]["headers"]["Host"] == f"{host}:{port}"
 
 
 def test_invalid_rule_shapes_are_400(

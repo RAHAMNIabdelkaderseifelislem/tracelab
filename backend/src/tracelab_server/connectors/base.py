@@ -386,7 +386,7 @@ def http_request(
                 f"refused {exc.reason}: {exc.detail or current_url}",
             ) from exc
 
-        response = _send_to_candidates(
+        response = send_to_candidates(
             candidates=candidates,
             method=method,
             headers=headers,
@@ -422,7 +422,7 @@ def http_request(
     raise ConnectorError("transport_error", "redirect loop")  # pragma: no cover
 
 
-def _send_to_candidates(
+def send_to_candidates(
     *,
     candidates: list[ssrf.ResolvedTarget],
     method: str,
@@ -430,6 +430,7 @@ def _send_to_candidates(
     content: bytes | None,
     timeout_ms: int,
     secret: str | None,
+    user_agent: str = "tracelab-target-connector/0.3",
 ) -> httpx.Response:
     """Dial the validated addresses in order until one answers.
 
@@ -438,6 +439,12 @@ def _send_to_candidates(
     unreachable. Every candidate has already passed the guard; this is purely
     transport fallback, and the error reported when all of them fail is the last
     one, because that is the one the operator can act on.
+
+    Shared by connector targets and alert webhooks: in both cases the guard
+    resolves and validates the name once, and this is the only place a socket
+    is opened, so the validated address is the address dialled — DNS is never
+    consulted a second time where a rebinding resolver could substitute its
+    own answer.
     """
     last_error: Exception | None = None
     for target in candidates:
@@ -447,7 +454,7 @@ def _send_to_candidates(
             with httpx.Client(
                 timeout=timeout_ms / 1000,
                 follow_redirects=False,
-                headers={"user-agent": "tracelab-target-connector/0.3"},
+                headers={"user-agent": user_agent},
             ) as client:
                 request = client.build_request(
                     method, target.connect_url, headers=request_headers, content=content
