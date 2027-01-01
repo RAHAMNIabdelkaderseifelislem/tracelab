@@ -120,6 +120,7 @@ def _row(
     metric_id: str,
     spec: metrics_module.MetricSpec,
     outcome: Outcome,
+    turn_index: int | None = None,
 ) -> CaseScore:
     return CaseScore(
         id=new_id("csc"),
@@ -128,6 +129,7 @@ def _row(
         org_id=run.org_id,
         project_id=run.project_id,
         metric=metric_id,
+        turn_index=turn_index,
         metric_version=metrics_module.METRIC_VERSION,
         kind=spec.kind,
         aggregation="binary" if spec.default_threshold >= 1.0 else "mean",
@@ -138,6 +140,78 @@ def _row(
         unavailable_reason=outcome.unavailable_reason,
         provenance=outcome.provenance,
     )
+
+
+def score_turns(
+    session: Session,
+    *,
+    run: Run,
+    case: RunCase,
+    item: DatasetItem | None,
+    turns: list[dict[str, Any]],
+) -> list[CaseScore]:
+    """Per-turn scores for a multi-turn case (v0.8.0, PR-M19-26).
+
+    Each turn dict carries one reply's fields (``output``, ``output_text``,
+    ``tool_calls``, ``usage``, ``cost_usd``, ``latency_ms``, ``level``,
+    ``context``); the expectation side of the view comes from the dataset
+    item, exactly as for the conversation-level score. Deterministic metrics
+    only: a judge call per turn would multiply cost by the turn count for a
+    signal the conversation-level judge score already carries — so
+    model-graded metrics are skipped here *by design*, and the conversation
+    row (``turn_index`` NULL) remains the one gates and comparisons read.
+    """
+    from dataclasses import replace
+
+    base_view = case_view(case, item)
+    params_by_metric: dict[str, dict[str, Any]] = dict((run.config or {}).get("metricParams") or {})
+    rows: list[CaseScore] = []
+    for turn_index, turn in enumerate(turns):
+        view = replace(
+            base_view,
+            output=turn.get("output"),
+            output_text=turn.get("output_text"),
+            tool_calls=list(turn.get("tool_calls") or []),
+            usage=turn.get("usage"),
+            cost_usd=turn.get("cost_usd"),
+            latency_ms=turn.get("latency_ms"),
+            level=str(turn.get("level") or "L0"),
+            context=tuple(turn.get("context") or ()),
+            steps=_steps_of(turn.get("usage")),
+        )
+        for metric_id in run.metrics:
+            spec = metrics_module.get(metric_id)
+            if spec is None or spec.kind != "deterministic":
+                continue
+            gated = metrics_module.gate(spec, view)
+            outcome = (
+                gated
+                if gated is not None
+                else metrics_module.evaluate(metric_id, view, params_by_metric.get(metric_id))
+            )
+            if gated is not None:
+                outcome.threshold = spec.default_threshold
+            rows.append(
+                _row(
+                    run=run,
+                    case=case,
+                    metric_id=metric_id,
+                    spec=spec,
+                    outcome=outcome,
+                    turn_index=turn_index,
+                )
+            )
+    for row in rows:
+        session.add(row)
+    session.flush()
+    return rows
+
+
+def _steps_of(usage: dict[str, Any] | None) -> int | None:
+    if not usage:
+        return None
+    steps = usage.get("steps")
+    return steps if isinstance(steps, int) else None
 
 
 def _unobserved_component_hints(session: Session, run: Run) -> dict[str, str]:
@@ -186,7 +260,13 @@ def _unobserved_component_hints(session: Session, run: Run) -> dict[str, str]:
 
 def coverage(session: Session, run: Run) -> dict[str, Any]:
     """Per-metric counts over a run's cases, plus the measured-only mean."""
-    rows = list(session.scalars(select(CaseScore).where(CaseScore.run_id == run.id)))
+    # Conversation-level rows only: coverage counts cases, and per-turn rows
+    # (multi-turn detail) would inflate measured/passed per metric.
+    rows = list(
+        session.scalars(
+            select(CaseScore).where(CaseScore.run_id == run.id, CaseScore.turn_index.is_(None))
+        )
+    )
     per_metric: dict[str, dict[str, Any]] = {}
     for metric_id in run.metrics:
         spec = metrics_module.get(metric_id)
@@ -279,6 +359,9 @@ def case_to_wire(case: RunCase, scores: list[CaseScore], *, span_count: int = 0)
     def iso(value: datetime | None) -> str | None:
         return value.astimezone(UTC).isoformat() if value else None
 
+    # Conversation-level row first per metric, then its per-turn rows in order.
+    scores = sorted(scores, key=lambda s: (s.metric, s.turn_index is not None, s.turn_index or 0))
+
     return {
         "id": case.id,
         "lineNo": case.line_no,
@@ -306,11 +389,16 @@ def case_to_wire(case: RunCase, scores: list[CaseScore], *, span_count: int = 0)
         "costUsd": float(case.cost_usd) if case.cost_usd is not None else None,
         "errorClass": case.error_class,
         "errorMessage": case.error_message,
+        # v0.8.0 multi-turn: the session this case ran under and the
+        # transcript the engine drove. null on single-turn cases.
+        "sessionId": case.session_id,
+        "turns": case.turns,
         "startedAt": iso(case.started_at),
         "finishedAt": iso(case.finished_at),
         "scores": [
             {
                 "metric": score.metric,
+                "turnIndex": score.turn_index,
                 "version": score.metric_version,
                 "kind": score.kind,
                 "value": float(score.value) if score.value is not None else None,

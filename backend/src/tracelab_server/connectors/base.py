@@ -107,6 +107,13 @@ class ConnectorRequest:
     #: parsing the trace id out of the header.
     run_id: str | None = None
     case_id: str | None = None
+    #: v0.8.0 multi-turn: the conversation so far, oldest first, as
+    #: ``{"role": ..., "content": ...}`` dicts. None on a single-turn case —
+    #: connectors then behave exactly as they did before multi-turn existed.
+    messages: list[dict[str, Any]] | None = None
+    #: The conversation's session identifier, stable across its turns, for
+    #: targets that keep server-side conversation state keyed by session.
+    session_id: str | None = None
 
     def correlation_headers(self) -> dict[str, str]:
         """The headers that tie a call to the case that caused it.
@@ -123,6 +130,11 @@ class ConnectorRequest:
             headers["tracelab-run-id"] = self.run_id
         if self.case_id:
             headers["tracelab-case-id"] = self.case_id
+        if self.session_id:
+            # Multi-turn (v0.8.0): stable across the conversation's turns, for
+            # targets that keep server-side state keyed by session. Absent on
+            # single-turn requests, so legacy targets see the same headers.
+            headers["tracelab-session-id"] = self.session_id
         return headers
 
 

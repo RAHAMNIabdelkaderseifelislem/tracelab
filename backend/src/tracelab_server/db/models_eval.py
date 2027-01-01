@@ -500,7 +500,13 @@ class CaseScore(Base):
 
     __tablename__ = "case_scores"
     __table_args__ = (
-        UniqueConstraint("run_case_id", "metric", name="uq_case_scores_run_case_id_metric"),
+        # (run_case_id, metric, turn_index): NULL turn_index is the
+        # conversation-level row; per-turn rows (multi-turn, v0.8.0) sit
+        # beside it. SQL treats NULLs as distinct, so the DB does not enforce
+        # "one conversation row per metric" — the engine writes exactly one.
+        UniqueConstraint(
+            "run_case_id", "metric", "turn_index", name="uq_case_scores_run_case_id_metric"
+        ),
         Index("ix_case_scores_run_id_metric", "run_id", "metric"),
         CheckConstraint("kind IN ('deterministic','model_graded')", name="kind_valid"),
         CheckConstraint("value IS NULL OR (value >= 0 AND value <= 1)", name="value_in_range"),

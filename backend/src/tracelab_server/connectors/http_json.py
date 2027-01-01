@@ -56,6 +56,17 @@ RESPONSE_KEYS: Final = frozenset(
 METHODS: Final = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 
 
+def _last_user_text(messages: list[dict[str, Any]] | None) -> str | None:
+    """Content of the most recent user turn, for ``{{lastUser}}`` templates."""
+    if not messages:
+        return None
+    for message in reversed(messages):
+        if isinstance(message, dict) and message.get("role") == "user":
+            content = message.get("content")
+            return content if isinstance(content, str) else None
+    return None
+
+
 class HttpJsonConnector(Connector):
     kind = "http_json"
 
@@ -117,7 +128,16 @@ class HttpJsonConnector(Connector):
         validate_auth(config)
 
     def call(self, config: dict[str, Any], request: ConnectorRequest) -> ConnectorResult:
-        context = {"input": request.input, "expected": request.expected_output}
+        # Multi-turn context (v0.8.0): templates may reference {{messages}},
+        # {{sessionId}} or {{lastUser}} alongside the legacy {{input}}.
+        last_user = _last_user_text(request.messages)
+        context = {
+            "input": request.input,
+            "expected": request.expected_output,
+            "messages": request.messages,
+            "sessionId": request.session_id,
+            "lastUser": last_user,
+        }
         url = render(require_str(config, "url"), context)
         method = str(config.get("method", "POST")).upper()
         headers: dict[str, str] = {
@@ -140,6 +160,13 @@ class HttpJsonConnector(Connector):
                 if isinstance(rendered, str)
                 else json.dumps(rendered).encode("utf-8")
             )
+        elif request.messages is not None:
+            # Multi-turn with no explicit body template: send the whole
+            # conversation plus its session id — the shape every chat-style
+            # target already understands.
+            content = json.dumps(
+                {"messages": request.messages, "sessionId": request.session_id}
+            ).encode("utf-8")
 
         with _Timer() as timer:
             response, _final_url = http_request(

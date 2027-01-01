@@ -64,7 +64,9 @@ def sibling_totals(session: Session, run_id: str) -> SiblingTotals:
     """Per-metric pass/measure counts over every case score in the run."""
     totals: dict[str, list[int]] = {}
     rows = session.execute(
-        select(CaseScore.metric, CaseScore.passed).where(CaseScore.run_id == run_id)
+        select(CaseScore.metric, CaseScore.passed).where(
+            CaseScore.run_id == run_id, CaseScore.turn_index.is_(None)
+        )
     ).all()
     for metric, passed in rows:
         if passed is None:

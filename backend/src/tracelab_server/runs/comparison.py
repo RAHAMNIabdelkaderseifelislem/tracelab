@@ -181,7 +181,15 @@ def _run_facts(
     cases = list(
         session.scalars(select(RunCase).where(RunCase.run_id == run_id).order_by(RunCase.line_no))
     )
-    scores = list(session.scalars(select(CaseScore).where(CaseScore.run_id == run_id)))
+    # Conversation-level rows only: transitions and gate drops are defined
+    # over cases, and per-turn rows would double-count a multi-turn case.
+    scores = list(
+        session.scalars(
+            select(CaseScore).where(
+                CaseScore.run_id == run_id, CaseScore.turn_index.is_(None)
+            )
+        )
+    )
     by_case: dict[str, list[CaseScore]] = {}
     for score in scores:
         by_case.setdefault(score.run_case_id, []).append(score)
