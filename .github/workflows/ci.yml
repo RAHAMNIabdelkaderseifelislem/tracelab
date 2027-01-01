@@ -119,6 +119,15 @@ jobs:
       - name: Benchmark corpus freeze (hash-pin)
         run: python tools/benchmark/run_benchmark.py --verify-only
 
+      # Model mode through the stub transport (#36): exercises the judge
+      # plumbing a live model would use, on the faults rules historically
+      # missed. Asserts the model block is emitted, not accuracy numbers.
+      - name: Benchmark stub-transport smoke (#36)
+        run: |
+          mkdir -p .ci/bench
+          python tools/benchmark/run_benchmark.py --faults none,bad_tool_args,drop_tool,tool_error --judge-stub --out-dir .ci/bench
+          python -c "import json; d=json.load(open('.ci/bench/v0.7.0-results.json')); assert d['meta']['judge_stub'] and d['results']['model_available'], d['meta']"
+
   python-postgres:
     name: python (postgres)
     runs-on: ubuntu-latest

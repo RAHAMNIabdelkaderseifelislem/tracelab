@@ -10,10 +10,12 @@ scores it against the frozen corpus in ``corpus.py``. Writes
 ``v0.7.0-results.json`` (full records) and ``v0.7.0-results.md`` (the
 published summary) to ``docs/benchmarks/``.
 
-Model modes are measured only when a judge is configured:
+Model modes are measured when a judge is configured:
 ``TRACELAB_BENCH_JUDGE='{"provider": ..., "model": ..., "apiKeyEnv": ...}'``
-(a JudgeConfig wire object). Without it, model/both are recorded as
-unavailable — never faked.
+(a JudgeConfig wire object), or through the stub transport with
+``--judge-stub`` (a heuristic stand-in that exercises the plumbing; its
+numbers are never model accuracy). Without either, model/both are
+recorded as unavailable — never faked.
 """
 
 from __future__ import annotations
@@ -121,6 +123,142 @@ class Sink:
         self._server.server_close()
 
 
+# --- stub judge transport (#36) ---------------------------------------------
+#
+# `--judge-stub` serves a canned OpenAI-compatible chat endpoint whose reply
+# comes from a tiny documented heuristic over the attributor prompt (failed
+# metrics, error class, span lines). It exists so CI can exercise the whole
+# model-mode path — transport, reply parsing, citation validation,
+# aggregation — without a model credential. The numbers it produces measure
+# plumbing, NOT model accuracy; the results doc says so wherever they appear.
+
+
+def _stub_finding(prompt: str) -> list[dict[str, Any]]:
+    """One heuristic finding from the attributor prompt, or [] (plumbing only)."""
+    det_kinds = set(re.findall(r"^- ([a-z_]+) \(", prompt, flags=re.MULTILINE))
+    spans: list[list[str]] = []
+    for line in prompt.splitlines():
+        match = re.match(r"- (\S+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \| (\w+) \|", line)
+        if match:
+            spans.append([part.strip() for part in match.groups()])
+    if not spans:
+        return []
+
+    def pick(kind: str, span_id: str) -> list[dict[str, Any]]:
+        if kind in det_kinds:
+            return []
+        return [
+            {
+                "kind": kind,
+                "confidence": "low",
+                "summary": "stub transport heuristic (plumbing stand-in, not a model)",
+                "spanIds": [span_id],
+                "suggestedCheck": "see the deterministic finding",
+            }
+        ]
+
+    def last_of(type_: str) -> str | None:
+        ids = [span[0] for span in spans if span[2] == type_]
+        return ids[-1] if ids else None
+
+    failed = prompt.split("failed scores:")[-1].split("spans (")[0]
+    error_match = re.search(r"^error class: (\S+)$", prompt, flags=re.MULTILINE)
+    error_class = error_match.group(1) if error_match else "(none)"
+
+    for span_id, _name, type_, _component, status in spans:
+        if type_ == "tool" and status == "error":
+            return pick("tool_exception", span_id)
+    if "tools.expected" in failed and (agent := last_of("agent") or spans[-1][0]):
+        return pick("missing_tool_call", agent)
+    if "tools.arguments" in failed and (tool := last_of("tool") or spans[-1][0]):
+        return pick("bad_tool_arguments", tool)
+    if ("tools.selection" in failed or "tools.redundant" in failed) and (
+        tool := last_of("tool") or spans[-1][0]
+    ):
+        return pick("unexpected_tool_call", tool)
+    if "trajectory.loops" in failed and (agent := last_of("agent") or spans[-1][0]):
+        return pick("loop", agent)
+    if "retrieval." in failed:
+        retriever = next(
+            (s[0] for s in spans if "retriev" in s[1] or "retriev" in s[3]), spans[0][0]
+        )
+        return pick("retrieval_miss", retriever)
+    class_to_kind = {
+        "timeout": "timeout",
+        "rate_limited": "rate_limited",
+        "auth_failed": "auth_failed",
+        "server_error": "server_error",
+        "invalid_json": "invalid_json",
+        "empty_response": "empty_response",
+        "transport_error": "transport_error",
+        "guardrail": "guardrail_block",
+        "client_rejected": "client_rejected",
+    }
+    if error_class in class_to_kind:
+        return pick(class_to_kind[error_class], spans[0][0])
+    return []
+
+
+class _StubJudgeHandler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        length = int(self.headers.get("content-length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        try:
+            body = json.loads(raw or b"{}")
+            prompt = "\n".join(
+                str(message.get("content", ""))
+                for message in body.get("messages") or []
+                if isinstance(message, dict)
+            )
+        except ValueError:
+            prompt = ""
+        reply = json.dumps({"findings": _stub_finding(prompt)})
+        payload = json.dumps(
+            {
+                "id": "chatcmpl-stub",
+                "object": "chat.completion",
+                "model": "stub-transport",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": reply},
+                        "finish_reason": "stop",
+                    }
+                ],
+            }
+        ).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *args: Any) -> None:  # quiet
+        pass
+
+
+class StubJudge:
+    """The stub chat-completions endpoint on an ephemeral localhost port."""
+
+    def __init__(self) -> None:
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _StubJudgeHandler)
+        self.port = self._server.server_address[1]
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def config(self) -> dict[str, Any]:
+        return {
+            "provider": "openai",
+            "model": "stub-transport",
+            "baseUrl": f"http://127.0.0.1:{self.port}/v1",
+            "apiKeyEnv": "TRACELAB_BENCH_STUB_API_KEY",
+        }
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
 class Demo:
     """The demo agent as a subprocess, fault-switchable over HTTP."""
 
@@ -197,6 +335,12 @@ def main() -> int:
         action="store_true",
         help="rewrite the freeze manifest for the corpus as-is, then exit (#39)",
     )
+    parser.add_argument(
+        "--judge-stub",
+        action="store_true",
+        help="measure model mode through the stub transport instead of a live "
+        "model (plumbing only, never accuracy; #36)",
+    )
     args = parser.parse_args()
 
     if args.refreeze_corpus:
@@ -221,6 +365,14 @@ def main() -> int:
             judge = json.loads(judge_raw)
         except ValueError as exc:
             raise SystemExit(f"TRACELAB_BENCH_JUDGE is not valid JSON: {exc}") from exc
+
+    stub_judge: StubJudge | None = None
+    if args.judge_stub:
+        if judge is not None:
+            raise SystemExit("--judge-stub and TRACELAB_BENCH_JUDGE are mutually exclusive")
+        stub_judge = StubJudge()
+        os.environ["TRACELAB_BENCH_STUB_API_KEY"] = "stub"
+        judge = stub_judge.config()
 
     selected = (
         [f.strip() for f in args.faults.split(",") if f.strip()]
@@ -371,12 +523,25 @@ def main() -> int:
                     ranked_model: list[list[Any]] | None = None
                     ranked_both: list[list[Any]] | None = None
                     if judge is not None:
-                        model_diag = call(
-                            "post",
+                        # A passing case has nothing to attribute: the diagnose
+                        # endpoint answers 409 case_passing, which for model
+                        # mode simply means "no model findings" (#36).
+                        diag_response = client.post(
                             f"/v1/runs/{run_id}/cases/{case['id']}/diagnose",
+                            headers=auth,
                             json={"judge": judge},
                         )
-                        ranked_model = _ranked(model_diag.get("modelFindings") or [])
+                        if diag_response.status_code == 409 and (
+                            diag_response.json().get("error") == "case_passing"
+                        ):
+                            ranked_model = []
+                        elif diag_response.status_code >= 400:
+                            raise SystemExit(
+                                f"POST diagnose -> {diag_response.status_code}: "
+                                f"{diag_response.text[:400]}"
+                            )
+                        else:
+                            ranked_model = _ranked(diag_response.json().get("modelFindings") or [])
                         ranked_both = ranked_rules + ranked_model
                     if expectation.affected == "observed":
                         role = "affected" if case.get("errorClass") == "server_error" else "control"
@@ -402,6 +567,8 @@ def main() -> int:
     finally:
         demo.close()
         sink.close()
+        if stub_judge is not None:
+            stub_judge.close()
 
     results = scoring.aggregate(records)
     try:
@@ -414,6 +581,7 @@ def main() -> int:
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_sha": git_sha or "unknown",
         "judge_configured": judge is not None,
+        "judge_stub": stub_judge is not None,
         "corpus_sha256": freeze.corpus_hashes(ROOT),
         "faults_run": selected,
     }
