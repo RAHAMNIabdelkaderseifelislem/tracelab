@@ -1,0 +1,1214 @@
+{
+ "description": "DISCLOSED SYNTHETIC reference corpus for scripts/check_calibration.py. These are NOT human labels and must never be quoted as calibration evidence for a real judge. The corpus exists to prove the CI mechanism (load pairs -> Cohen's kappa -> threshold -> exit code) on data whose agreement level is known by construction. Real calibration comes from operator labels via the calibration API (evaluation/calibration.py).",
+ "generatedWith": {
+  "seed": 20270101,
+  "n": 240,
+  "humanPassRate": 0.5,
+  "judgeDisagreementRate": 0.12,
+  "expectedKappa": 0.76,
+  "measuredKappa": 0.7418,
+  "measuredAgreement": 0.8708
+ },
+ "pairs": [
+  {
+   "case": "ref-000",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-001",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-002",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-003",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-004",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-005",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-006",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-007",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-008",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-009",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-010",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-011",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-012",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-013",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-014",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-015",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-016",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-017",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-018",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-019",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-020",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-021",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-022",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-023",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-024",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-025",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-026",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-027",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-028",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-029",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-030",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-031",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-032",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-033",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-034",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-035",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-036",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-037",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-038",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-039",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-040",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-041",
+   "humanPassed": false,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-042",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-043",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-044",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-045",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-046",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-047",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-048",
+   "humanPassed": false,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-049",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-050",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-051",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-052",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-053",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-054",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-055",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-056",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-057",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-058",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-059",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-060",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-061",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-062",
+   "humanPassed": false,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-063",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-064",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-065",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-066",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-067",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-068",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-069",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-070",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-071",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-072",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-073",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-074",
+   "humanPassed": false,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-075",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-076",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-077",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-078",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-079",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-080",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-081",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-082",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-083",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-084",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-085",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-086",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-087",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-088",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-089",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-090",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-091",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-092",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-093",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-094",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-095",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-096",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-097",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-098",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-099",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-100",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-101",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-102",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-103",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-104",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-105",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-106",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-107",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-108",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-109",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-110",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-111",
+   "humanPassed": false,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-112",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-113",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-114",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-115",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-116",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-117",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-118",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-119",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-120",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-121",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-122",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-123",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-124",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-125",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-126",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-127",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-128",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-129",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-130",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-131",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-132",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-133",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-134",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-135",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-136",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-137",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-138",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-139",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-140",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-141",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-142",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-143",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-144",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-145",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-146",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-147",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-148",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-149",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-150",
+   "humanPassed": false,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-151",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-152",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-153",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-154",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-155",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-156",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-157",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-158",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-159",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-160",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-161",
+   "humanPassed": false,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-162",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-163",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-164",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-165",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-166",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-167",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-168",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-169",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-170",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-171",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-172",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-173",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-174",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-175",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-176",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-177",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-178",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-179",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-180",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-181",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-182",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-183",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-184",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-185",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-186",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-187",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-188",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-189",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-190",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-191",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-192",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-193",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-194",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-195",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-196",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-197",
+   "humanPassed": false,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-198",
+   "humanPassed": false,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-199",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-200",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-201",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-202",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-203",
+   "humanPassed": false,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-204",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-205",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-206",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-207",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-208",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-209",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-210",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-211",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-212",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-213",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-214",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-215",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-216",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-217",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-218",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-219",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-220",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-221",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-222",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-223",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-224",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-225",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-226",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-227",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-228",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-229",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-230",
+   "humanPassed": true,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-231",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-232",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-233",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-234",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-235",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-236",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-237",
+   "humanPassed": true,
+   "judgePassed": true
+  },
+  {
+   "case": "ref-238",
+   "humanPassed": false,
+   "judgePassed": false
+  },
+  {
+   "case": "ref-239",
+   "humanPassed": true,
+   "judgePassed": false
+  }
+ ]
+}
