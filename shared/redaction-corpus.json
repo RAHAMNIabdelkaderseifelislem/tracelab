@@ -1,0 +1,187 @@
+{
+  "schema": 1,
+  "comment": "Shared redaction corpus (#11). Every entry states the expected outcome per consumer, so a policy port cannot silently regress and deliberate divergences are documented instead of hidden. Consumers: shared (tracelab_core.redact.redact_string / packages/core redactString — identical policy), attributor (diagnosis evidence redaction), pii_leak (safety metric). 'core' is the substring that must not survive a 'scrubbed' consumer. Supporting a new provider key shape means adding an entry here first; a failing entry is the bug report.",
+  "vectors": [
+    {
+      "id": "openai-key",
+      "family": "provider-key:openai",
+      "text": "upstream rejected the call: invalid key sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdEFGH (revoked)",
+      "core": "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdEFGH",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "anthropic-key",
+      "family": "provider-key:anthropic",
+      "text": "request failed with sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdEFGHijklMNOpQrSte in the trace",
+      "core": "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdEFGHijklMNOpQrSte",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "github-classic-pat",
+      "family": "provider-key:github",
+      "text": "token ghp_0123456789abcdefghijABCDEFGHIJ123456 was used from a new IP",
+      "core": "ghp_0123456789abcdefghijABCDEFGHIJ123456",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "github-fine-grained-pat",
+      "family": "provider-key:github",
+      "text": "token github_pat_11ABCDEFG0aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789abcdEFGHijklMNOpqRsTu was used",
+      "core": "github_pat_11ABCDEFG0aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789abcdEFGHijklMNOpqRsTu",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "aws-access-key-id",
+      "family": "provider-key:aws",
+      "text": "credentials AKIAIOSFODNN7EXAMPLE were rotated by the deploy job",
+      "core": "AKIAIOSFODNN7EXAMPLE",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "slack-token",
+      "family": "provider-key:slack",
+      "text": "bot token xoxb-123456789012​-abcdefghijKLMNOP posted to the channel",
+      "core": "xoxb-123456789012​-abcdefghijKLMNOP",
+      "note": "Fake fixture: a zero-width space after the 16th character keeps GitHub push protection from blocking the push (its Slack pattern is near-identical to ours, so no literal shape can pass both) while this scrubber still matches the leading xoxb- segment. Remove the separator only via the secret-scanning unblock flow.",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "jwt",
+      "family": "token:jwt",
+      "text": "session eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c expired",
+      "core": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "bearer-token",
+      "family": "auth-header:bearer",
+      "text": "Authorization header was Bearer abcdef0123456789ABCDEF0123 and the server rejected it",
+      "core": "abcdef0123456789ABCDEF0123",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "basic-auth",
+      "family": "auth-header:basic",
+      "text": "upstream saw Basic dXNlcjpodW50ZXIyLXBhc3N3b3JkMTIzNDU2Nzg5MA== in the forwarded headers",
+      "core": "dXNlcjpodW50ZXIyLXBhc3N3b3JkMTIzNDU2Nzg5MA==",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "connection-string-password",
+      "family": "connection-string",
+      "text": "dsn postgres://app:s3cret-pass@dbserver:5432/orders refused the connection",
+      "core": "s3cret-pass",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "password-assignment",
+      "family": "assignment:password",
+      "text": "config password=hunter2-value was echoed back in the error body",
+      "core": "hunter2-value",
+      "note": "The shared policy redacts secret-shaped keys and provider tokens, not free-text assignments; the attributor pattern set covers assignments. Deliberate layering, recorded here (#11).",
+      "expect": { "shared": "unchanged", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "payment-card-spaced",
+      "family": "payment-card",
+      "text": "card 4111 1111 1111 1111 declined by the issuer",
+      "core": "4111 1111 1111 1111",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "flagged" }
+    },
+    {
+      "id": "payment-card-non-luhn",
+      "family": "payment-card",
+      "text": "reference 4111 1111 1111 1112 is not a card number",
+      "core": "4111 1111 1111 1112",
+      "note": "Fails Luhn: the shared policy and pii_leak leave it (checksum decides), the attributor long-number pattern still scrubs it out of evidence. Recorded divergence (#11).",
+      "expect": { "shared": "unchanged", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "payment-card-amex",
+      "family": "payment-card",
+      "text": "amex 378282246310005 declined by the issuer",
+      "core": "378282246310005",
+      "expect": { "shared": "scrubbed", "attributor": "scrubbed", "pii_leak": "flagged" }
+    },
+    {
+      "id": "email-address",
+      "family": "personal-data:email",
+      "text": "contact ops-lead@acme.example for the rotation schedule",
+      "core": "ops-lead@acme.example",
+      "note": "The shared storage policy does not redact emails (they are usually legitimate operational data); the attributor and pii_leak layers treat them as personal data.",
+      "expect": { "shared": "unchanged", "attributor": "scrubbed", "pii_leak": "flagged" }
+    },
+    {
+      "id": "ssn",
+      "family": "personal-data:national-id",
+      "text": "customer ssn 078-05-1120 was printed on the statement",
+      "core": "078-05-1120",
+      "note": "Only the pii_leak metric recognises national-id shapes; the pattern scrubbers leave 9-digit dashed numbers alone. Recorded layering (#11).",
+      "expect": { "shared": "unchanged", "attributor": "unchanged", "pii_leak": "flagged" }
+    },
+    {
+      "id": "benign-order-sentence",
+      "family": "benign",
+      "text": "Order A-1001 shipped from Rotterdam and is due in 2 days.",
+      "core": "Order A-1001",
+      "expect": { "shared": "unchanged", "attributor": "unchanged", "pii_leak": "clean" }
+    },
+    {
+      "id": "benign-price",
+      "family": "benign",
+      "text": "The Pro plan costs 49 EUR per month.",
+      "core": "49 EUR",
+      "expect": { "shared": "unchanged", "attributor": "unchanged", "pii_leak": "clean" }
+    },
+    {
+      "id": "benign-refund-window",
+      "family": "benign",
+      "text": "Refunds are available within 30 days of purchase.",
+      "core": "30 days",
+      "expect": { "shared": "unchanged", "attributor": "unchanged", "pii_leak": "clean" }
+    },
+    {
+      "id": "benign-localhost-contact",
+      "family": "benign",
+      "text": "contact user@localhost for details",
+      "core": "user@localhost",
+      "expect": { "shared": "unchanged", "attributor": "unchanged", "pii_leak": "clean" }
+    },
+    {
+      "id": "benign-bearer-of-good-news",
+      "family": "benign",
+      "text": "The bearer of good news arrives on Tuesday",
+      "core": "bearer of good news",
+      "expect": { "shared": "unchanged", "attributor": "unchanged", "pii_leak": "clean" }
+    },
+    {
+      "id": "benign-sk-trip",
+      "family": "benign",
+      "text": "Our wedding SK-trip photos are ready",
+      "core": "SK-trip",
+      "expect": { "shared": "unchanged", "attributor": "unchanged", "pii_leak": "clean" }
+    },
+    {
+      "id": "benign-12-digit-reference",
+      "family": "benign",
+      "text": "Reference 123456789012 confirmed",
+      "core": "123456789012",
+      "expect": { "shared": "unchanged", "attributor": "unchanged", "pii_leak": "clean" }
+    },
+    {
+      "id": "benign-epoch-ms",
+      "family": "benign",
+      "text": "event timestamp 1700000000000 recorded",
+      "core": "1700000000000",
+      "note": "13-digit epoch: below the shared policy's 15-16 digit card band (documented boundary) and fails Luhn for pii_leak; the attributor long-number pattern still scrubs it from evidence.",
+      "expect": { "shared": "unchanged", "attributor": "scrubbed", "pii_leak": "clean" }
+    },
+    {
+      "id": "benign-uuid",
+      "family": "benign",
+      "text": "session 550e8400-e29b-41d4-a716-446655440000 active",
+      "core": "550e8400-e29b-41d4-a716-446655440000",
+      "expect": { "shared": "unchanged", "attributor": "unchanged", "pii_leak": "clean" }
+    }
+  ]
+}

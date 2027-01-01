@@ -67,6 +67,16 @@ _SUMMARY_LIMIT = 300
 
 _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"), "[redacted-secret]"),
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}"), "[redacted-secret]"),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{10,}"), "[redacted-secret]"),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"), "[redacted-secret]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[redacted-secret]"),
+    (
+        re.compile(
+            r"(?i)\b((?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^/\s:@]+:)[^@\s]+(?=@)"
+        ),
+        r"\1[redacted]",
+    ),
     (
         re.compile(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{2,}\b"),
         "[redacted-token]",
