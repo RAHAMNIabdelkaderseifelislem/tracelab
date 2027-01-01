@@ -20,17 +20,15 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-sys.path.insert(
-    0, str(Path(__file__).resolve().parents[3] / "tools" / "benchmark")
-)
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "benchmark"))
 
-import corpus  # noqa: E402
-import scoring  # noqa: E402
+import corpus
+import scoring
 
-from tests.integration.test_demo_agent_example import DemoServer, _dataset, _target  # noqa: E402
-from tests.integration.test_diagnosis_demo import METRICS, _replay_spans, _wait  # noqa: E402
-from tests.server_helpers import LocalServer, json_reply  # noqa: E402
-from tracelab_server.config import reset_settings_cache  # noqa: E402
+from tests.integration.test_demo_agent_example import DemoServer, _dataset, _target
+from tests.integration.test_diagnosis_demo import METRICS, _replay_spans, _wait
+from tests.server_helpers import LocalServer, json_reply
+from tracelab_server.config import reset_settings_cache
 
 _GOLDEN_INPUTS = [
     "How long do refunds take?",
@@ -104,9 +102,7 @@ def _measure(harness: Any, fault: str) -> list[dict[str, Any]]:
     records = []
     for idx, text in enumerate(_GOLDEN_INPUTS):
         case = by_input[text]
-        diag = client.get(
-            f"/v1/runs/{run_id}/cases/{case['id']}/diagnosis", headers=auth
-        ).json()
+        diag = client.get(f"/v1/runs/{run_id}/cases/{case['id']}/diagnosis", headers=auth).json()
         ranked = [
             [f["kind"], (f["suspects"][0]["component"] if f.get("suspects") else None)]
             for f in diag.get("findings") or []

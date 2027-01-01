@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from corpus import FAULTS, MODES, MODE_BOTH, MODE_MODEL, MODE_RULES
+from corpus import FAULTS, MODE_MODEL, MODE_RULES, MODES
 
 
 def _hits(
@@ -85,7 +85,11 @@ def aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
                 "expected_kind": expectation.kind,
                 "expected_component": expectation.component,
                 "modes": {
-                    mode: {"tune": _empty_bucket(), "heldout": _empty_bucket(), "all": _empty_bucket()}
+                    mode: {
+                        "tune": _empty_bucket(),
+                        "heldout": _empty_bucket(),
+                        "all": _empty_bucket(),
+                    }
                     for mode in MODES
                 },
                 "false_positives": {mode: {"tune": 0, "heldout": 0, "all": 0} for mode in MODES},
@@ -138,7 +142,8 @@ def aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
                 modes_out[mode] = "unavailable"
             else:
                 modes_out[mode] = {
-                    scope: _finish(row["modes"][mode][scope]) for scope in ("tune", "heldout", "all")
+                    scope: _finish(row["modes"][mode][scope])
+                    for scope in ("tune", "heldout", "all")
                 }
         faults_out[fault] = {
             "expected_kind": row["expected_kind"],
@@ -190,7 +195,8 @@ def render_markdown(results: dict[str, Any], meta: dict[str, Any]) -> str:
         "",
         "## Per fault (rules mode; held-out / tune)",
         "",
-        "| fault | expected kind | expected component | n (held/tune) | top-1 kind | top-3 kind | top-1 comp | control FPs (rules) |",
+        "| fault | expected kind | expected component | n (held/tune) "
+        "| top-1 kind | top-3 kind | top-1 comp | control FPs (rules) |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for fault in sorted(results["faults"], key=lambda f: (f != "none", f)):
@@ -198,15 +204,17 @@ def render_markdown(results: dict[str, Any], meta: dict[str, Any]) -> str:
         rules = row["modes"][MODE_RULES]
         if row["expected_kind"] is None:
             lines.append(
-                f"| {fault} | — (control) | — | 0/0 | — | — | — | {row['false_positives_rules']['all']} |"
+                f"| {fault} | — (control) | — | 0/0 | — | — | — "
+                f"| {row['false_positives_rules']['all']} |"
             )
             continue
+        heldout, tune = rules["heldout"], rules["tune"]
         lines.append(
             f"| {fault} | {row['expected_kind']} | {row['expected_component'] or 'kind only'} "
-            f"| {rules['heldout']['n']}/{rules['tune']['n']} "
-            f"| {_pct(rules['heldout']['top1_kind'])} / {_pct(rules['tune']['top1_kind'])} "
-            f"| {_pct(rules['heldout']['top3_kind'])} / {_pct(rules['tune']['top3_kind'])} "
-            f"| {_pct(rules['heldout']['top1_component'])} / {_pct(rules['tune']['top1_component'])} "
+            f"| {heldout['n']}/{tune['n']} "
+            f"| {_pct(heldout['top1_kind'])} / {_pct(tune['top1_kind'])} "
+            f"| {_pct(heldout['top3_kind'])} / {_pct(tune['top3_kind'])} "
+            f"| {_pct(heldout['top1_component'])} / {_pct(tune['top1_component'])} "
             f"| {row['false_positives_rules']['all']} |"
         )
     lines += [

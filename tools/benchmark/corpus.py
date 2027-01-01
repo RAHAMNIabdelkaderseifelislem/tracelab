@@ -90,7 +90,7 @@ FAULTS: dict[str, FaultExpectation] = {
 }
 
 #: Faults in benchmark run order: control first, then alphabetical.
-FAULT_ORDER: tuple[str, ...] = ("none",) + tuple(sorted(f for f in FAULTS if f != "none"))
+FAULT_ORDER: tuple[str, ...] = ("none", *sorted(f for f in FAULTS if f != "none"))
 
 MODE_RULES = "rules"
 MODE_MODEL = "model"

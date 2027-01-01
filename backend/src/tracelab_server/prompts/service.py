@@ -133,9 +133,7 @@ def delete_prompt(session: Session, *, org_id: str, project_id: str, prompt_id: 
 
 
 def _next_version(session: Session, model: Any, *where: Any) -> int:
-    current = session.scalar(
-        select(func.max(model.version)).where(*where)
-    )
+    current = session.scalar(select(func.max(model.version)).where(*where))
     return int(current or 0) + 1
 
 

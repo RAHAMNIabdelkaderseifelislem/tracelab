@@ -8,8 +8,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "benchmark"))
 
-import corpus  # noqa: E402
-import scoring  # noqa: E402
+import corpus
+import scoring
 
 EXPECTED_FAULTS = {
     "none",

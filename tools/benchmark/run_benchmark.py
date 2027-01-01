@@ -28,10 +28,10 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -60,8 +60,18 @@ METRICS = [
 
 DECLARED_COMPONENTS = [
     {"id": "router", "name": "Router", "kind": "agent", "description": "classifies the question"},
-    {"id": "retriever", "name": "Retriever", "kind": "retriever", "description": "reads policy docs"},
-    {"id": "order-agent", "name": "Order agent", "kind": "agent", "description": "calls lookup_order"},
+    {
+        "id": "retriever",
+        "name": "Retriever",
+        "kind": "retriever",
+        "description": "reads policy docs",
+    },
+    {
+        "id": "order-agent",
+        "name": "Order agent",
+        "kind": "agent",
+        "description": "calls lookup_order",
+    },
     {"id": "writer", "name": "Writer", "kind": "agent", "description": "composes the answer"},
 ]
 DECLARED_EDGES = [
@@ -73,9 +83,9 @@ DECLARED_EDGES = [
 
 
 class _SinkHandler(BaseHTTPRequestHandler):
-    batches: list[tuple[str, bytes]] = []
+    batches: ClassVar[list[tuple[str, bytes]]] = []
 
-    def do_POST(self) -> None:  # noqa: N802 - http.server naming
+    def do_POST(self) -> None:
         length = int(self.headers.get("content-length") or 0)
         body = self.rfile.read(length) if length else b""
         _SinkHandler.batches.append((self.headers.get("content-type", ""), body))
@@ -203,7 +213,6 @@ def main() -> int:
     os.environ["TRACELAB_BOOTSTRAP_API_KEY"] = ""
 
     from fastapi.testclient import TestClient
-
     from tracelab_server.api.app import create_app
     from tracelab_server.config import reset_settings_cache
     from tracelab_server.db.base import Base
@@ -236,7 +245,9 @@ def main() -> int:
             def call(method: str, path: str, **kw: Any) -> Any:
                 response = getattr(client, method)(path, headers=auth, **kw)
                 if response.status_code >= 400:
-                    raise SystemExit(f"{method.upper()} {path} -> {response.status_code}: {response.text[:400]}")
+                    raise SystemExit(
+                        f"{method.upper()} {path} -> {response.status_code}: {response.text[:400]}"
+                    )
                 return response.json()
 
             target = call(
@@ -319,7 +330,10 @@ def main() -> int:
                                 headers={**auth, "content-type": content_type},
                             )
                             if response.status_code != 200:
-                                raise SystemExit(f"span replay failed: {response.status_code} {response.text[:300]}")
+                                raise SystemExit(
+                                    f"span replay failed: {response.status_code} "
+                                    f"{response.text[:300]}"
+                                )
                 sink.clear()
 
                 by_input = {str(c["input"]): c for c in cases}
@@ -371,7 +385,7 @@ def main() -> int:
     except Exception:
         git_sha = "unknown"
     meta = {
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_sha": git_sha or "unknown",
         "judge_configured": judge is not None,
         "faults_run": selected,
