@@ -16,6 +16,7 @@ from tracelab_server.connectors.base import (
     ConnectorResult,
 )
 from tracelab_server.connectors.http_json import HttpJsonConnector
+from tracelab_server.connectors.mcp import McpConnector
 from tracelab_server.connectors.openai_chat import OpenAIChatConnector
 from tracelab_server.connectors.sse import SseStreamConnector
 
@@ -23,6 +24,7 @@ _CONNECTORS: tuple[Connector, ...] = (
     HttpJsonConnector(),
     OpenAIChatConnector(),
     SseStreamConnector(),
+    McpConnector(),
 )
 
 REGISTRY: dict[str, Connector] = {connector.kind: connector for connector in _CONNECTORS}
@@ -41,6 +43,10 @@ DESCRIPTIONS: dict[str, dict[str, str]] = {
     "sse_stream": {
         "label": "SSE stream",
         "summary": "Read a text/event-stream and concatenate or unwrap its events.",
+    },
+    "mcp": {
+        "label": "MCP tool server",
+        "summary": "tools/call over Streamable HTTP (JSON-RPC); name the tool, shape arguments.",
     },
 }
 

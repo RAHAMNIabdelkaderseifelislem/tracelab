@@ -86,7 +86,12 @@ class ConnectorError(Exception):
 
 #: Headers the run engine owns. A target config may not set them: overriding
 #: ``traceparent`` would break the only exact link between a case and its spans.
-CORRELATION_HEADERS: Final = ("traceparent", "tracelab-run-id", "tracelab-case-id")
+CORRELATION_HEADERS: Final = (
+    "traceparent",
+    "tracelab-run-id",
+    "tracelab-case-id",
+    "tracelab-session-id",
+)
 
 
 @dataclass
