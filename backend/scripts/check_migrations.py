@@ -64,6 +64,9 @@ EXPECTED_TABLES = {
     "audit_events",
     "retention_policies",
     "config_versions",
+    # v0.8.1 alert rules and webhook deliveries (#7).
+    "alert_rules",
+    "alert_deliveries",
 }
 
 

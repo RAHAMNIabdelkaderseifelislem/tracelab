@@ -74,6 +74,11 @@ EXPECTED_MINIMUMS: dict[tuple[str, str], str] = {
     ("PUT", "/v1/retention/policy"): "admin",
     ("POST", "/v1/retention/dry-run"): "annotator",
     ("POST", "/v1/retention/apply"): "admin",
+    ("POST", "/v1/alerts/rules"): "admin",
+    ("PUT", "/v1/alerts/rules/{rule_id}"): "admin",
+    ("DELETE", "/v1/alerts/rules/{rule_id}"): "admin",
+    ("POST", "/v1/alerts/rules/{rule_id}/test"): "admin",
+    ("POST", "/v1/alerts/evaluate"): "admin",
     ("POST", "/v1/adversarial/packs/{pack}/materialize"): "annotator",
 }
 

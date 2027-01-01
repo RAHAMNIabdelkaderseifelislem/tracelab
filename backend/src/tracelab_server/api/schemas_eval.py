@@ -333,6 +333,39 @@ class RetentionDryRun(WireModel):
     runs_days: int | None = Field(default=None, ge=1, le=36500)
 
 
+class AlertRuleCreate(WireModel):
+    """A threshold rule over a project window (v0.8.1, #7).
+
+    ``signingSecret`` is optional: omitted, the server generates one and
+    returns it exactly once in the create response. Either way it is
+    sealed at rest and never readable afterwards.
+    """
+
+    name: str = Field(min_length=1, max_length=128)
+    metric_kind: str = Field(min_length=1, max_length=16)
+    metric_name: str | None = Field(default=None, max_length=128)
+    comparator: str = Field(min_length=1, max_length=4)
+    threshold: float
+    window_minutes: int = Field(ge=1, le=43200)
+    webhook_url: str = Field(min_length=1, max_length=2048)
+    signing_secret: str | None = Field(default=None, min_length=8, max_length=512)
+    enabled: bool = True
+
+
+class AlertRuleUpdate(WireModel):
+    """Partial rule update; ``signingSecret`` present rotates the secret."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    metric_kind: str | None = Field(default=None, max_length=16)
+    metric_name: str | None = Field(default=None, max_length=128)
+    comparator: str | None = Field(default=None, max_length=4)
+    threshold: float | None = None
+    window_minutes: int | None = Field(default=None, ge=1, le=43200)
+    webhook_url: str | None = Field(default=None, max_length=2048)
+    signing_secret: str | None = Field(default=None, min_length=8, max_length=512)
+    enabled: bool | None = None
+
+
 class AdversarialAuthorize(WireModel):
     """The ownership confirmation adversarial packs demand (ADR-0032).
 

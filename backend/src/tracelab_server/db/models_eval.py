@@ -899,3 +899,103 @@ class Baseline(Base):
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
     created_at = timestamp_column(server_default=func.now(), nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# Alert rules and webhook deliveries (v0.8.1, #7)
+# ---------------------------------------------------------------------------
+
+
+class AlertRule(Base):
+    """A threshold rule over a project window, delivered as a signed webhook.
+
+    The signing secret is sealed at rest (AES-GCM via ``core.crypto``, bound
+    to this row's id) and never returned after creation; deliveries prove
+    authenticity with ``X-Tracelab-Signature: sha256=<hmac>`` over the exact
+    request bytes. One row per rule; firing history lives on deliveries, so
+    idempotency per window is a unique constraint, not a hope.
+    """
+
+    __tablename__ = "alert_rules"
+    __table_args__ = (
+        Index("ix_alert_rules_project_id", "project_id"),
+        CheckConstraint(
+            "metric_kind IN ('error_rate','p95_latency','spend','score_avg')",
+            name="metric_kind_valid",
+        ),
+        CheckConstraint("comparator IN ('gt','gte','lt','lte')", name="comparator_valid"),
+        CheckConstraint("window_minutes >= 1", name="window_positive"),
+        CheckConstraint(
+            "metric_kind != 'score_avg' OR metric_name IS NOT NULL",
+            name="score_avg_has_metric",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    metric_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    metric_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    comparator: Mapped[str] = mapped_column(String(4), nullable=False)
+    threshold: Mapped[float] = mapped_column(Numeric(14, 6), nullable=False)
+    window_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    webhook_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    secret_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    secret_nonce: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    secret_key_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_fired_at = timestamp_column(nullable=True)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+    updated_at = timestamp_column(server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    deliveries: Mapped[list[AlertDelivery]] = relationship(
+        back_populates="rule", cascade="all, delete-orphan"
+    )
+
+
+class AlertDelivery(Base):
+    """One webhook delivery attempt-set for one rule and window.
+
+    ``(rule_id, window_start, kind)`` is unique: evaluating a rule twice in
+    the same window cannot page twice (#7 acceptance). ``kind='test'`` rows
+    are operator test-fires and never consume the window's alert slot.
+    """
+
+    __tablename__ = "alert_deliveries"
+    __table_args__ = (
+        UniqueConstraint(
+            "rule_id", "window_start", "kind", name="uq_alert_deliveries_rule_window_kind"
+        ),
+        Index("ix_alert_deliveries_project_created", "project_id", "created_at"),
+        CheckConstraint("kind IN ('alert','test')", name="kind_valid"),
+        CheckConstraint("status IN ('delivered','failed')", name="status_valid"),
+        CheckConstraint("attempts >= 0", name="attempts_non_negative"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    rule_id: Mapped[str] = mapped_column(
+        ForeignKey("alert_rules.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    window_start = timestamp_column(nullable=False)
+    value: Mapped[float | None] = mapped_column(Numeric(14, 6), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JsonType, nullable=False, default=dict)
+    fired_at = timestamp_column(server_default=func.now(), nullable=False)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+
+    rule: Mapped[AlertRule] = relationship(back_populates="deliveries")
