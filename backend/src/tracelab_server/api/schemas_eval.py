@@ -245,6 +245,20 @@ class PromptAliasSet(WireModel):
     version: int = Field(ge=1)
 
 
+class PromptRenderRequest(WireModel):
+    """Render one prompt version with variables (v0.8.1, #38).
+
+    Exactly one of ``version`` / ``alias`` may pin the body; neither means
+    the latest version. ``{{name}}`` placeholders (dotted paths allowed)
+    are substituted from ``variables``; a placeholder with no value is a
+    ``409 missing_variable``, per API_DESIGN §20.
+    """
+
+    version: int | None = Field(default=None, ge=1)
+    alias: str | None = Field(default=None, max_length=128)
+    variables: dict[str, Any] = Field(default_factory=dict)
+
+
 class ConfigVersionCreate(WireModel):
     """Append a payload version to a named configuration (v0.7.0, M10)."""
 

@@ -974,9 +974,12 @@ As built (migration `0012`, roadmap M10): prompts are names, bodies
 are immutable version rows, aliases are movable pointers, and
 `(kind, name)` config streams version payloads. Consumers (judge,
 gate) interpret bodies and payloads; the registry only guarantees the
-bookkeeping. Deferred from the planned table: `POST
-/v1/prompts/{id}/render` (rendering stays consumer-side in 0.7.0) and
-content-hash dedup on versions (monotonic numbering instead). System
+bookkeeping. `POST /v1/prompts/{id}/render` shipped in v0.8.1 (#38) as a
+read-class endpoint: it pins a version directly, via alias, or latest,
+substitutes `{{variables}}` (dotted paths allowed), and returns
+`409 missing_variable` naming every unsupplied placeholder. Still
+deferred: content-hash dedup on versions (monotonic numbering instead).
+System
 prompts shipped in code (judge rubrics, diagnosis attribution) keep
 their code-level version constants — provenance on scores already
 records them; the registry mirrors operator prompts under change

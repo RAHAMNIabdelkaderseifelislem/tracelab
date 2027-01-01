@@ -56,6 +56,7 @@ EXPECTED_MINIMUMS: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/prompts/{prompt_id}"): "admin",
     ("POST", "/v1/prompts/{prompt_id}/versions"): "admin",
     ("PUT", "/v1/prompts/{prompt_id}/aliases/{alias}"): "admin",
+    ("POST", "/v1/prompts/{prompt_id}/render"): "viewer",
     ("POST", "/v1/configs"): "admin",
     ("POST", "/v1/metrics/versions"): "admin",
     ("POST", "/v1/auth/logout"): "viewer",
