@@ -31,12 +31,18 @@ const SECRET_KEY_PATTERNS: RegExp[] = [
  */
 const SECRET_VALUE_PATTERNS: RegExp[] = [
   /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g,
+  /\bgithub_pat_[A-Za-z0-9_]{10,}\b/g,
   /\bsk-[A-Za-z0-9_-]{16,}\b/g,
   /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
   /(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi,
   /(Basic\s+)[A-Za-z0-9+/=]{12,}/gi,
+  // Connection-string passwords: keep scheme/user readable, drop the
+  // password between ":" and "@" (#11 corpus, mirrors redact.py). Explicit
+  // scheme alternation + bounded password: optional-group nesting with an
+  // unbounded tail was flagged as a ReDoS shape (CodeQL js/redos).
+  /((?:postgresql|postgres|mongodb\+srv|mongodb|mysql|redis|amqp):\/\/[^/\s:@]+:)[^@\s]{1,64}(?=@)/gi,
 ];
 
 /**

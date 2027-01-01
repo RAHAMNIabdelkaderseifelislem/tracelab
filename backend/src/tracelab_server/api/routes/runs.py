@@ -24,7 +24,7 @@ from sqlalchemy import select
 
 from tracelab_server.api.deps import Auth, DbSession
 from tracelab_server.api.schemas_eval import HumanLabelRequest, MetricPublishRequest, RunCreate
-from tracelab_server.db.models import RunCase
+from tracelab_server.db.models import DatasetItem, RunCase
 from tracelab_server.evaluation import calibration, catalog
 from tracelab_server.evaluation import metrics as metrics_module
 from tracelab_server.evaluation import service as scoring
@@ -153,10 +153,26 @@ def list_cases(
     # One grouped query for the whole page rather than one per case: the span
     # count is what turns a case from "the reply said so" into "here is the trace".
     counts = evidence.case_span_counts(session, cases)
+    # Dataset tags ride along for the annotation queue's tag filter (#9):
+    # one batched read for the page, keyed by the items these cases ran.
+    item_ids = {case.dataset_item_id for case in cases if case.dataset_item_id}
+    tags_by_item: dict[str, list[str]] = {}
+    if item_ids:
+        for item_id, tags in session.execute(
+            select(DatasetItem.id, DatasetItem.tags).where(DatasetItem.id.in_(item_ids))
+        ).all():
+            tags_by_item[item_id] = list(tags or [])
     items = []
     for case in cases:
         scores = list(case.scores) if case.scores is not None else []
-        items.append(scoring.case_to_wire(case, scores, span_count=counts.get(case.id, 0)))
+        items.append(
+            scoring.case_to_wire(
+                case,
+                scores,
+                span_count=counts.get(case.id, 0),
+                tags=tags_by_item.get(case.dataset_item_id or "", []),
+            )
+        )
     return {
         "items": items,
         "total": run.total_cases,

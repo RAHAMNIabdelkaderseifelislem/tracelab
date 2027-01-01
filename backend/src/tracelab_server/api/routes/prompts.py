@@ -16,6 +16,7 @@ from tracelab_server.api.schemas_eval import (
     ConfigVersionCreate,
     PromptAliasSet,
     PromptCreate,
+    PromptRenderRequest,
     PromptVersionCreate,
 )
 from tracelab_server.prompts import service
@@ -144,6 +145,26 @@ def resolve_prompt_alias(
         alias=alias,
     )
     return {**service.version_to_wire(target), "alias": alias}
+
+
+@router.post("/v1/prompts/{prompt_id}/render")
+def render_prompt(
+    prompt_id: str, payload: PromptRenderRequest, session: DbSession, auth: Auth
+) -> dict[str, Any]:
+    """Render a pinned prompt body with variables (v0.8.1, #38).
+
+    A read-class POST (API_DESIGN §20): any authenticated role may render,
+    which is why the role guard classifies it as ``viewer``.
+    """
+    return service.render_prompt(
+        session,
+        org_id=auth.org_id,
+        project_id=auth.project_id,
+        prompt_id=prompt_id,
+        version=payload.version,
+        alias=payload.alias,
+        variables=payload.variables,
+    )
 
 
 # --- config versions -------------------------------------------------------

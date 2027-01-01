@@ -38,12 +38,23 @@ _SECRET_KEY_PATTERNS: Final = [
 #: ``Bearer abc123...`` becomes ``Bearer [REDACTED]``.
 _SECRET_VALUE_PATTERNS: Final = [
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{10,}\b"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"),
     re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
     re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}", re.IGNORECASE),
     re.compile(r"(Basic\s+)[A-Za-z0-9+/=]{12,}", re.IGNORECASE),
+    # Connection-string passwords: the scheme/user prefix stays readable,
+    # only the password between ":" and "@" goes (#11 corpus). The scheme
+    # alternation is explicit and the password bounded: optional-group
+    # nesting plus an unbounded tail is a ReDoS shape on crafted input
+    # (CodeQL js/redos), and a password longer than the bound is missed
+    # deliberately rather than matched slowly.
+    re.compile(
+        r"((?:postgresql|postgres|mongodb\+srv|mongodb|mysql|redis|amqp)://[^/\s:@]+:)[^@\s]{1,64}(?=@)",
+        re.IGNORECASE,
+    ),
 ]
 
 #: Payment-card numbers. A regex cannot check the Luhn digit, so the pattern

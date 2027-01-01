@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tracelab-server"
-version = "0.3.0"
+version = "0.8.1"
 description = "TraceLab API and worker: tenancy, ingestion, query, targets and evaluation runs"
 requires-python = ">=3.11"
 license = { text = "MIT" }

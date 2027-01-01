@@ -56,6 +56,9 @@ PREFIXES: Final = frozenset(
         "ses",
         "aud",
         "ret",
+        # v0.8.1 alert rules and their webhook deliveries.
+        "alr",
+        "ald",
     }
 )
 

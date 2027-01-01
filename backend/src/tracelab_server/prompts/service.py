@@ -10,6 +10,8 @@ monotone version numbers, atomic alias moves.
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime
 from typing import Any
 
@@ -17,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from tracelab_core.ids import new_id
 
-from tracelab_server.core.errors import conflict, not_found
+from tracelab_server.core.errors import conflict, invalid_payload, missing_variable, not_found
 from tracelab_server.db.models import ConfigVersion, Prompt, PromptAlias, PromptVersion
 
 
@@ -241,6 +243,85 @@ def resolve_alias(
     if target is None:  # pragma: no cover - FK guarantees existence
         raise not_found(f"alias {alias!r} points at a missing version")
     return row, target
+
+
+# --- rendering (v0.8.1, #38) ------------------------------------------------
+
+_PLACEHOLDER_RE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\}\}")
+
+_MISSING: Any = object()
+
+
+def _lookup_variable(variables: dict[str, Any], dotted: str) -> Any:
+    """``user.profile.name`` → a nested value, or the ``_MISSING`` sentinel."""
+    current: Any = variables
+    for part in dotted.split("."):
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        elif isinstance(current, list) and part.isdigit() and int(part) < len(current):
+            current = current[int(part)]
+        else:
+            return _MISSING
+    return current
+
+
+def render_prompt(
+    session: Session,
+    *,
+    org_id: str,
+    project_id: str,
+    prompt_id: str,
+    version: int | None,
+    alias: str | None,
+    variables: dict[str, Any],
+) -> dict[str, Any]:
+    """Render a pinned prompt body with ``variables`` (API_DESIGN §20).
+
+    Exactly one of ``version`` / ``alias`` pins the body; with neither, the
+    latest version renders. ``{{name}}`` placeholders support dotted paths
+    into nested variable values; non-string values are JSON-encoded (the
+    same rule the connector templates use). An unsupplied placeholder is a
+    ``409 missing_variable`` naming every absent variable.
+    """
+    if version is not None and alias is not None:
+        raise invalid_payload(
+            [{"path": "alias", "message": "pass either version or alias, not both"}]
+        )
+    prompt = get_prompt(session, org_id=org_id, project_id=project_id, prompt_id=prompt_id)
+    resolved_alias: str | None = None
+    if alias is not None:
+        _, body_row = resolve_alias(
+            session, org_id=org_id, project_id=project_id, prompt=prompt, alias=alias
+        )
+        resolved_alias = alias
+    elif version is not None:
+        body_row = get_version(
+            session, org_id=org_id, project_id=project_id, prompt_id=prompt_id, version=version
+        )
+    else:
+        versions = list_versions(session, prompt=prompt)
+        if not versions:
+            raise not_found(f"prompt {prompt_id!r} has no versions to render")
+        body_row = versions[-1]
+
+    missing: list[str] = []
+    for name in _PLACEHOLDER_RE.findall(body_row.body):
+        if name not in missing and _lookup_variable(variables, name) is _MISSING:
+            missing.append(name)
+    if missing:
+        raise missing_variable(missing)
+
+    def _substitute(match: re.Match[str]) -> str:
+        value = _lookup_variable(variables, match.group(1))
+        return value if isinstance(value, str) else json.dumps(value, sort_keys=True)
+
+    return {
+        "promptId": prompt.id,
+        "name": prompt.name,
+        "version": body_row.version,
+        "alias": resolved_alias,
+        "rendered": _PLACEHOLDER_RE.sub(_substitute, body_row.body),
+    }
 
 
 # --- config versions -------------------------------------------------------

@@ -245,6 +245,20 @@ class PromptAliasSet(WireModel):
     version: int = Field(ge=1)
 
 
+class PromptRenderRequest(WireModel):
+    """Render one prompt version with variables (v0.8.1, #38).
+
+    Exactly one of ``version`` / ``alias`` may pin the body; neither means
+    the latest version. ``{{name}}`` placeholders (dotted paths allowed)
+    are substituted from ``variables``; a placeholder with no value is a
+    ``409 missing_variable``, per API_DESIGN §20.
+    """
+
+    version: int | None = Field(default=None, ge=1)
+    alias: str | None = Field(default=None, max_length=128)
+    variables: dict[str, Any] = Field(default_factory=dict)
+
+
 class ConfigVersionCreate(WireModel):
     """Append a payload version to a named configuration (v0.7.0, M10)."""
 
@@ -317,6 +331,39 @@ class RetentionDryRun(WireModel):
 
     traces_days: int | None = Field(default=None, ge=1, le=36500)
     runs_days: int | None = Field(default=None, ge=1, le=36500)
+
+
+class AlertRuleCreate(WireModel):
+    """A threshold rule over a project window (v0.8.1, #7).
+
+    ``signingSecret`` is optional: omitted, the server generates one and
+    returns it exactly once in the create response. Either way it is
+    sealed at rest and never readable afterwards.
+    """
+
+    name: str = Field(min_length=1, max_length=128)
+    metric_kind: str = Field(min_length=1, max_length=16)
+    metric_name: str | None = Field(default=None, max_length=128)
+    comparator: str = Field(min_length=1, max_length=4)
+    threshold: float
+    window_minutes: int = Field(ge=1, le=43200)
+    webhook_url: str = Field(min_length=1, max_length=2048)
+    signing_secret: str | None = Field(default=None, min_length=8, max_length=512)
+    enabled: bool = True
+
+
+class AlertRuleUpdate(WireModel):
+    """Partial rule update; ``signingSecret`` present rotates the secret."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    metric_kind: str | None = Field(default=None, max_length=16)
+    metric_name: str | None = Field(default=None, max_length=128)
+    comparator: str | None = Field(default=None, max_length=4)
+    threshold: float | None = None
+    window_minutes: int | None = Field(default=None, ge=1, le=43200)
+    webhook_url: str | None = Field(default=None, max_length=2048)
+    signing_secret: str | None = Field(default=None, min_length=8, max_length=512)
+    enabled: bool | None = None
 
 
 class AdversarialAuthorize(WireModel):

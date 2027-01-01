@@ -56,6 +56,7 @@ EXPECTED_MINIMUMS: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/prompts/{prompt_id}"): "admin",
     ("POST", "/v1/prompts/{prompt_id}/versions"): "admin",
     ("PUT", "/v1/prompts/{prompt_id}/aliases/{alias}"): "admin",
+    ("POST", "/v1/prompts/{prompt_id}/render"): "viewer",
     ("POST", "/v1/configs"): "admin",
     ("POST", "/v1/metrics/versions"): "admin",
     ("POST", "/v1/auth/logout"): "viewer",
@@ -73,6 +74,11 @@ EXPECTED_MINIMUMS: dict[tuple[str, str], str] = {
     ("PUT", "/v1/retention/policy"): "admin",
     ("POST", "/v1/retention/dry-run"): "annotator",
     ("POST", "/v1/retention/apply"): "admin",
+    ("POST", "/v1/alerts/rules"): "admin",
+    ("PUT", "/v1/alerts/rules/{rule_id}"): "admin",
+    ("DELETE", "/v1/alerts/rules/{rule_id}"): "admin",
+    ("POST", "/v1/alerts/rules/{rule_id}/test"): "admin",
+    ("POST", "/v1/alerts/evaluate"): "admin",
     ("POST", "/v1/adversarial/packs/{pack}/materialize"): "annotator",
 }
 

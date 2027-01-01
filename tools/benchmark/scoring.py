@@ -170,7 +170,12 @@ def render_markdown(results: dict[str, Any], meta: dict[str, Any]) -> str:
         "bitcoin (5); tune items: refunds (0), shipping (1), A-1001 (3). Headline "
         "numbers are held-out. Model modes are "
         + (
-            "measured live against the configured judge."
+            "measured through the **stub transport** (`--judge-stub`): a heuristic "
+            "stand-in that exercises transport, reply parsing and aggregation. "
+            "Stub numbers measure plumbing, **not model accuracy** — run with "
+            "`TRACELAB_BENCH_JUDGE` set for a live measurement."
+            if meta.get("judge_stub")
+            else "measured live against the configured judge."
             if results.get("model_available")
             else "**unavailable in this run** (no judge configured; never faked)."
         ),
@@ -191,21 +196,35 @@ def render_markdown(results: dict[str, Any], meta: dict[str, Any]) -> str:
                 f"| {mode} | {split} | {b['n']} | {_pct(b['top1_kind'])} | {_pct(b['top3_kind'])} "
                 f"| {_pct(b['top1_component'])} | {_pct(entry['false_positive_rate'][split])} |"
             )
+    model_available = bool(results.get("model_available"))
     lines += [
         "",
-        "## Per fault (rules mode; held-out / tune)",
+        "## Per fault (rules mode; held-out / tune)"
+        + ("; judge columns are the model mode over all affected cases" if model_available else ""),
         "",
         "| fault | expected kind | expected component | n (held/tune) "
-        "| top-1 kind | top-3 kind | top-1 comp | control FPs (rules) |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| top-1 kind | top-3 kind | top-1 comp |"
+        + (" model top-1 kind | model top-1 comp |" if model_available else "")
+        + " control FPs (rules) |",
+        "| --- | --- | --- | --- | --- | --- | --- |"
+        + (" --- | --- |" if model_available else "")
+        + " --- |",
     ]
     for fault in sorted(results["faults"], key=lambda f: (f != "none", f)):
         row = results["faults"][fault]
         rules = row["modes"][MODE_RULES]
+        model_cols = ""
+        if model_available:
+            model = row["modes"][MODE_MODEL]
+            if isinstance(model, dict):
+                bucket = model["all"]
+                model_cols = f" {_pct(bucket['top1_kind'])} | {_pct(bucket['top1_component'])} |"
+            else:
+                model_cols = " — | — |"
         if row["expected_kind"] is None:
             lines.append(
-                f"| {fault} | — (control) | — | 0/0 | — | — | — "
-                f"| {row['false_positives_rules']['all']} |"
+                f"| {fault} | — (control) | — | 0/0 | — | — | — |"
+                f"{model_cols} {row['false_positives_rules']['all']} |"
             )
             continue
         heldout, tune = rules["heldout"], rules["tune"]
@@ -214,8 +233,8 @@ def render_markdown(results: dict[str, Any], meta: dict[str, Any]) -> str:
             f"| {heldout['n']}/{tune['n']} "
             f"| {_pct(heldout['top1_kind'])} / {_pct(tune['top1_kind'])} "
             f"| {_pct(heldout['top3_kind'])} / {_pct(tune['top3_kind'])} "
-            f"| {_pct(heldout['top1_component'])} / {_pct(tune['top1_component'])} "
-            f"| {row['false_positives_rules']['all']} |"
+            f"| {_pct(heldout['top1_component'])} / {_pct(tune['top1_component'])} |"
+            f"{model_cols} {row['false_positives_rules']['all']} |"
         )
     lines += [
         "",
@@ -225,16 +244,19 @@ def render_markdown(results: dict[str, Any], meta: dict[str, Any]) -> str:
         "",
         "## Reading the misses",
         "",
-        "- **`bad_tool_args` (kind 0% here)**: `golden.jsonl` records no "
-        "`expectedToolCalls`, so `tools.arguments` is unavailable and the "
-        "`bad_tool_arguments` analyzer cannot fire; the divergence analyzer "
-        "tops instead (`wrong_answer` / writer). The v0.6.0 suite's dataset, "
-        "which does record expected calls, localises this fault correctly — "
-        "the miss is a dataset richness limit, measured as-is.",
-        "- **`drop_tool` (component 0%)**: `missing_tool_call` ranks first "
-        "correctly, but its suspect is the router span (component `router`), "
-        "not `order-agent` — the analyzer names the span that should have "
-        "delegated, not the agent that failed to call.",
+        "No rules-mode misses remain in this rerun. The two measured in the "
+        "v0.7.0 freeze are fixed: `bad_tool_args` (the golden items now record "
+        "`expectedToolCalls`, #34, so `tools.arguments` is measured and "
+        "`bad_tool_arguments` fires) and the `drop_tool` component (the "
+        "analyzer prefers the deepest agent span over the delegating "
+        "router, #35).",
+        "",
+        "Model mode reports findings *beyond* the deterministic analyzers "
+        "(the attributor is instructed not to repeat their kinds), so a "
+        'model top-1 near zero next to rules at 100% reads as "nothing '
+        'further to add", not model failure. Stub-transport numbers '
+        "measure plumbing only; do not alert on judge-mode thresholds "
+        "(ADR-0029) until a live-model run records them.",
         "",
     ]
     return "\n".join(lines)

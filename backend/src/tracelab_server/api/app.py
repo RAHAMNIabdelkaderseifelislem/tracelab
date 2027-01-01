@@ -18,6 +18,7 @@ from tracelab_server.api.deps import bearer_token
 from tracelab_server.api.rbac import RoleGuard
 from tracelab_server.api.routes import (
     adversarial,
+    alerts,
     api_keys,
     audit,
     auth,
@@ -178,7 +179,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in settings.cors_allow_origins.split(",")],
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["content-type", "authorization"],
     )
 
@@ -348,6 +349,8 @@ def create_app() -> FastAPI:
     app.include_router(retention.router)
     # v0.8.0: adversarial packs (run gate lives in the run engine).
     app.include_router(adversarial.router)
+    # v0.8.1: alert rules and signed webhook deliveries (#7).
+    app.include_router(alerts.router)
     return app
 
 

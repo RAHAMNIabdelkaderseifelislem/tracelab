@@ -63,6 +63,8 @@ MATRIX: tuple[tuple[str, str, str], ...] = (
     ("DELETE", "/v1/prompts/{prompt_id}", "admin"),
     ("POST", "/v1/prompts/{prompt_id}/versions", "admin"),
     ("PUT", "/v1/prompts/{prompt_id}/aliases/{alias}", "admin"),
+    # Rendering is read-class (API_DESIGN §20): it mutates nothing.
+    ("POST", "/v1/prompts/{prompt_id}/render", "viewer"),
     ("POST", "/v1/configs", "admin"),
     ("POST", "/v1/metrics/versions", "admin"),
     # Identity administration.
@@ -82,6 +84,13 @@ MATRIX: tuple[tuple[str, str, str], ...] = (
     ("PUT", "/v1/retention/policy", "admin"),
     ("POST", "/v1/retention/dry-run", "annotator"),
     ("POST", "/v1/retention/apply", "admin"),
+    # Alert rules page out to external webhooks; owning them is admin work.
+    # Reading rules/deliveries stays viewer-class (unclassified GETs).
+    ("POST", "/v1/alerts/rules", "admin"),
+    ("PUT", "/v1/alerts/rules/{rule_id}", "admin"),
+    ("DELETE", "/v1/alerts/rules/{rule_id}", "admin"),
+    ("POST", "/v1/alerts/rules/{rule_id}/test", "admin"),
+    ("POST", "/v1/alerts/evaluate", "admin"),
     # Adversarial packs: materialising is annotator work; running them is
     # additionally gated on the target confirmation (runs/engine.py).
     ("POST", "/v1/adversarial/packs/{pack}/materialize", "annotator"),

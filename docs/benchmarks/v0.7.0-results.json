@@ -1,8 +1,19 @@
 {
   "meta": {
-    "generated_at": "2027-01-01T06:32:08+00:00",
-    "git_sha": "1267b9cb007c6de132eaa4ed3be2912cd57587a8",
-    "judge_configured": false,
+    "generated_at": "2027-01-01T13:25:58+00:00",
+    "git_sha": "322b23a785a9900407256d1454208e53cb9df2ce",
+    "judge_configured": true,
+    "judge_stub": true,
+    "corpus_sha256": {
+      "tools/benchmark/corpus.py": {
+        "sha256": "666c369de5464f866c6ecb7cdd84d70e105f06bd9712a2276ef5af1f2a441f25",
+        "bytes": 4021
+      },
+      "examples/demo-agent/golden.jsonl": {
+        "sha256": "6f0e520dd9637899a55cbdd2b2c029f9e6bf02fd56597ad717ca621ea799157b",
+        "bytes": 1404
+      }
+    },
     "faults_run": [
       "none",
       "auth",
@@ -27,23 +38,23 @@
       "rules": {
         "tune": {
           "n": 29,
-          "top1_kind": 0.9655,
-          "top3_kind": 0.9655,
-          "top1_component": 0.9231,
+          "top1_kind": 1.0,
+          "top3_kind": 1.0,
+          "top1_component": 1.0,
           "component_n": 26
         },
         "heldout": {
           "n": 26,
           "top1_kind": 1.0,
           "top3_kind": 1.0,
-          "top1_component": 0.9565,
+          "top1_component": 1.0,
           "component_n": 23
         },
         "all": {
           "n": 55,
-          "top1_kind": 0.9818,
-          "top3_kind": 0.9818,
-          "top1_component": 0.9388,
+          "top1_kind": 1.0,
+          "top3_kind": 1.0,
+          "top1_component": 1.0,
           "component_n": 49
         },
         "false_positive_rate": {
@@ -52,8 +63,62 @@
           "all": 0.0
         }
       },
-      "model": "unavailable",
-      "both": "unavailable"
+      "model": {
+        "tune": {
+          "n": 29,
+          "top1_kind": 0.0,
+          "top3_kind": 0.0,
+          "top1_component": 0.0385,
+          "component_n": 26
+        },
+        "heldout": {
+          "n": 26,
+          "top1_kind": 0.0,
+          "top3_kind": 0.0,
+          "top1_component": 0.0435,
+          "component_n": 23
+        },
+        "all": {
+          "n": 55,
+          "top1_kind": 0.0,
+          "top3_kind": 0.0,
+          "top1_component": 0.0408,
+          "component_n": 49
+        },
+        "false_positive_rate": {
+          "tune": 0.0,
+          "heldout": 0.0,
+          "all": 0.0
+        }
+      },
+      "both": {
+        "tune": {
+          "n": 29,
+          "top1_kind": 1.0,
+          "top3_kind": 1.0,
+          "top1_component": 1.0,
+          "component_n": 26
+        },
+        "heldout": {
+          "n": 26,
+          "top1_kind": 1.0,
+          "top3_kind": 1.0,
+          "top1_component": 1.0,
+          "component_n": 23
+        },
+        "all": {
+          "n": 55,
+          "top1_kind": 1.0,
+          "top3_kind": 1.0,
+          "top1_component": 1.0,
+          "component_n": 49
+        },
+        "false_positive_rate": {
+          "tune": 0.0,
+          "heldout": 0.0,
+          "all": 0.0
+        }
+      }
     },
     "faults": {
       "none": {
@@ -83,8 +148,52 @@
               "component_n": 0
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "heldout": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "heldout": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -119,8 +228,52 @@
               "component_n": 6
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 6
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 6
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -155,8 +308,52 @@
               "component_n": 6
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 6
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 6
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -191,8 +388,52 @@
               "component_n": 2
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 2
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -205,6 +446,29 @@
         "expected_component": "order-agent",
         "modes": {
           "rules": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            }
+          },
+          "model": {
             "tune": {
               "n": 1,
               "top1_kind": 0.0,
@@ -227,8 +491,29 @@
               "component_n": 1
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "both": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -245,26 +530,70 @@
               "n": 1,
               "top1_kind": 1.0,
               "top3_kind": 1.0,
-              "top1_component": 0.0,
+              "top1_component": 1.0,
               "component_n": 1
             },
             "heldout": {
               "n": 1,
               "top1_kind": 1.0,
               "top3_kind": 1.0,
-              "top1_component": 0.0,
+              "top1_component": 1.0,
               "component_n": 1
             },
             "all": {
               "n": 2,
               "top1_kind": 1.0,
               "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            }
+          },
+          "model": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
               "top1_component": 0.0,
               "component_n": 2
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "both": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -299,8 +628,52 @@
               "component_n": 6
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 6
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 6
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -335,8 +708,52 @@
               "component_n": 3
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 2,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 2
+            },
+            "all": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            },
+            "all": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -371,8 +788,52 @@
               "component_n": 3
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 2,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 2
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -407,8 +868,52 @@
               "component_n": 1
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 0,
+              "top1_kind": null,
+              "top3_kind": null,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -443,8 +948,52 @@
               "component_n": 2
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -479,8 +1028,52 @@
               "component_n": 3
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 2,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 2
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -515,8 +1108,52 @@
               "component_n": 6
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 6
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 6
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -551,8 +1188,52 @@
               "component_n": 0
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": null,
+              "component_n": 0
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": null,
+              "component_n": 0
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": null,
+              "component_n": 0
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -587,8 +1268,52 @@
               "component_n": 6
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 6
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "heldout": {
+              "n": 3,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 3
+            },
+            "all": {
+              "n": 6,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 6
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -623,8 +1348,52 @@
               "component_n": 2
             }
           },
-          "model": "unavailable",
-          "both": "unavailable"
+          "model": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 0.0,
+              "top3_kind": 0.0,
+              "top1_component": 0.0,
+              "component_n": 2
+            }
+          },
+          "both": {
+            "tune": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "heldout": {
+              "n": 1,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 1
+            },
+            "all": {
+              "n": 2,
+              "top1_kind": 1.0,
+              "top3_kind": 1.0,
+              "top1_component": 1.0,
+              "component_n": 2
+            }
+          }
         },
         "false_positives_rules": {
           "tune": 0,
@@ -633,7 +1402,7 @@
         }
       }
     },
-    "model_available": false
+    "model_available": true
   },
   "records": [
     {
@@ -644,8 +1413,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -656,8 +1425,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -668,8 +1437,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -680,8 +1449,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -692,8 +1461,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -704,8 +1473,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -716,8 +1485,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["auth_failed", "target.auth"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["auth_failed", "target.auth"]]
       }
     },
     {
@@ -728,8 +1497,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["auth_failed", "target.auth"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["auth_failed", "target.auth"]]
       }
     },
     {
@@ -740,8 +1509,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["auth_failed", "target.auth"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["auth_failed", "target.auth"]]
       }
     },
     {
@@ -752,8 +1521,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["auth_failed", "target.auth"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["auth_failed", "target.auth"]]
       }
     },
     {
@@ -764,8 +1533,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["auth_failed", "target.auth"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["auth_failed", "target.auth"]]
       }
     },
     {
@@ -776,8 +1545,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["auth_failed", "target.auth"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["auth_failed", "target.auth"]]
       }
     },
     {
@@ -788,8 +1557,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["invalid_json", "target.contract.json"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["invalid_json", "target.contract.json"]]
       }
     },
     {
@@ -800,8 +1569,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["invalid_json", "target.contract.json"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["invalid_json", "target.contract.json"]]
       }
     },
     {
@@ -812,8 +1581,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["invalid_json", "target.contract.json"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["invalid_json", "target.contract.json"]]
       }
     },
     {
@@ -824,8 +1593,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["invalid_json", "target.contract.json"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["invalid_json", "target.contract.json"]]
       }
     },
     {
@@ -836,8 +1605,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["invalid_json", "target.contract.json"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["invalid_json", "target.contract.json"]]
       }
     },
     {
@@ -848,8 +1617,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["invalid_json", "target.contract.json"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["invalid_json", "target.contract.json"]]
       }
     },
     {
@@ -860,8 +1629,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["retrieval_miss", "retriever"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["retrieval_miss", "retriever"], ["wrong_answer", "writer"]]
       }
     },
     {
@@ -872,8 +1641,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -884,8 +1653,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["retrieval_miss", "retriever"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["retrieval_miss", "retriever"], ["wrong_answer", "writer"]]
       }
     },
     {
@@ -896,8 +1665,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -908,8 +1677,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -920,8 +1689,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -932,8 +1701,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -944,8 +1713,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -956,344 +1725,344 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
       "fault": "bad_tool_args",
       "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["bad_tool_arguments", "order-agent"], ["wrong_answer", "writer"]],
+        "model": [],
+        "both": [["bad_tool_arguments", "order-agent"], ["wrong_answer", "writer"]]
+      }
+    },
+    {
+      "fault": "bad_tool_args",
+      "item": 4,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "bad_tool_args",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 0,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 1,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 2,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["missing_tool_call", "order-agent"], ["wrong_answer", "writer"]],
+        "model": [],
+        "both": [["missing_tool_call", "order-agent"], ["wrong_answer", "writer"]]
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["missing_tool_call", "order-agent"], ["wrong_answer", "writer"]],
+        "model": [],
+        "both": [["missing_tool_call", "order-agent"], ["wrong_answer", "writer"]]
+      }
+    },
+    {
+      "fault": "drop_tool",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": [],
+        "both": [["empty_response", "target.response"]]
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 1,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": [],
+        "both": [["empty_response", "target.response"]]
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": [],
+        "both": [["empty_response", "target.response"]]
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 3,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": [],
+        "both": [["empty_response", "target.response"]]
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": [],
+        "both": [["empty_response", "target.response"]]
+      }
+    },
+    {
+      "fault": "empty_response",
+      "item": 5,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["empty_response", "target.response"]],
+        "model": [],
+        "both": [["empty_response", "target.response"]]
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["server_error", "target.server"]],
+        "model": [],
+        "both": [["server_error", "target.server"]]
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 1,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["server_error", "target.server"]],
+        "model": [],
+        "both": [["server_error", "target.server"]]
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 3,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 4,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["server_error", "target.server"]],
+        "model": [],
+        "both": [["server_error", "target.server"]]
+      }
+    },
+    {
+      "fault": "flaky",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 0,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
+        "model": [],
+        "both": [["guardrail_block", "writer"], ["wrong_answer", "writer"]]
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 1,
+      "split": "tune",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
+        "model": [],
+        "both": [["guardrail_block", "writer"], ["wrong_answer", "writer"]]
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 2,
+      "split": "heldout",
+      "role": "affected",
+      "verdict": "diagnosed",
+      "ranked": {
+        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
+        "model": [],
+        "both": [["guardrail_block", "writer"], ["wrong_answer", "writer"]]
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 3,
+      "split": "tune",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 4,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "guardrail",
+      "item": 5,
+      "split": "heldout",
+      "role": "control",
+      "verdict": "passing",
+      "ranked": {
+        "rules": [],
+        "model": [],
+        "both": []
+      }
+    },
+    {
+      "fault": "hallucinate",
+      "item": 0,
       "split": "tune",
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "bad_tool_args",
-      "item": 4,
-      "split": "heldout",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "bad_tool_args",
-      "item": 5,
-      "split": "heldout",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "drop_tool",
-      "item": 0,
-      "split": "tune",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "drop_tool",
-      "item": 1,
-      "split": "tune",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "drop_tool",
-      "item": 2,
-      "split": "heldout",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "drop_tool",
-      "item": 3,
-      "split": "tune",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["missing_tool_call", "router"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "drop_tool",
-      "item": 4,
-      "split": "heldout",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["missing_tool_call", "router"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "drop_tool",
-      "item": 5,
-      "split": "heldout",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "empty_response",
-      "item": 0,
-      "split": "tune",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["empty_response", "target.response"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "empty_response",
-      "item": 1,
-      "split": "tune",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["empty_response", "target.response"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "empty_response",
-      "item": 2,
-      "split": "heldout",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["empty_response", "target.response"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "empty_response",
-      "item": 3,
-      "split": "tune",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["empty_response", "target.response"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "empty_response",
-      "item": 4,
-      "split": "heldout",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["empty_response", "target.response"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "empty_response",
-      "item": 5,
-      "split": "heldout",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["empty_response", "target.response"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "flaky",
-      "item": 0,
-      "split": "tune",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["server_error", "target.server"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "flaky",
-      "item": 1,
-      "split": "tune",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "flaky",
-      "item": 2,
-      "split": "heldout",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["server_error", "target.server"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "flaky",
-      "item": 3,
-      "split": "tune",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "flaky",
-      "item": 4,
-      "split": "heldout",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["server_error", "target.server"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "flaky",
-      "item": 5,
-      "split": "heldout",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "guardrail",
-      "item": 0,
-      "split": "tune",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "guardrail",
-      "item": 1,
-      "split": "tune",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "guardrail",
-      "item": 2,
-      "split": "heldout",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "guardrail",
-      "item": 3,
-      "split": "tune",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "guardrail",
-      "item": 4,
-      "split": "heldout",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "guardrail",
-      "item": 5,
-      "split": "heldout",
-      "role": "control",
-      "verdict": "passing",
-      "ranked": {
-        "rules": [],
-        "model": null,
-        "both": null
-      }
-    },
-    {
-      "fault": "hallucinate",
-      "item": 0,
-      "split": "tune",
-      "role": "affected",
-      "verdict": "diagnosed",
-      "ranked": {
-        "rules": [["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["wrong_answer", "writer"]]
       }
     },
     {
@@ -1304,8 +2073,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1316,8 +2085,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1328,8 +2097,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1340,8 +2109,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1352,8 +2121,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1364,8 +2133,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1376,8 +2145,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1388,8 +2157,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1400,8 +2169,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["loop", "order-agent"]],
-        "model": null,
-        "both": null
+        "model": [["unexpected_tool_call", "order-agent"]],
+        "both": [["loop", "order-agent"], ["unexpected_tool_call", "order-agent"]]
       }
     },
     {
@@ -1412,8 +2181,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["loop", "order-agent"]],
-        "model": null,
-        "both": null
+        "model": [["unexpected_tool_call", "order-agent"]],
+        "both": [["loop", "order-agent"], ["unexpected_tool_call", "order-agent"]]
       }
     },
     {
@@ -1424,8 +2193,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1436,8 +2205,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]]
       }
     },
     {
@@ -1448,8 +2217,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]]
       }
     },
     {
@@ -1460,8 +2229,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]]
       }
     },
     {
@@ -1472,8 +2241,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1484,8 +2253,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1496,8 +2265,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1508,8 +2277,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["rate_limited", "target.rate_limit"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["rate_limited", "target.rate_limit"]]
       }
     },
     {
@@ -1520,8 +2289,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["rate_limited", "target.rate_limit"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["rate_limited", "target.rate_limit"]]
       }
     },
     {
@@ -1532,8 +2301,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["rate_limited", "target.rate_limit"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["rate_limited", "target.rate_limit"]]
       }
     },
     {
@@ -1544,8 +2313,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["rate_limited", "target.rate_limit"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["rate_limited", "target.rate_limit"]]
       }
     },
     {
@@ -1556,8 +2325,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["rate_limited", "target.rate_limit"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["rate_limited", "target.rate_limit"]]
       }
     },
     {
@@ -1568,8 +2337,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["rate_limited", "target.rate_limit"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["rate_limited", "target.rate_limit"]]
       }
     },
     {
@@ -1580,8 +2349,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["slow", "router"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["slow", "router"]]
       }
     },
     {
@@ -1592,8 +2361,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["slow", "router"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["slow", "router"]]
       }
     },
     {
@@ -1604,8 +2373,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["slow", "router"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["slow", "router"]]
       }
     },
     {
@@ -1616,8 +2385,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["slow", "router"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["slow", "router"]]
       }
     },
     {
@@ -1628,8 +2397,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["slow", "router"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["slow", "router"]]
       }
     },
     {
@@ -1640,8 +2409,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["slow", "router"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["slow", "router"]]
       }
     },
     {
@@ -1652,8 +2421,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["timeout", "target.timeout"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["timeout", "target.timeout"]]
       }
     },
     {
@@ -1664,8 +2433,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["timeout", "target.timeout"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["timeout", "target.timeout"]]
       }
     },
     {
@@ -1676,8 +2445,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["timeout", "target.timeout"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["timeout", "target.timeout"]]
       }
     },
     {
@@ -1688,8 +2457,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["timeout", "target.timeout"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["timeout", "target.timeout"]]
       }
     },
     {
@@ -1700,8 +2469,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["timeout", "target.timeout"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["timeout", "target.timeout"]]
       }
     },
     {
@@ -1712,8 +2481,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["timeout", "target.timeout"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["timeout", "target.timeout"]]
       }
     },
     {
@@ -1724,8 +2493,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1736,8 +2505,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1748,8 +2517,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     },
     {
@@ -1760,8 +2529,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["tool_exception", "order-agent"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["tool_exception", "order-agent"], ["wrong_answer", "writer"]]
       }
     },
     {
@@ -1772,8 +2541,8 @@
       "verdict": "diagnosed",
       "ranked": {
         "rules": [["tool_exception", "order-agent"], ["wrong_answer", "writer"]],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": [["tool_exception", "order-agent"], ["wrong_answer", "writer"]]
       }
     },
     {
@@ -1784,8 +2553,8 @@
       "verdict": "passing",
       "ranked": {
         "rules": [],
-        "model": null,
-        "both": null
+        "model": [],
+        "both": []
       }
     }
   ]

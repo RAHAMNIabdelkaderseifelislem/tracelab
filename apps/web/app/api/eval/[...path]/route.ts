@@ -49,14 +49,23 @@ const GET_PATHS = [
   /^v1\/runs\/[^/]+\/cases\/[^/]+\/diagnosis$/,
   // User surfaces (v0.8.0): identity, members, retention, adversarial packs.
   // These carry the caller's session token when logged in (see below).
+  // Alert rules + deliveries (v0.8.1, #7): scoped to the caller's project
+  // by the API's tenancy, like every other surface here.
+  /^v1\/alerts\/rules$/,
+  /^v1\/alerts\/rules\/[^/]+$/,
+  /^v1\/alerts\/deliveries$/,
   /^v1\/auth\/me$/,
   /^v1\/members$/,
   /^v1\/retention\/policy$/,
   /^v1\/adversarial\/packs$/,
 ];
-const PUT_PATHS = [/^v1\/runs\/[^/]+\/cases\/[^/]+\/labels\/[^/]+$/, /^v1\/retention\/policy$/];
+const PUT_PATHS = [
+  /^v1\/runs\/[^/]+\/cases\/[^/]+\/labels\/[^/]+$/,
+  /^v1\/retention\/policy$/,
+  /^v1\/alerts\/rules\/[^/]+$/,
+];
 const PATCH_PATHS = [/^v1\/members\/[^/]+$/];
-const DELETE_PATHS = [/^v1\/members\/[^/]+$/];
+const DELETE_PATHS = [/^v1\/members\/[^/]+$/, /^v1\/alerts\/rules\/[^/]+$/];
 
 const POST_PATHS = [
   /^v1\/targets$/,
@@ -78,6 +87,10 @@ const POST_PATHS = [
   /^v1\/retention\/apply$/,
   /^v1\/adversarial\/packs\/[^/]+\/materialize$/,
   /^v1\/targets\/[^/]+\/authorize-adversarial$/,
+  // Alert rules (v0.8.1, #7): create, test-fire, evaluate-now.
+  /^v1\/alerts\/rules$/,
+  /^v1\/alerts\/rules\/[^/]+\/test$/,
+  /^v1\/alerts\/evaluate$/,
 ];
 
 function allowed(method: string, path: string): boolean {

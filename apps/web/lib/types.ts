@@ -153,6 +153,8 @@ export interface RunCaseItem {
   replyLevel: EvidenceLevel;
   traceId: string | null;
   spanCount: number;
+  /** Dataset tags of the item this case ran (#9 queue filter). */
+  tags?: string[];
   input: unknown;
   expectedOutput?: unknown;
   outputText?: string | null;

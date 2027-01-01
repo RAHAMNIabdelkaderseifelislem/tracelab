@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session
 from tracelab_core.ids import new_id
 
 from tracelab_server import connectors
+from tracelab_server.alerts import service as alerts_service
 from tracelab_server.config import get_settings
 from tracelab_server.connectors.base import ConnectorError, ConnectorRequest, ConnectorResult
 from tracelab_server.core import traceparent as traceparent_module
@@ -530,6 +531,18 @@ def execute(run_id: str) -> None:
             session.scalars(select(RunCase).where(RunCase.run_id == run_id_local))
         )
         run_row.level = str(evidence.run_evidence(session, finished_cases)["level"])
+    # Alert evaluation runs after the run's own writes commit, in its own
+    # session, and must never fail a finished run: delivery failures are
+    # recorded on the delivery row, and anything unexpected is logged (#7).
+    try:
+        with session_scope() as session:
+            finished_run = session.get(Run, run_id_local)
+            if finished_run is not None:
+                alerts_service.evaluate_project(
+                    session, org_id=finished_run.org_id, project_id=finished_run.project_id
+                )
+    except Exception:  # alerting must not break run completion
+        logger.exception("alert evaluation failed for run %s", run_id_local)
     logger.info(
         "run %s finished status=%s cases=%s level=%s",
         run_id_local,

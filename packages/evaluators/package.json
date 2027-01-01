@@ -1,6 +1,6 @@
 {
   "name": "@tracelab/evaluators",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Deterministic and LLM-as-judge evaluators, eval runner and regression gates",
   "license": "MIT",
   "type": "module",
@@ -21,7 +21,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@tracelab/core": "0.8.0",
+    "@tracelab/core": "0.8.1",
     "ajv": "^8.17.1"
   },
   "keywords": ["llm", "evaluation", "evals", "regression", "tracelab"],

@@ -11,7 +11,9 @@ script, generated with a fixed seed at a known disagreement rate). The
 corpus proves the pipeline loads pairs, computes kappa, applies the
 threshold and sets the exit code. It is *not* evidence that any real
 judge is calibrated: that comes from operator labels through
-``evaluation/calibration.py``.
+``evaluation/calibration.py``, collected into a human corpus by
+``scripts/collect_calibration.py`` (see docs/calibration-corpus.md) and
+gated on with ``--corpus`` here once frozen.
 
 Exit codes: 0 = kappa at/above threshold; 1 = below threshold,
 degenerate (single-class) corpus, or undersized corpus; 2 = usage or

@@ -45,6 +45,18 @@ def conflict(message: str) -> ApiError:
     return ApiError(409, {"error": "conflict", "message": message})
 
 
+def missing_variable(names: list[str]) -> ApiError:
+    """A prompt template referenced variables the caller did not supply."""
+    return ApiError(
+        409,
+        {
+            "error": "missing_variable",
+            "message": f"Missing template variables: {', '.join(names)}",
+            "missing": names,
+        },
+    )
+
+
 def payload_too_large(limit_bytes: int) -> ApiError:
     """A request body larger than the configured cap.
 

@@ -42,7 +42,12 @@ class Settings(BaseSettings):
     worker_batch: int = 10
     job_max_attempts: int = 5
     job_lease_seconds: int = 60
-    cors_allow_origins: str = Field(default="*")
+    #: Origins allowed to call the API cross-origin (comma-separated). The
+    #: default is the local dashboard origins only: API keys are bearer
+    #: secrets, so a wildcard must be opted into explicitly with
+    #: ``TRACELAB_CORS_ALLOW_ORIGINS=*`` rather than shipped as the default
+    #: posture of a self-hosted deployment (#30).
+    cors_allow_origins: str = Field(default="http://localhost:3000,http://127.0.0.1:3000")
 
     # -- v0.3.0: targets, credentials, runs ---------------------------------
     #: Master key for credentials encrypted at rest, base64 of 32 bytes

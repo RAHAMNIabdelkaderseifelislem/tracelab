@@ -6,3 +6,4 @@ export * from './deterministic.js';
 export * from './llm-judge.js';
 export * from './runner.js';
 export * from './gate.js';
+export * from './retrieval.js';

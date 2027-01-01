@@ -82,6 +82,9 @@ class SpanEvidence:
     error_message: str | None
     duration_ms: float | None
     attributes: dict[str, Any] = field(default_factory=dict)
+    #: Parent span id when the trace recorded one; lets attribution prefer
+    #: the deepest agent span over the delegating parent (#35).
+    parent_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -428,17 +431,48 @@ def from_bad_arguments(ev: CaseEvidence) -> Finding | None:
     )
 
 
+def _deepest_agent_span(spans: Sequence[SpanEvidence]) -> SpanEvidence | None:
+    """The agent span deepest in the trace tree (#35).
+
+    A router that delegates and never calls the tool itself is usually the
+    root agent span; the component that failed to call is the agent below
+    it that owns the tool boundary. Depth follows ``parent_id`` links among
+    the spans we have; with no parent links recorded, the first agent span
+    (the previous behaviour) wins ties.
+    """
+    agents = [span for span in spans if span.type == "agent"]
+    if not agents:
+        return None
+    by_id = {span.id: span for span in spans}
+
+    def depth(span: SpanEvidence) -> int:
+        seen: set[str] = set()
+        level = 0
+        current = span
+        while (
+            current.parent_id is not None
+            and current.parent_id in by_id
+            and current.parent_id not in seen
+        ):
+            seen.add(current.id)
+            level += 1
+            current = by_id[current.parent_id]
+        return level
+
+    return max(agents, key=depth)
+
+
 def from_missing_tool_call(ev: CaseEvidence) -> Finding | None:
     score = _failed(ev, "tools.expected")
     if score is None:
         return None
     spec = KINDS["missing_tool_call"]
-    agents = [span for span in ev.spans if span.type == "agent"]
-    if ev.spans and agents:
-        suspects = _span_suspect(agents[:1], "router")
+    deepest_agent = _deepest_agent_span(ev.spans)
+    if ev.spans and deepest_agent is not None:
+        suspects = _span_suspect([deepest_agent], "router")
         evidence: tuple[EvidenceRef, ...] = (
             EvidenceRef("score", score.id),
-            EvidenceRef("span", agents[0].id),
+            EvidenceRef("span", deepest_agent.id),
         )
     elif ev.spans:
         suspects = _span_suspect(ev.spans[:1], "router")

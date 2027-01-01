@@ -270,6 +270,9 @@ designed-but-absent features, command by command.
 - [Evaluators](./docs/evaluators.md) — every built-in evaluator and when to use it
 - [API reference](./docs/api-reference.md) — endpoints, payloads, auth
 - [Self-hosting](./docs/self-hosting.md) — Docker, Vercel, Postgres, secrets
+- [Operator runbook](./docs/runbook.md) — backup/restore drill, upgrades, failure modes
+- [Calibration corpus](./docs/calibration-corpus.md) — human-label collection flow replacing the synthetic seed
+- [Release policy](./docs/release-policy.md) — the single `VERSION` source and tag rules
 - [Product specification](./docs/PRODUCT_SPECIFICATION.md) — the authoritative requirements baseline (19 modules incl. **target evaluation**, acceptance criteria, verification method)
 - [Architecture](./ARCHITECTURE.md) — how the pieces fit (modular monolith, module boundaries, lifecycles, deployment)
 - [Database schema](./DATABASE_SCHEMA.md) — the 43-table design target, delivered per release (ADR-0028)

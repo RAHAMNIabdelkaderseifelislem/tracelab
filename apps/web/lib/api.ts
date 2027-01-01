@@ -12,6 +12,7 @@ import {
   demoTraceDetailError,
   demoTraceList,
 } from './demo';
+import type { HumanLabel } from './eval-types';
 import type {
   ArchitectureReport,
   ProjectStats,
@@ -130,6 +131,14 @@ export async function getRun(id: string): Promise<RunDetail | null> {
 export async function getRunCases(id: string): Promise<RunCaseItem[]> {
   const data = await request<{ items: RunCaseItem[] }>(
     `/v1/runs/${encodeURIComponent(id)}/cases?projectId=${encodeURIComponent(PROJECT_ID)}&limit=200`,
+  );
+  return data?.items ?? [];
+}
+
+/** Human labels recorded against a run (initial queue state, #9). */
+export async function getRunLabels(id: string): Promise<HumanLabel[]> {
+  const data = await request<{ items: HumanLabel[] }>(
+    `/v1/runs/${encodeURIComponent(id)}/labels?projectId=${encodeURIComponent(PROJECT_ID)}`,
   );
   return data?.items ?? [];
 }
