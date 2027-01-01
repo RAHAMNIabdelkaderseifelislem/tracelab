@@ -39,7 +39,7 @@ def test_connectors_endpoint_lists_what_the_server_can_call(
     response = client.get("/v1/connectors", headers=auth)
     assert response.status_code == 200
     kinds = {item["kind"] for item in response.json()["items"]}
-    assert kinds == {"http_json", "openai_chat", "sse_stream"}
+    assert kinds == {"http_json", "openai_chat", "sse_stream", "mcp"}
     assert all(item["label"] and item["summary"] for item in response.json()["items"])
 
 

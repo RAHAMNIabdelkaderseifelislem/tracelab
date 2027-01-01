@@ -144,9 +144,14 @@ def calibration_report(session: Session, run: Run) -> dict[str, Any]:
     if not labels:
         return {"runId": run.id, "metrics": []}
 
+    # Conversation-level rows only (turn_index IS NULL): per-turn scores are
+    # detail, and a (case, metric) key collision would pair a human label
+    # against whichever turn happened to be written last.
     scores = {
         (row.run_case_id, row.metric): row
-        for row in session.scalars(select(CaseScore).where(CaseScore.run_id == run.id)).all()
+        for row in session.scalars(
+            select(CaseScore).where(CaseScore.run_id == run.id, CaseScore.turn_index.is_(None))
+        ).all()
     }
 
     labelled_per_metric: dict[str, int] = defaultdict(int)

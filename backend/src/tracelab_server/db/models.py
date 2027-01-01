@@ -109,7 +109,13 @@ class ApiKey(Base):
     """
 
     __tablename__ = "api_keys"
-    __table_args__ = (Index("ix_api_keys_prefix", "prefix"),)
+    __table_args__ = (
+        Index("ix_api_keys_prefix", "prefix"),
+        CheckConstraint(
+            "role IN ('viewer','annotator','admin')",
+            name="api_keys_role_valid",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     org_id: Mapped[str] = mapped_column(
@@ -119,11 +125,144 @@ class ApiKey(Base):
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    #: v0.8.0 RBAC: the ceiling of what this key may do (viewer < annotator <
+    #: admin). Keys minted before roles existed are migrated to 'admin' —
+    #: they already had unrestricted access, and silently demoting a working
+    #: deployment's only key would brick it. The HTTP creation endpoint
+    #: defaults new keys to 'viewer' instead.
+    role: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="admin", server_default="admin"
+    )
     prefix: Mapped[str] = mapped_column(String(16), nullable=False)
     secret_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     created_at = timestamp_column(server_default=func.now(), nullable=False)
     last_used_at = timestamp_column(nullable=True)
     revoked_at = timestamp_column(nullable=True)
+
+
+class OrgMember(Base):
+    """A person in an organisation (v0.8.0, M16).
+
+    Members authenticate by email + password and receive a session token
+    (:class:`UserSession`); the member's ``role`` is the ceiling for every
+    project in the org. Passwords are stored only as PBKDF2 digests
+    (``core.passwords``) — a database leak yields no usable credential.
+    Email is unique across the deployment: one operator runs one org today,
+    and allowing the same email in two orgs would make login ambiguous.
+    """
+
+    __tablename__ = "org_members"
+    __table_args__ = (
+        Index("ix_org_members_org_id", "org_id"),
+        CheckConstraint(
+            "role IN ('viewer','annotator','admin')",
+            name="org_members_role_valid",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="viewer", server_default="viewer"
+    )
+    display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+    updated_at = timestamp_column(server_default=func.now(), onupdate=func.now(), nullable=False)
+    last_login_at = timestamp_column(nullable=True)
+
+
+class UserSession(Base):
+    """A login session token for a member (v0.8.0).
+
+    Only a SHA-256 digest + searchable prefix are stored, exactly like API
+    keys: the plaintext token (`tls_…`) is returned once at login. Sessions
+    expire (`expires_at`) and can be revoked at logout.
+    """
+
+    __tablename__ = "user_sessions"
+    __table_args__ = (Index("ix_user_sessions_prefix", "token_prefix"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    member_id: Mapped[str] = mapped_column(
+        ForeignKey("org_members.id", ondelete="CASCADE"), nullable=False
+    )
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    token_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+    expires_at = timestamp_column(nullable=False)
+    revoked_at = timestamp_column(nullable=True)
+
+
+class AuditEvent(Base):
+    """One successful mutation, attributable to whoever performed it (v0.8.0, M17).
+
+    Written by the audit middleware for every mutating `/v1` request that
+    succeeds — exactly one row per mutation. ``actor_kind`` is ``bootstrap``
+    (the env bootstrap key), ``key`` (a project API key, ``actor_id`` = key
+    id) or ``member`` (a login session, ``actor_id`` = member id), so an
+    export answers "who did this, as what, and when" without storing secrets:
+    no request body, no credential, ever.
+    """
+
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        Index("ix_audit_events_org_created", "org_id", "created_at"),
+        Index("ix_audit_events_project_created", "project_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
+    )
+    actor_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    member_id: Mapped[str | None] = mapped_column(
+        ForeignKey("org_members.id", ondelete="SET NULL"), nullable=True
+    )
+    role: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    method: Mapped[str] = mapped_column(String(8), nullable=False)
+    path: Mapped[str] = mapped_column(String(512), nullable=False)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: First path parameter (a run/target/dataset id, say): enough to answer
+    #: "what did they touch" from the export alone.
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+
+
+class RetentionPolicy(Base):
+    """Per-project retention windows (v0.8.0, M17). One row per project.
+
+    ``NULL`` days means "keep forever" for that data class — absence of a
+    policy row is also keep-forever, so a project that never configured
+    retention loses nothing. Deletion itself lives in
+    ``retention.service``: dry-run plans, apply executes and is audited.
+    """
+
+    __tablename__ = "retention_policies"
+    __table_args__ = (Index("ix_retention_policies_project_id", "project_id", unique=True),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    traces_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    runs_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)
+    updated_at = timestamp_column(server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
 # ---------------------------------------------------------------------------

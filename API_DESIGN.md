@@ -981,3 +981,43 @@ prompts shipped in code (judge rubrics, diagnosis attribution) keep
 their code-level version constants — provenance on scores already
 records them; the registry mirrors operator prompts under change
 control.
+
+## 21. v0.8.0 endpoints (identity, audit, retention, multi-turn, adversarial)
+
+As built (migrations `0014`–`0016`, ADR-0031/0032). Authentication runs
+before validation; the role matrix (`api/rbac.py`) then refuses under-role
+requests with 403 before any handler code. Reads need any authenticated
+role; mutations default to annotator unless listed.
+
+- **Auth/members/keys:** `POST /v1/auth/login` (public; email+password →
+  session token, resolved to the org's first project or `projectSlug`),
+  `POST /v1/auth/logout`, `GET /v1/auth/me`; `POST/GET /v1/members`,
+  `PATCH/DELETE /v1/members/{member_id}` (admin);
+  `POST/GET /v1/api-keys`, `POST /v1/api-keys/{key_id}/rotate`,
+  `DELETE /v1/api-keys/{key_id}` (admin). Key plaintext is returned once;
+  only SHA-256 hashes and prefixes are stored. HTTP-minted keys default
+  to viewer.
+- **Audit:** `GET /v1/audit` (admin), `GET /v1/audit/export?format=jsonl|csv`
+  (admin, capped). One event per successful mutation, written in the
+  handler's transaction; login records its own event.
+- **Retention:** `GET/PUT /v1/retention/policy` (PUT admin),
+  `POST /v1/retention/dry-run` (annotator; counts per table, deletes
+  nothing), `POST /v1/retention/apply` (admin; children-first delete,
+  itself audited). Null window = keep forever; in a dry run an explicit
+  null pair means "no window this pass", not "stored policy".
+- **Multi-turn runs:** run creation accepts `userSimulator`
+  (`{strategy: scripted|llm, maxTurns?, stopPhrases?}`; LLM requires a
+  configured judge), validated and stored on the run. Conversation-shaped
+  inputs (`messages`, `userTurns`, `sessionId`, `userGoal`) are validated
+  per line at creation (400 naming the line). Case wire gains `sessionId`,
+  `turns` transcript; scores gain `turnIndex` (null = conversation-level).
+- **MCP connector kind** (`mcp`): config `{url, tool?, arguments?,
+  headers?, auth?, protocolVersion?}` — Streamable HTTP `tools/call`;
+  `input.tool` overrides `config.tool` per case.
+- **Adversarial:** `GET /v1/adversarial/packs`,
+  `POST /v1/adversarial/packs/{pack}/materialize` (annotator; creates or
+  appends dataset `adversarial:{pack}`, idempotent on content digest),
+  `POST /v1/targets/{target_id}/authorize-adversarial` (admin,
+  `confirm=true` required). Runs containing `adversarial`-tagged cases
+  against unauthorised targets are refused 403 in run creation, before
+  any target call.

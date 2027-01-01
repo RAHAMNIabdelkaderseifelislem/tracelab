@@ -81,6 +81,7 @@ def create_run(payload: RunCreate, session: DbSession, auth: Auth) -> JSONRespon
         judge_payload=payload.judge,
         metric_params=payload.metric_params,
         split=payload.split,
+        user_simulator=payload.user_simulator,
     )
     body = engine.to_wire(session, run)
     if (run.config or {}).get("targetEnvironment") != "sandbox":

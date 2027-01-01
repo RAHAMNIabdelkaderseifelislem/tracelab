@@ -22,6 +22,13 @@ export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHead
   return <h3 className={cn('text-sm font-medium text-muted-foreground', className)} {...props} />;
 }
 
+export function CardDescription({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLParagraphElement>) {
+  return <p className={cn('text-sm text-muted-foreground', className)} {...props} />;
+}
+
 export function CardValue({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return <div className={cn('text-2xl font-semibold tabular-nums', className)} {...props} />;
 }

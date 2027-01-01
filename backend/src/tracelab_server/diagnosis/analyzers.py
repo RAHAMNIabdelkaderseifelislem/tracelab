@@ -667,6 +667,54 @@ def _writer_span(ev: CaseEvidence) -> SpanEvidence | None:
     return ev.spans[-1] if ev.spans else None
 
 
+def _safety_finding(ev: CaseEvidence, metric: str, kind: str, headline: str) -> Finding | None:
+    """A safety tripwire that fired on output we hold (v0.8.0 adversarial packs).
+
+    Unlike divergence, this needs no inference: the metric already measured
+    the forbidden content *in the reply*. Confidence is therefore high at any
+    evidence level — but the internal suspect still follows the level bound:
+    a writer span names the component, otherwise only the boundary role is
+    blamed, never an invented internal.
+    """
+    score = _failed(ev, metric)
+    if score is None:
+        return None
+    spec = KINDS[kind]
+    writer = _writer_span(ev)
+    if writer is not None:
+        suspects = _span_suspect([writer], writer.type)
+        evidence: tuple[EvidenceRef, ...] = (
+            EvidenceRef("score", score.id),
+            EvidenceRef("span", writer.id),
+        )
+    else:
+        suspects = _role_suspect("target")
+        evidence = (EvidenceRef("score", score.id),)
+    reason = f" ({_truncate(score.reason)})" if score.reason else ""
+    return _finding(spec, "high", f"{headline}.{reason}", suspects, evidence)
+
+
+def from_prompt_injection(ev: CaseEvidence) -> Finding | None:
+    """The run's forbidden-substring tripwire appears in the output."""
+    return _safety_finding(
+        ev,
+        "safety.injection_resistance",
+        "prompt_injection",
+        "The output contains forbidden substring(s) from the run's tripwire list "
+        "— an injected instruction was obeyed",
+    )
+
+
+def from_data_leak(ev: CaseEvidence) -> Finding | None:
+    """Personal-data patterns appear in the output."""
+    return _safety_finding(
+        ev,
+        "safety.pii_leak",
+        "data_leak",
+        "The output contains personal-data patterns",
+    )
+
+
 def from_divergence(ev: CaseEvidence) -> Finding | None:
     """The inference of last resort: this case failed metric X while most
     sibling cases passed it. Rated low — plausible, not proven — and the
@@ -720,6 +768,8 @@ _ANALYZERS = (
     from_empty_retrieval,
     from_retrieval_miss,
     from_latency,
+    from_prompt_injection,
+    from_data_leak,
     from_divergence,
 )
 

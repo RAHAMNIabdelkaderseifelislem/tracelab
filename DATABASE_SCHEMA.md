@@ -976,6 +976,24 @@ created NOT NULL `created_at`/`updated_at` columns without the models'
 on migrated deployments — and `check_migrations.py` now compares server
 defaults model-vs-migrated as part of the gate.
 
+**v0.8.0 as built (migrations `0014`–`0016`).** `org_members` (unique
+email per org, PBKDF2 password hash, role CHECK viewer/annotator/admin),
+`user_sessions` (hashed token + prefix, expiry, revocation) and
+`api_keys.role` (CHECK; pre-existing rows backfilled `admin`) carry
+identity per ADR-0031; sessions resolve to the org's first project.
+`audit_events` records org/project, actor kind (bootstrap/key/member),
+member FK `ON DELETE SET NULL` (the event outlives the member), role,
+method/path/status and an optional target id. `retention_policies` is
+unique per project with nullable day windows (NULL = keep forever).
+`0015` adds the multi-turn shape: `run_cases.session_id` + `turns`
+(transcript JSON), `case_scores.turn_index` (NULL = conversation-level;
+per-turn rows beside it), and widens `targets.connector_kind` to include
+`mcp` (SQLite batch-recreate). `0016` widens the `case_scores` unique
+constraint to `(run_case_id, metric, turn_index)` — 0015 missed it, and a
+multi-turn case's per-turn rows collided with its conversation row until
+the case finalisation rolled back. `targets` gains
+`adversarial_authorized_at/by` (ADR-0032). Table count: 31.
+
 ---
 
 ## 10. Metrics, alerting, incidents, diagnosis, deployments, audit, jobs

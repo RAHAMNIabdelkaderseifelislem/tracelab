@@ -332,6 +332,10 @@ and member screens), safety metrics in the catalog. Tables: `org_members`,
 *Mitigation:* the org root was fixed in v0.2.0 (ADR-0025) precisely so that
 membership is additive.
 
+**Delivered.** See `docs/RELEASE-0.8.0.md` for the stage-by-stage record
+(exit criteria proven in `test_rbac_matrix.py`, `test_audit_log.py`,
+`test_retention.py`, `test_multi_turn_runs.py`, `test_adversarial_packs.py`).
+
 ---
 
 ## v0.9.0 — Hardening

@@ -64,6 +64,7 @@ from tracelab_server.evaluation import judge as judge_module
 from tracelab_server.evaluation import metrics as metrics_module
 from tracelab_server.evaluation import service as scoring
 from tracelab_server.runs import evidence
+from tracelab_server.runs import simulator as simulator_module
 from tracelab_server.targets import service as target_service
 from tracelab_server.targets.service import TargetSnapshot
 from tracelab_server.tenancy.service import AuthContext
@@ -135,6 +136,7 @@ def create(
     judge_payload: dict[str, Any] | None,
     metric_params: dict[str, dict[str, Any]] | None = None,
     split: str | None = None,
+    user_simulator: dict[str, Any] | None = None,
 ) -> Run:
     """Validate everything before a single request is sent.
 
@@ -215,6 +217,41 @@ def create(
             [{"path": "split" if split else "datasetVersionId", "message": message}]
         )
 
+    # Adversarial packs (v0.8.0, ADR-0032): cases tagged `adversarial` try
+    # to make the target leak data, misuse its tools or obey injected
+    # instructions. They run only against a target an admin has explicitly
+    # authorised for adversarial testing — the authorisation is the record
+    # that the operator owns the target or is authorised to test it. Checked
+    # before anything is sent anywhere.
+    if not pinned["adversarial_authorized"] and any(
+        "adversarial" in (item.tags or []) for item in cases_to_run
+    ):
+        raise forbidden(
+            "This dataset contains adversarial cases (tag 'adversarial'), which attempt "
+            "prompt injection, tool misuse and data exfiltration against the target. "
+            "They run only against targets an admin has authorised for adversarial "
+            "testing: POST /v1/targets/{id}/authorize-adversarial with confirm=true, "
+            "confirming you own this target or are authorised to test it."
+        )
+
+    # Multi-turn (v0.8.0): validate the simulated-user policy and every
+    # conversation-shaped case in the split *before* the run exists, so a
+    # malformed pack fails as a 400 naming the line, not as a half-run.
+    simulator_cfg = simulator_module.parse_config(
+        user_simulator,
+        judge_configured=bool(_judge_key(judge_config)) or judge_config.keyless,
+    )
+    shape_issues: list[dict[str, str]] = []
+    for item in cases_to_run:
+        try:
+            simulator_module.plan_for(item.input, simulator_cfg)
+        except simulator_module.SimulatorError as exc:
+            shape_issues.append(
+                {"path": f"dataset.items[{item.line_no}].input", "message": str(exc)}
+            )
+    if shape_issues:
+        raise invalid_payload(shape_issues)
+
     if pinned["environment"] != "sandbox" and not confirm_side_effects:
         raise ApiError(
             400,
@@ -243,6 +280,7 @@ def create(
             "targetDigest": pinned["digest"],
             "metricVersion": metrics_module.METRIC_VERSION,
             "split": split,
+            "userSimulator": simulator_cfg.to_wire() if user_simulator is not None else None,
         },
         metrics=list(metrics),
         concurrency=concurrency,
@@ -295,13 +333,18 @@ def _resolve_target_version(
         raise invalid_payload(
             [{"path": "targetVersionId", "message": "Unknown target version in this project"}]
         )
-    target = target_service.get(session, org_id=auth.org_id, target_id=row.target_id)
+    target = target_service.get(
+        session, org_id=auth.org_id, project_id=auth.project_id, target_id=row.target_id
+    )
     return {
         "version_id": row.id,
         "digest": row.digest,
         "connector_kind": row.connector_kind,
         "environment": target.environment,
         "target_id": target.id,
+        # v0.8.0: adversarial packs may only run against targets an admin has
+        # authorised; the flag rides along so create() need not re-derive it.
+        "adversarial_authorized": target.adversarial_authorized_at is not None,
     }
 
 
@@ -372,6 +415,12 @@ def execute(run_id: str) -> None:
         cost_cap = float(run.cost_cap_usd) if run.cost_cap_usd is not None else None
         metrics = list(run.metrics)
         judge_config = judge_module.JudgeConfig.from_wire(config.get("judge"))
+        # Stored config was validated at create(); judge_configured=True here
+        # because re-validating against *current* env keys would make a
+        # queued run's replay depend on today's environment.
+        simulator_cfg = simulator_module.parse_config(
+            config.get("userSimulator"), judge_configured=True
+        )
         target_version_id = run.target_version_id
 
     judge_key = _judge_key(judge_config)
@@ -383,7 +432,9 @@ def execute(run_id: str) -> None:
         owner = session.get(Target, version.target_id)
         if owner is None:  # pragma: no cover - RESTRICT foreign key
             raise not_found(f"No target {version.target_id}")
-        target = target_service.get(session, org_id=owner.org_id, target_id=version.target_id)
+        target = target_service.get(
+            session, org_id=owner.org_id, project_id=owner.project_id, target_id=version.target_id
+        )
         snapshot = target_service.snapshot(session, target, version.version)
         rate_limit = target.rate_limit_per_minute
 
@@ -426,6 +477,7 @@ def execute(run_id: str) -> None:
                     metrics=metrics,
                     judge_config=judge_config,
                     judge_key=judge_key,
+                    simulator_cfg=simulator_cfg,
                     retries=retries,
                     limiter=limiter,
                     stop_check=should_stop,
@@ -487,6 +539,208 @@ def execute(run_id: str) -> None:
     )
 
 
+def _attempt_call(
+    *,
+    connector: Any,
+    snapshot: TargetSnapshot,
+    request: ConnectorRequest,
+    retries: int,
+    limiter: _RateLimiter,
+    stop_check: Callable[[], _Stop],
+) -> tuple[ConnectorResult | None, ConnectorError | None, int, bool]:
+    """One logical call with retries. Returns (result, failure, attempts, stopped).
+
+    ``stopped`` means cancellation/cost-cap interrupted before a retry could
+    start: the caller abandons the case (single-turn) or finalises whatever
+    turns exist (multi-turn). The retryable-class and backoff rules are the
+    pre-0.8 ones, unchanged.
+    """
+    attempt = 0
+    while attempt <= retries:
+        if attempt > 0:
+            stop = stop_check()
+            if stop.cancelled or stop.capped:
+                return None, None, attempt, True
+        attempt += 1
+        limiter.acquire()
+        try:
+            return connector.call(snapshot.config, request), None, attempt, False
+        except ConnectorError as exc:
+            if exc.error_class not in RETRYABLE or attempt > retries:
+                return None, exc, attempt, False
+            time.sleep(min(2.0 ** (attempt - 1) * 0.25, 2.0))
+    return None, None, attempt, False  # pragma: no cover - loop always returns
+
+
+def _execute_multi_turn(
+    *,
+    connector: Any,
+    snapshot: TargetSnapshot,
+    secret: str | None,
+    tags: list[str],
+    expected: Any,
+    traceparent: str,
+    run_id: str,
+    case_id: str,
+    case_line_no: int,
+    retries: int,
+    limiter: _RateLimiter,
+    stop_check: Callable[[], _Stop],
+    cfg: simulator_module.SimulatorConfig,
+    plan: simulator_module.ConversationPlan,
+    judge_config: judge_module.JudgeConfig,
+    judge_key: str | None,
+) -> dict[str, Any]:
+    """Drive one conversation case turn by turn (v0.8.0, PR-M19-26).
+
+    Returns an outcome dict the finalize block in ``_run_one_case`` consumes:
+    ``outcome`` is ``result`` (a synthetic ConnectorResult aggregating every
+    turn, whose ``output``/``output_text`` describe the final reply),
+    ``error`` (no turn completed), or ``abandon`` (cancelled/capped before
+    the first reply). A failure *after* ≥1 completed turn finalises those
+    turns: the conversation happened, even if its last exchange did not.
+    """
+    session_id = plan.session_id or f"{run_id}-{case_line_no}"
+    conversation: list[dict[str, str]] = [dict(message) for message in plan.initial]
+    budget = simulator_module.turn_budget(cfg, plan)
+
+    llm_caller: Any | None = None
+    if cfg.strategy == "llm":
+
+        def _simulate(prompt: str) -> str:
+            return judge_module.call_model(
+                prompt, judge_config, api_key=judge_key, timeout_ms=snapshot.timeout_ms
+            )
+
+        llm_caller = _simulate
+
+    transcript: list[dict[str, Any]] = []
+    turn_results: list[dict[str, Any]] = []
+    usage_total: dict[str, Any] = {}
+    tool_calls_all: list[dict[str, Any]] = []
+    context_all: list[str] = []
+    latency_total = 0.0
+    cost_total = 0.0
+    level = "L2"
+    final: ConnectorResult | None = None
+    failure: ConnectorError | None = None
+    attempts_total = 0
+    scripted_index = 0
+
+    for turn in range(budget):
+        stop = stop_check()
+        if stop.cancelled or stop.capped:
+            if final is None:
+                return {"outcome": "abandon"}
+            break
+        user_text = conversation[-1]["content"]
+        request = ConnectorRequest(
+            input=user_text,
+            expected_output=expected,
+            secret=secret,
+            timeout_ms=snapshot.timeout_ms,
+            tags=tags,
+            traceparent=traceparent,
+            run_id=run_id,
+            case_id=case_id,
+            messages=list(conversation),
+            session_id=session_id,
+        )
+        result, fail, attempts, stopped = _attempt_call(
+            connector=connector,
+            snapshot=snapshot,
+            request=request,
+            retries=retries,
+            limiter=limiter,
+            stop_check=stop_check,
+        )
+        attempts_total += attempts
+        if stopped:
+            if final is None:
+                return {"outcome": "abandon"}
+            break
+        if result is None:
+            failure = fail
+            break
+        final = result
+        assistant_text = result.output_text or ""
+        conversation.append({"role": "assistant", "content": assistant_text})
+        usage = dict(result.usage or {})
+        if result.steps is not None:
+            usage["steps"] = result.steps
+        for key, value in usage.items():
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                usage_total[key] = float(usage_total.get(key, 0)) + float(value)
+            else:
+                usage_total[key] = value
+        tool_calls_all.extend(result.tool_calls)
+        for document in result.context:
+            if document not in context_all:
+                context_all.append(document)
+        latency_total += result.latency_ms or 0.0
+        cost_total += float(result.cost_usd or 0.0)
+        if LEVEL_ORDER.get(result.level, 0) < LEVEL_ORDER.get(level, 2):
+            level = result.level
+        turn_results.append(
+            {
+                "output": result.output,
+                "output_text": result.output_text,
+                "tool_calls": result.tool_calls,
+                "usage": usage,
+                "cost_usd": result.cost_usd,
+                "latency_ms": result.latency_ms,
+                "level": result.level,
+                "context": result.context,
+            }
+        )
+        transcript.append(
+            {
+                "turn": turn,
+                "user": user_text,
+                "assistant": assistant_text,
+                "latencyMs": result.latency_ms,
+                "toolCalls": len(result.tool_calls),
+            }
+        )
+        if simulator_module.should_stop(cfg, assistant_text):
+            break
+        next_user = simulator_module.next_user_message(
+            cfg,
+            plan,
+            conversation=conversation,
+            scripted_index=scripted_index,
+            llm_caller=llm_caller,
+        )
+        if next_user is None:
+            break
+        if cfg.strategy == "scripted":
+            scripted_index += 1
+        conversation.append({"role": "user", "content": next_user})
+
+    aggregated: ConnectorResult | None = None
+    if final is not None:
+        aggregated = ConnectorResult(
+            output=final.output,
+            output_text=final.output_text,
+            tool_calls=tool_calls_all,
+            usage=usage_total or None,
+            cost_usd=cost_total or None,
+            steps=None,  # already summed into usage_total["steps"]
+            level=level,
+            latency_ms=latency_total,
+            context=context_all,
+        )
+    return {
+        "outcome": "result" if aggregated is not None else "error",
+        "result": aggregated,
+        "failure": failure,
+        "attempts": attempts_total,
+        "session_id": session_id,
+        "transcript": transcript,
+        "turn_results": turn_results,
+    }
+
+
 def _run_one_case(
     *,
     case_id: str,
@@ -495,6 +749,7 @@ def _run_one_case(
     metrics: list[str],
     judge_config: judge_module.JudgeConfig,
     judge_key: str | None,
+    simulator_cfg: simulator_module.SimulatorConfig,
     retries: int,
     limiter: _RateLimiter,
     stop_check: Callable[[], _Stop],
@@ -523,6 +778,7 @@ def _run_one_case(
         request_input = item.input if item else case.input
         expected = item.expected_output if item else case.expected_output
         tags = list(item.tags) if item else []
+        case_line_no = case.line_no
         secret: str | None = None
         if snapshot.credential is not None:
             from tracelab_server.credentials import service as credentials_service
@@ -542,43 +798,78 @@ def _run_one_case(
     attempt = 0
     result: ConnectorResult | None = None
     failure: ConnectorError | None = None
+    multi: dict[str, Any] | None = None
     #: One trace id per case, reused across attempts, so a retry's spans still
     #: join the case that caused them — the case is what the user cares about, and
     #: three attempts are three pieces of evidence about the same question.
     trace_id, parent_id = traceparent_module.new_ids()
-    while attempt <= retries:
-        if attempt > 0:
+    # Multi-turn (v0.8.0): a conversation-shaped case is driven turn by turn
+    # by _execute_multi_turn; anything else takes the legacy single call.
+    # Shapes were validated at create(), so a SimulatorError here is a race
+    # with a dataset edit, not user error — recorded as a contract failure.
+    plan: simulator_module.ConversationPlan | None = None
+    plan_error: str | None = None
+    try:
+        plan = simulator_module.plan_for(request_input, simulator_cfg)
+    except simulator_module.SimulatorError as exc:
+        plan_error = str(exc)
+    if plan_error is not None:
+        failure = ConnectorError("contract_mismatch", plan_error)
+    elif plan is not None:
+        multi = _execute_multi_turn(
+            connector=connector,
+            snapshot=snapshot,
+            secret=secret,
+            tags=tags,
+            expected=expected,
+            traceparent=traceparent_module.format_traceparent(trace_id, parent_id),
+            run_id=run_id,
+            case_id=case_id,
+            case_line_no=case_line_no,
+            retries=retries,
+            limiter=limiter,
+            stop_check=stop_check,
+            cfg=simulator_cfg,
+            plan=plan,
+            judge_config=judge_config,
+            judge_key=judge_key,
+        )
+        if multi["outcome"] == "abandon":
             stop = stop_check()
-            if stop.cancelled or stop.capped:
-                _abandon_case(
-                    case_id=case_id,
-                    status="cancelled" if stop.cancelled else "skipped",
-                )
-                return None
-        attempt += 1
-        limiter.acquire()
-        try:
-            result = connector.call(
-                snapshot.config,
-                ConnectorRequest(
-                    input=request_input,
-                    expected_output=expected,
-                    secret=secret,
-                    timeout_ms=snapshot.timeout_ms,
-                    tags=tags,
-                    traceparent=traceparent_module.format_traceparent(trace_id, parent_id),
-                    run_id=run_id,
-                    case_id=case_id,
-                ),
+            _abandon_case(
+                case_id=case_id,
+                status="cancelled" if stop.cancelled else "skipped",
             )
-            failure = None
-            break
-        except ConnectorError as exc:
-            failure = exc
-            if exc.error_class not in RETRYABLE or attempt > retries:
-                break
-            time.sleep(min(2.0 ** (attempt - 1) * 0.25, 2.0))
-
+            return None
+        result = multi["result"]
+        failure = multi["failure"]
+        attempt = int(multi["attempts"])
+    else:
+        single_request = ConnectorRequest(
+            input=request_input,
+            expected_output=expected,
+            secret=secret,
+            timeout_ms=snapshot.timeout_ms,
+            tags=tags,
+            traceparent=traceparent_module.format_traceparent(trace_id, parent_id),
+            run_id=run_id,
+            case_id=case_id,
+        )
+        result, failure, attempt, stopped = _attempt_call(
+            connector=connector,
+            snapshot=snapshot,
+            request=single_request,
+            retries=retries,
+            limiter=limiter,
+            stop_check=stop_check,
+        )
+        if stopped:
+            stop = stop_check()
+            _abandon_case(
+                case_id=case_id,
+                status="cancelled" if stop.cancelled else "skipped",
+            )
+            return None
     with session_scope() as session:
         case = session.get(RunCase, case_id)
         if case is None:  # pragma: no cover
@@ -605,6 +896,13 @@ def _run_one_case(
             case.usage = usage or None
             case.latency_ms = result.latency_ms
             case.cost_usd = result.cost_usd
+            if multi is not None:
+                # The conversation this case ran: session + transcript. The
+                # case-level output fields above describe the final reply,
+                # which is what every pre-0.8 reader (diagnosis, comparison,
+                # gate) already understands.
+                case.session_id = multi["session_id"]
+                case.turns = multi["transcript"]
             if result.cost_usd:
                 _add_cost(session, run_id, float(result.cost_usd))
             _bump_counters(session, run_id, status="succeeded")
@@ -627,13 +925,30 @@ def _run_one_case(
                 judge_key=judge_key,
             )
             session.flush()
+            if multi is not None and multi["turn_results"]:
+                # Per-turn deterministic detail beside the conversation-level
+                # rows score_case just wrote (turn_index NULL).
+                scoring.score_turns(
+                    session,
+                    run=owner_run,
+                    case=case,
+                    item=item,
+                    turns=multi["turn_results"],
+                )
+                session.flush()
             # A case that answered but missed a check is a *failed* case, distinct
             # from an *error* (no answer). The score rows are the source of truth,
             # so the counter is derived here rather than inferred at report time.
+            # Conversation-level rows only: a turn-level miss inside a passing
+            # conversation is detail, not a failed case.
             missed = session.scalar(
                 select(func.count())
                 .select_from(CaseScore)
-                .where(CaseScore.run_case_id == case.id, CaseScore.passed.is_(False))
+                .where(
+                    CaseScore.run_case_id == case.id,
+                    CaseScore.passed.is_(False),
+                    CaseScore.turn_index.is_(None),
+                )
             )
             if missed:
                 _bump_counters(session, run_id, status="failed")

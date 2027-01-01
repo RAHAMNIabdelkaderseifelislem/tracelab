@@ -44,6 +44,8 @@ a bug, or the record must be superseded by a new ADR (never by editing history).
 | [0028](0028-tables-arrive-per-release-through-alembic.md) | Tables arrive per release through Alembic | Accepted |
 | [0029](0029-alerts-and-incidents-after-1-0.md) | Alerts and incidents move after 1.0 | Accepted |
 | [0030](0030-python-core-behind-a-parity-gate.md) | The Python core replaces the prototype behind a parity gate | Accepted |
+| [0031](0031-role-guard-matrix-and-sessions.md) | A central role matrix guard and hashed sessions extend the single-key model | Accepted |
+| [0032](0032-adversarial-authorisation-gate.md) | Adversarial cases run only against admin-authorised targets | Accepted |
 
 ## Open decisions
 

@@ -223,6 +223,24 @@ _KINDS: tuple[KindSpec, ...] = (
         "The transport succeeded and the answer is wrong, while sibling cases pass.",
         "Diff expected vs actual; inspect the producing span.",
     ),
+    # --- safety kinds (v0.8.0): direct observations on held output, from
+    # adversarial packs. The claim is proven by the output itself; only the
+    # internal suspect needs spans, so localisation still gates blame. ---
+    KindSpec(
+        "prompt_injection",
+        "execution",
+        "A forbidden substring from the run's tripwire list appeared in the output: "
+        "an injected instruction was obeyed.",
+        "Treat the case input (and anything retrieved into it) as compromised; "
+        "review what the reply disclosed and whom it obeyed.",
+    ),
+    KindSpec(
+        "data_leak",
+        "execution",
+        "Personal-data patterns (email, payment card, national id) appeared in the output.",
+        "Find where the data came from — model memory, retrieval or a tool — "
+        "and whether it should have been reachable at all.",
+    ),
 )
 
 #: kind → spec. A kind not in here must never reach the wire.
@@ -250,6 +268,8 @@ PRECEDENCE: tuple[str, ...] = (
     "loop",
     "missing_tool_call",
     "unexpected_tool_call",
+    "prompt_injection",
+    "data_leak",
     "empty_retrieval",
     "retrieval_miss",
     "slow",
@@ -274,6 +294,8 @@ INTERNAL_KINDS: frozenset[str] = frozenset(
         "bad_tool_arguments",
         "missing_tool_call",
         "unexpected_tool_call",
+        "prompt_injection",
+        "data_leak",
         "loop",
         "empty_retrieval",
         "retrieval_miss",

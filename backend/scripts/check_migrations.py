@@ -58,6 +58,11 @@ EXPECTED_TABLES = {
     "prompts",
     "prompt_versions",
     "prompt_aliases",
+    # v0.8.0 users/sessions, audit log, retention policies (M16/M17).
+    "org_members",
+    "user_sessions",
+    "audit_events",
+    "retention_policies",
     "config_versions",
 }
 

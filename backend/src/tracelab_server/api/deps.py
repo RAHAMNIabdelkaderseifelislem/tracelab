@@ -29,6 +29,13 @@ def get_db(request: Request) -> Iterator[Session]:
     busy timeout runs out. Logging slow transactions is how that stays visible.
     """
     session = get_session_factory()()
+    # The audit middleware (api/app.py) records the mutation's audit event
+    # into this very session, under a savepoint, before teardown commits it:
+    # a second session here would deadlock on SQLite's single write lock
+    # (the handler session is still open) and lose the event after a 15s
+    # busy-timeout. Same transaction = the event and the mutation commit
+    # together, or not at all.
+    request.state.db_session = session
     origin = note_transaction_origin(sys._getframe(1), label=request.url.path)
     started = time.monotonic()
     try:

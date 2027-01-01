@@ -100,7 +100,23 @@ class OpenAIChatConnector(Connector):
         base = require_str(config, "url").rstrip("/")
         path = config.get("path", "/chat/completions")
         url = f"{base}{path}"
-        context = {"input": request.input, "expected": request.expected_output}
+        # Multi-turn (v0.8.0): a messages template of exactly "{{messages}}"
+        # forwards the whole conversation; {{lastUser}} reaches just the
+        # latest user turn. Single-turn configs are untouched.
+        last_user = None
+        for message in reversed(request.messages or []):
+            if isinstance(message, dict) and message.get("role") == "user":
+                last_user = (
+                    message.get("content") if isinstance(message.get("content"), str) else None
+                )
+                break
+        context = {
+            "input": request.input,
+            "expected": request.expected_output,
+            "messages": request.messages,
+            "sessionId": request.session_id,
+            "lastUser": last_user,
+        }
         messages = render(config["messages"], context)
 
         body: dict[str, Any] = {

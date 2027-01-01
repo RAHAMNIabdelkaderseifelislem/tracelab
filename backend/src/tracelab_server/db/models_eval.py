@@ -113,7 +113,7 @@ class Target(Base):
             name="environment_valid",
         ),
         CheckConstraint(
-            "connector_kind IN ('http_json','openai_chat','sse_stream')",
+            "connector_kind IN ('http_json','openai_chat','sse_stream','mcp')",
             name="connector_kind_valid",
         ),
         CheckConstraint("timeout_ms > 0", name="timeout_positive"),
@@ -152,6 +152,14 @@ class Target(Base):
         JsonType, nullable=False, default=list
     )
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    #: v0.8.0: adversarial packs (prompt injection, tool misuse, exfiltration)
+    #: may only run against a target an operator has explicitly confirmed they
+    #: own or are authorised to test. NULL = not confirmed: a run whose dataset
+    #: carries adversarial cases is refused before the first call. The
+    #: `*_by` attribution (member/key id) is recorded because "I confirm" must
+    #: answer "confirmed by whom" a year later.
+    adversarial_authorized_at = timestamp_column(nullable=True)
+    adversarial_authorized_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at = timestamp_column(server_default=func.now(), nullable=False)
     updated_at = timestamp_column(server_default=func.now(), onupdate=func.now(), nullable=False)
     archived_at = timestamp_column(nullable=True)
@@ -462,6 +470,14 @@ class RunCase(Base):
     #: call" into "here is the span where the tool ran". Indexed because the join
     #: is a lookup by trace id, once per case, on every run report.
     trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    #: v0.8.0 multi-turn: the conversation this case ran under. ``session_id``
+    #: is the case's declared session (or the engine-generated
+    #: ``<run>-<line>``), sent to the target on every turn so a stateful agent
+    #: keeps one conversation. ``turns`` is the transcript the engine drove:
+    #: ``[{"turn": n, "user": "...", "assistant": "...", "latencyMs": ...}]``.
+    #: NULL/empty on a single-turn case — the legacy path stores no transcript.
+    session_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    turns: Mapped[list[dict[str, Any]] | None] = mapped_column(JsonType, nullable=True)
     started_at = timestamp_column(nullable=True)
     finished_at = timestamp_column(nullable=True)
     created_at = timestamp_column(server_default=func.now(), nullable=False)
@@ -484,7 +500,13 @@ class CaseScore(Base):
 
     __tablename__ = "case_scores"
     __table_args__ = (
-        UniqueConstraint("run_case_id", "metric", name="uq_case_scores_run_case_id_metric"),
+        # (run_case_id, metric, turn_index): NULL turn_index is the
+        # conversation-level row; per-turn rows (multi-turn, v0.8.0) sit
+        # beside it. SQL treats NULLs as distinct, so the DB does not enforce
+        # "one conversation row per metric" — the engine writes exactly one.
+        UniqueConstraint(
+            "run_case_id", "metric", "turn_index", name="uq_case_scores_run_case_id_metric"
+        ),
         Index("ix_case_scores_run_id_metric", "run_id", "metric"),
         CheckConstraint("kind IN ('deterministic','model_graded')", name="kind_valid"),
         CheckConstraint("value IS NULL OR (value >= 0 AND value <= 1)", name="value_in_range"),
@@ -506,6 +528,10 @@ class CaseScore(Base):
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
     metric: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: v0.8.0 multi-turn: which turn this score judged. NULL = the
+    #: conversation-level score (the only kind pre-0.8 runs have, and the kind
+    #: comparisons/gates read). Per-turn rows (0-based) sit beside it.
+    turn_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     metric_version: Mapped[str] = mapped_column(String(32), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False, default="deterministic")
     aggregation: Mapped[str] = mapped_column(String(16), nullable=False, default="binary")

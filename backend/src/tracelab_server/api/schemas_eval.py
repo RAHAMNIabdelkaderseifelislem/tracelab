@@ -21,7 +21,8 @@ from pydantic import Field, field_validator
 
 from tracelab_server.api.schemas import WireModel
 
-ConnectorKind = Literal["http_json", "openai_chat", "sse_stream"]
+ConnectorKind = Literal["http_json", "openai_chat", "sse_stream", "mcp"]
+RoleName = Literal["viewer", "annotator", "admin"]
 Environment = Literal["sandbox", "dev", "staging", "production"]
 CredentialKind = Literal["encrypted", "env_ref"]
 
@@ -136,6 +137,11 @@ class RunCreate(WireModel):
     #: Restrict the run to one split of the dataset version. An unknown split name
     #: yields zero cases, which is a 400 naming the split rather than an empty run.
     split: str | None = Field(default=None, max_length=32)
+    #: v0.8.0 multi-turn: bounded simulated-user policy for conversation cases,
+    #: e.g. ``{"strategy": "scripted"}`` or
+    #: ``{"strategy": "llm", "maxTurns": 6, "stopPhrases": ["[DONE]"]}``.
+    #: Validated (and bounded) at run creation; stored on the run config.
+    user_simulator: dict[str, Any] | None = None
 
 
 class DatasetVersionCreate(WireModel):
@@ -256,3 +262,74 @@ class ReplayRequest(WireModel):
     """
 
     confirm_side_effects: bool = False
+
+
+# --- v0.8.0: identity, audit, retention, adversarial ------------------------
+
+
+class LoginRequest(WireModel):
+    """Email + password -> session token (ADR-0031)."""
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=1024)
+    project_slug: str | None = Field(default=None, max_length=128)
+
+
+class MemberCreate(WireModel):
+    """Provision a member. HTTP-minted members default to viewer."""
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=8, max_length=1024)
+    role: RoleName = "viewer"
+    display_name: str | None = Field(default=None, max_length=200)
+
+
+class MemberRoleUpdate(WireModel):
+    role: RoleName
+
+
+class ApiKeyCreate(WireModel):
+    """Mint a project-scoped key. The plaintext is returned exactly once.
+
+    Defaults to viewer: least privilege for keys minted over HTTP. Rotation
+    (create successor + revoke predecessor) is the supported path to a new
+    secret; there is no endpoint that reads a key back.
+    """
+
+    name: str = Field(min_length=1, max_length=200)
+    role: RoleName = "viewer"
+
+
+class ApiKeyRotate(WireModel):
+    #: Role for the successor key; inherits the old key's role when absent.
+    role: RoleName | None = None
+
+
+class RetentionPolicyPut(WireModel):
+    """Set keep-N-days windows. ``null`` clears a window (keep forever)."""
+
+    traces_days: int | None = Field(default=None, ge=1, le=36500)
+    runs_days: int | None = Field(default=None, ge=1, le=36500)
+
+
+class RetentionDryRun(WireModel):
+    """What-if windows for one planning pass; absent = the stored policy."""
+
+    traces_days: int | None = Field(default=None, ge=1, le=36500)
+    runs_days: int | None = Field(default=None, ge=1, le=36500)
+
+
+class AdversarialAuthorize(WireModel):
+    """The ownership confirmation adversarial packs demand (ADR-0032).
+
+    ``confirm`` must be literally true — the act is recorded with the
+    confirmer's identity, so a missing/false field is a 400, not a default.
+    """
+
+    confirm: bool
+
+
+class PackMaterialize(WireModel):
+    """Create a dataset from a built-in adversarial pack."""
+
+    name: str = Field(min_length=1, max_length=200)
