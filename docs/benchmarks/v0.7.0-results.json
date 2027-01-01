@@ -715,12 +715,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "auth_failed",
-            "target.auth"
-          ]
-        ],
+        "rules": [["auth_failed", "target.auth"]],
         "model": null,
         "both": null
       }
@@ -732,12 +727,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "auth_failed",
-            "target.auth"
-          ]
-        ],
+        "rules": [["auth_failed", "target.auth"]],
         "model": null,
         "both": null
       }
@@ -749,12 +739,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "auth_failed",
-            "target.auth"
-          ]
-        ],
+        "rules": [["auth_failed", "target.auth"]],
         "model": null,
         "both": null
       }
@@ -766,12 +751,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "auth_failed",
-            "target.auth"
-          ]
-        ],
+        "rules": [["auth_failed", "target.auth"]],
         "model": null,
         "both": null
       }
@@ -783,12 +763,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "auth_failed",
-            "target.auth"
-          ]
-        ],
+        "rules": [["auth_failed", "target.auth"]],
         "model": null,
         "both": null
       }
@@ -800,12 +775,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "auth_failed",
-            "target.auth"
-          ]
-        ],
+        "rules": [["auth_failed", "target.auth"]],
         "model": null,
         "both": null
       }
@@ -817,12 +787,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "invalid_json",
-            "target.contract.json"
-          ]
-        ],
+        "rules": [["invalid_json", "target.contract.json"]],
         "model": null,
         "both": null
       }
@@ -834,12 +799,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "invalid_json",
-            "target.contract.json"
-          ]
-        ],
+        "rules": [["invalid_json", "target.contract.json"]],
         "model": null,
         "both": null
       }
@@ -851,12 +811,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "invalid_json",
-            "target.contract.json"
-          ]
-        ],
+        "rules": [["invalid_json", "target.contract.json"]],
         "model": null,
         "both": null
       }
@@ -868,12 +823,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "invalid_json",
-            "target.contract.json"
-          ]
-        ],
+        "rules": [["invalid_json", "target.contract.json"]],
         "model": null,
         "both": null
       }
@@ -885,12 +835,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "invalid_json",
-            "target.contract.json"
-          ]
-        ],
+        "rules": [["invalid_json", "target.contract.json"]],
         "model": null,
         "both": null
       }
@@ -902,12 +847,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "invalid_json",
-            "target.contract.json"
-          ]
-        ],
+        "rules": [["invalid_json", "target.contract.json"]],
         "model": null,
         "both": null
       }
@@ -919,16 +859,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "retrieval_miss",
-            "retriever"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["retrieval_miss", "retriever"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -952,16 +883,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "retrieval_miss",
-            "retriever"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["retrieval_miss", "retriever"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1045,12 +967,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1122,16 +1039,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "missing_tool_call",
-            "router"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["missing_tool_call", "router"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1143,16 +1051,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "missing_tool_call",
-            "router"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["missing_tool_call", "router"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1176,12 +1075,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "empty_response",
-            "target.response"
-          ]
-        ],
+        "rules": [["empty_response", "target.response"]],
         "model": null,
         "both": null
       }
@@ -1193,12 +1087,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "empty_response",
-            "target.response"
-          ]
-        ],
+        "rules": [["empty_response", "target.response"]],
         "model": null,
         "both": null
       }
@@ -1210,12 +1099,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "empty_response",
-            "target.response"
-          ]
-        ],
+        "rules": [["empty_response", "target.response"]],
         "model": null,
         "both": null
       }
@@ -1227,12 +1111,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "empty_response",
-            "target.response"
-          ]
-        ],
+        "rules": [["empty_response", "target.response"]],
         "model": null,
         "both": null
       }
@@ -1244,12 +1123,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "empty_response",
-            "target.response"
-          ]
-        ],
+        "rules": [["empty_response", "target.response"]],
         "model": null,
         "both": null
       }
@@ -1261,12 +1135,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "empty_response",
-            "target.response"
-          ]
-        ],
+        "rules": [["empty_response", "target.response"]],
         "model": null,
         "both": null
       }
@@ -1278,12 +1147,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "server_error",
-            "target.server"
-          ]
-        ],
+        "rules": [["server_error", "target.server"]],
         "model": null,
         "both": null
       }
@@ -1307,12 +1171,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "server_error",
-            "target.server"
-          ]
-        ],
+        "rules": [["server_error", "target.server"]],
         "model": null,
         "both": null
       }
@@ -1336,12 +1195,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "server_error",
-            "target.server"
-          ]
-        ],
+        "rules": [["server_error", "target.server"]],
         "model": null,
         "both": null
       }
@@ -1365,16 +1219,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "guardrail_block",
-            "writer"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1386,16 +1231,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "guardrail_block",
-            "writer"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1407,16 +1243,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "guardrail_block",
-            "writer"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["guardrail_block", "writer"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1464,12 +1291,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1577,12 +1399,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "loop",
-            "order-agent"
-          ]
-        ],
+        "rules": [["loop", "order-agent"]],
         "model": null,
         "both": null
       }
@@ -1594,12 +1411,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "loop",
-            "order-agent"
-          ]
-        ],
+        "rules": [["loop", "order-agent"]],
         "model": null,
         "both": null
       }
@@ -1623,16 +1435,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "empty_retrieval",
-            "retriever"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1644,16 +1447,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "empty_retrieval",
-            "retriever"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1665,16 +1459,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "empty_retrieval",
-            "retriever"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["empty_retrieval", "retriever"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -1722,12 +1507,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "rate_limited",
-            "target.rate_limit"
-          ]
-        ],
+        "rules": [["rate_limited", "target.rate_limit"]],
         "model": null,
         "both": null
       }
@@ -1739,12 +1519,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "rate_limited",
-            "target.rate_limit"
-          ]
-        ],
+        "rules": [["rate_limited", "target.rate_limit"]],
         "model": null,
         "both": null
       }
@@ -1756,12 +1531,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "rate_limited",
-            "target.rate_limit"
-          ]
-        ],
+        "rules": [["rate_limited", "target.rate_limit"]],
         "model": null,
         "both": null
       }
@@ -1773,12 +1543,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "rate_limited",
-            "target.rate_limit"
-          ]
-        ],
+        "rules": [["rate_limited", "target.rate_limit"]],
         "model": null,
         "both": null
       }
@@ -1790,12 +1555,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "rate_limited",
-            "target.rate_limit"
-          ]
-        ],
+        "rules": [["rate_limited", "target.rate_limit"]],
         "model": null,
         "both": null
       }
@@ -1807,12 +1567,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "rate_limited",
-            "target.rate_limit"
-          ]
-        ],
+        "rules": [["rate_limited", "target.rate_limit"]],
         "model": null,
         "both": null
       }
@@ -1824,12 +1579,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "slow",
-            "router"
-          ]
-        ],
+        "rules": [["slow", "router"]],
         "model": null,
         "both": null
       }
@@ -1841,12 +1591,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "slow",
-            "router"
-          ]
-        ],
+        "rules": [["slow", "router"]],
         "model": null,
         "both": null
       }
@@ -1858,12 +1603,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "slow",
-            "router"
-          ]
-        ],
+        "rules": [["slow", "router"]],
         "model": null,
         "both": null
       }
@@ -1875,12 +1615,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "slow",
-            "router"
-          ]
-        ],
+        "rules": [["slow", "router"]],
         "model": null,
         "both": null
       }
@@ -1892,12 +1627,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "slow",
-            "router"
-          ]
-        ],
+        "rules": [["slow", "router"]],
         "model": null,
         "both": null
       }
@@ -1909,12 +1639,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "slow",
-            "router"
-          ]
-        ],
+        "rules": [["slow", "router"]],
         "model": null,
         "both": null
       }
@@ -1926,12 +1651,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "timeout",
-            "target.timeout"
-          ]
-        ],
+        "rules": [["timeout", "target.timeout"]],
         "model": null,
         "both": null
       }
@@ -1943,12 +1663,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "timeout",
-            "target.timeout"
-          ]
-        ],
+        "rules": [["timeout", "target.timeout"]],
         "model": null,
         "both": null
       }
@@ -1960,12 +1675,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "timeout",
-            "target.timeout"
-          ]
-        ],
+        "rules": [["timeout", "target.timeout"]],
         "model": null,
         "both": null
       }
@@ -1977,12 +1687,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "timeout",
-            "target.timeout"
-          ]
-        ],
+        "rules": [["timeout", "target.timeout"]],
         "model": null,
         "both": null
       }
@@ -1994,12 +1699,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "timeout",
-            "target.timeout"
-          ]
-        ],
+        "rules": [["timeout", "target.timeout"]],
         "model": null,
         "both": null
       }
@@ -2011,12 +1711,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "timeout",
-            "target.timeout"
-          ]
-        ],
+        "rules": [["timeout", "target.timeout"]],
         "model": null,
         "both": null
       }
@@ -2064,16 +1759,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "tool_exception",
-            "order-agent"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["tool_exception", "order-agent"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
@@ -2085,16 +1771,7 @@
       "role": "affected",
       "verdict": "diagnosed",
       "ranked": {
-        "rules": [
-          [
-            "tool_exception",
-            "order-agent"
-          ],
-          [
-            "wrong_answer",
-            "writer"
-          ]
-        ],
+        "rules": [["tool_exception", "order-agent"], ["wrong_answer", "writer"]],
         "model": null,
         "both": null
       }
