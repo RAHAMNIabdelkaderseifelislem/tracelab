@@ -84,7 +84,7 @@ dataset, which is useful for evaluation but obviously not live.
 | `TRACELAB_API_KEY` | API | yes in production | Bearer token for write endpoints |
 | `TRACELAB_STORE` | API | no | `memory` (default) or `postgres` |
 | `DATABASE_URL` | API | when store=postgres | Postgres connection string |
-| `TRACELAB_CORS_ORIGIN` | API | no | Dashboard origin, default `*` |
+| `TRACELAB_CORS_ALLOW_ORIGINS` | API | no | Comma-separated cross-origin allowlist; default `http://localhost:3000,http://127.0.0.1:3000`. Set `*` only for deployments that deliberately accept calls from any origin |
 | `TRACELAB_API_URL` | web | no | API base URL; absent ⇒ demo mode |
 | `TRACELAB_API_KEY` | web | no | Server-side key for the dashboard |
 | `TRACELAB_PROJECT_ID` | web | no | Project to display, default `demo` |
