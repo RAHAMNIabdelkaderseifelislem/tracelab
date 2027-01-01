@@ -51,6 +51,11 @@ PREFIXES: Final = frozenset(
         "prmv",
         "pal",
         "cfgv",
+        # v0.8.0 members, sessions, audit events, retention policies.
+        "mem",
+        "ses",
+        "aud",
+        "ret",
     }
 )
 

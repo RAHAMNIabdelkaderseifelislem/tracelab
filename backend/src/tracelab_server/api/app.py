@@ -15,7 +15,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from tracelab_server import VERSION
 from tracelab_server.api.deps import bearer_token
+from tracelab_server.api.rbac import RoleGuard
 from tracelab_server.api.routes import (
+    api_keys,
+    audit,
+    auth,
     baselines,
     credentials,
     datasets,
@@ -23,11 +27,14 @@ from tracelab_server.api.routes import (
     health,
     ingest,
     jobs,
+    members,
     prompts,
+    retention,
     runs,
     targets,
     traces,
 )
+from tracelab_server.audit import service as audit_service
 from tracelab_server.config import get_settings
 from tracelab_server.core.errors import ApiError, payload_too_large
 from tracelab_server.db.session import session_scope
@@ -35,7 +42,18 @@ from tracelab_server.tenancy.service import authenticate, bootstrap_key_from_env
 
 #: Served without a credential: a load balancer has none, and OpenAPI is public.
 PUBLIC_PATHS = frozenset(
-    {"/health", "/healthz", "/readyz", "/version", "/openapi.json", "/docs", "/redoc"}
+    {
+        "/health",
+        "/healthz",
+        "/readyz",
+        "/version",
+        "/openapi.json",
+        "/docs",
+        "/redoc",
+        # v0.8.0: login is how a credential comes to exist; it verifies the
+        # password itself and records its own audit event.
+        "/v1/auth/login",
+    }
 )
 
 logger = logging.getLogger("tracelab.api")
@@ -163,6 +181,65 @@ def create_app() -> FastAPI:
         allow_headers=["content-type", "authorization"],
     )
 
+    # Registered before authenticate_request so it executes *inside* it:
+    # authentication resolves the credential (and its role), the role guard
+    # refuses under-roled requests, and this audit middleware — registered
+    # first of the three, executed between guard and router — records each
+    # successful mutation exactly once (v0.8.0, M17/ADR-0031).
+    app.add_middleware(RoleGuard)
+
+    @app.middleware("http")
+    async def audit_request(request: Request, call_next: Any) -> Any:
+        """Record one audit event per successful mutating /v1 request.
+
+        Failure to write the event must never fail the mutation it describes
+        (the mutation already committed): log and move on. The event carries
+        no body and no credential — actor, role, route, status, target id.
+        """
+        response = await call_next(request)
+        auth = getattr(request.state, "auth", None)
+        if (
+            auth is None
+            or request.method not in {"POST", "PUT", "PATCH", "DELETE"}
+            or not request.url.path.startswith("/v1/")
+            or request.url.path == "/v1/auth/login"
+            or response.status_code >= 400
+        ):
+            return response
+        route = request.scope.get("route")
+        path = getattr(route, "path", None) or request.url.path
+        params = request.scope.get("path_params") or {}
+        target_id = next((str(value) for value in params.values()), None)
+        try:
+            # Write into the handler's own session (stashed by deps.get_db)
+            # under a savepoint: commits atomically with the mutation, never
+            # contends for SQLite's write lock, and a failed insert rolls
+            # back to the savepoint instead of poisoning the mutation.
+            handler_session = getattr(request.state, "db_session", None)
+            if handler_session is not None:
+                with handler_session.begin_nested():
+                    audit_service.record(
+                        handler_session,
+                        auth=auth,
+                        method=request.method,
+                        path=str(path),
+                        status_code=response.status_code,
+                        target_id=target_id,
+                    )
+            else:  # pragma: no cover - every /v1 handler takes DbSession
+                with session_scope() as session:
+                    audit_service.record(
+                        session,
+                        auth=auth,
+                        method=request.method,
+                        path=str(path),
+                        status_code=response.status_code,
+                        target_id=target_id,
+                    )
+        except Exception:  # audit must never break the request it audits
+            logger.exception("audit write failed for %s %s", request.method, path)
+        return response
+
     @app.middleware("http")
     async def authenticate_request(request: Request, call_next: Any) -> Any:
         """Authenticate **before** the body is validated.
@@ -262,6 +339,12 @@ def create_app() -> FastAPI:
     app.include_router(diagnosis.router)
     app.include_router(baselines.router)
     app.include_router(prompts.router)
+    # v0.8.0: identity, audit, retention.
+    app.include_router(auth.router)
+    app.include_router(members.router)
+    app.include_router(api_keys.router)
+    app.include_router(audit.router)
+    app.include_router(retention.router)
     return app
 
 

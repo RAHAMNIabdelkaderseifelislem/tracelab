@@ -16,8 +16,13 @@ from sqlalchemy import select
 
 from tracelab_server import connectors
 from tracelab_server.api.deps import Auth, DbSession
-from tracelab_server.api.schemas_eval import ProbeRequest, TargetCreate, TargetUpdate
-from tracelab_server.core.errors import not_found
+from tracelab_server.api.schemas_eval import (
+    AdversarialAuthorize,
+    ProbeRequest,
+    TargetCreate,
+    TargetUpdate,
+)
+from tracelab_server.core.errors import invalid_payload, not_found
 from tracelab_server.db.models import TargetVersion
 from tracelab_server.targets import service
 
@@ -79,7 +84,9 @@ def get_target(
     auth: Auth,
     version: Annotated[int | None, Query()] = None,
 ) -> dict[str, Any]:
-    target = service.get(session, org_id=auth.org_id, target_id=target_id)
+    target = service.get(
+        session, org_id=auth.org_id, project_id=auth.project_id, target_id=target_id
+    )
     versions = list(
         session.scalars(
             select(TargetVersion)
@@ -111,7 +118,9 @@ def get_target(
 def update_target(
     target_id: str, payload: TargetUpdate, session: DbSession, auth: Auth
 ) -> JSONResponse:
-    target = service.get(session, org_id=auth.org_id, target_id=target_id)
+    target = service.get(
+        session, org_id=auth.org_id, project_id=auth.project_id, target_id=target_id
+    )
     fields = payload.model_fields_set
     updated, version = service.update(
         session,
@@ -150,10 +159,36 @@ def update_target(
     )
 
 
+@router.post("/v1/targets/{target_id}/authorize-adversarial")
+def authorize_target_adversarial(
+    target_id: str, payload: AdversarialAuthorize, session: DbSession, auth: Auth
+) -> dict[str, Any]:
+    """Record the ownership confirmation adversarial packs demand (ADR-0032).
+
+    Admin-only per the RBAC matrix. ``confirm`` must be true: this is the
+    operator stating "we own this target or are authorised to test it", and
+    the statement (with the confirmer's identity) is stored on the target.
+    """
+    if not payload.confirm:
+        raise invalid_payload(
+            [{"path": "confirm", "message": "Must be true to confirm authorisation"}]
+        )
+    target = service.authorize_adversarial(
+        session,
+        org_id=auth.org_id,
+        project_id=auth.project_id,
+        target_id=target_id,
+        actor_id=auth.actor_id,
+    )
+    return service.to_wire(target)
+
+
 @router.post("/v1/targets/{target_id}/probe")
 def probe_target(
     target_id: str, payload: ProbeRequest, session: DbSession, auth: Auth
 ) -> dict[str, Any]:
-    target = service.get(session, org_id=auth.org_id, target_id=target_id)
+    target = service.get(
+        session, org_id=auth.org_id, project_id=auth.project_id, target_id=target_id
+    )
     result = service.probe(session, auth, target, probe_input=payload.input)
     return result.to_wire()

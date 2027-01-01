@@ -370,10 +370,41 @@ def update(
     return target, version
 
 
-def get(session: Session, *, org_id: str, target_id: str) -> Target:
-    target = session.scalar(select(Target).where(Target.id == target_id, Target.org_id == org_id))
+def get(session: Session, *, org_id: str, project_id: str, target_id: str) -> Target:
+    """Fetch one target, scoped to the caller's project (v0.8.0).
+
+    Project scoping (not just org) is what makes a target id from project B
+    indistinguishable from a nonexistent id for a project-A credential —
+    the cross-project 404 rule every other surface follows.
+    """
+    target = session.scalar(
+        select(Target).where(
+            Target.id == target_id, Target.org_id == org_id, Target.project_id == project_id
+        )
+    )
     if target is None:
         raise not_found(f"No target {target_id}")
+    return target
+
+
+def authorize_adversarial(
+    session: Session,
+    *,
+    org_id: str,
+    project_id: str,
+    target_id: str,
+    actor_id: str | None,
+) -> Target:
+    """Record the ownership confirmation adversarial packs require (ADR-0032).
+
+    The confirming identity is stored with the timestamp: "authorised" must
+    answer "confirmed by whom" long after the fact. Re-confirming refreshes
+    both fields (and is itself an audited mutation via the middleware).
+    """
+    target = get(session, org_id=org_id, project_id=project_id, target_id=target_id)
+    target.adversarial_authorized_at = datetime.now(UTC)
+    target.adversarial_authorized_by = actor_id
+    session.flush()
     return target
 
 
@@ -507,6 +538,8 @@ def to_wire(target: Target, *, latest_digest: str | None = None) -> dict[str, An
         "declaredComponents": target.declared_components,
         "declaredEdges": target.declared_edges,
         "currentVersion": target.current_version,
+        "adversarialAuthorizedAt": iso(target.adversarial_authorized_at),
+        "adversarialAuthorizedBy": target.adversarial_authorized_by,
         "digest": latest_digest,
         "createdAt": iso(target.created_at),
         "updatedAt": iso(target.updated_at),
@@ -519,6 +552,7 @@ __all__ = [
     "ENVIRONMENTS",
     "ProbeResult",
     "TargetSnapshot",
+    "authorize_adversarial",
     "create",
     "digest_of",
     "get",

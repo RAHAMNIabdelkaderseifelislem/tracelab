@@ -295,7 +295,9 @@ def _resolve_target_version(
         raise invalid_payload(
             [{"path": "targetVersionId", "message": "Unknown target version in this project"}]
         )
-    target = target_service.get(session, org_id=auth.org_id, target_id=row.target_id)
+    target = target_service.get(
+        session, org_id=auth.org_id, project_id=auth.project_id, target_id=row.target_id
+    )
     return {
         "version_id": row.id,
         "digest": row.digest,
@@ -383,7 +385,9 @@ def execute(run_id: str) -> None:
         owner = session.get(Target, version.target_id)
         if owner is None:  # pragma: no cover - RESTRICT foreign key
             raise not_found(f"No target {version.target_id}")
-        target = target_service.get(session, org_id=owner.org_id, target_id=version.target_id)
+        target = target_service.get(
+            session, org_id=owner.org_id, project_id=owner.project_id, target_id=version.target_id
+        )
         snapshot = target_service.snapshot(session, target, version.version)
         rate_limit = target.rate_limit_per_minute
 
