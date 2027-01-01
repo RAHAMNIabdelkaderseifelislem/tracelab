@@ -39,6 +39,9 @@ jobs:
       - name: Action pins are full SHAs (#33)
         run: python3 tools/check_action_pins.py
 
+      - name: One version everywhere (#31)
+        run: python3 tools/check_versions.py
+
       - name: Typecheck
         run: npm run typecheck
 

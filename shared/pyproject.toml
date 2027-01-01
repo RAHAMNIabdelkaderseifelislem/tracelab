@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tracelab-core"
-version = "0.2.0"
+version = "0.8.1"
 description = "Shared primitives (ids, clock, redaction, cost accounting) for TraceLab"
 requires-python = ">=3.11"
 license = { text = "MIT" }

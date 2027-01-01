@@ -10,4 +10,4 @@ export * from './redact.js';
 export * from './cost.js';
 export * from './stats.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.8.1';
