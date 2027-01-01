@@ -723,3 +723,28 @@ class DiagnosisEvidence(Base):
     created_at = timestamp_column(server_default=func.now(), nullable=False)
 
     finding: Mapped[DiagnosisFinding] = relationship(back_populates="evidence")
+
+
+class Baseline(Base):
+    """A named pointer to a run promoted as the project's reference (v0.7.0, M11).
+
+    The regression gate compares candidates against a baseline run.
+    Promotion is an explicit operator act, so the name lives in its own
+    row rather than as a flag on the run: a run is a measurement (mutable
+    history), a baseline is a decision (stable until deliberately moved).
+    One name per project; the row dies with its run.
+    """
+
+    __tablename__ = "baselines"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_baselines_project_name"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
+    created_at = timestamp_column(server_default=func.now(), nullable=False)

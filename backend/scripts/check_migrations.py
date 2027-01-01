@@ -53,6 +53,8 @@ EXPECTED_TABLES = {
     "diagnoses",
     "diagnosis_findings",
     "diagnosis_evidence",
+    # v0.7.0 baselines (prompt registry tables land in the same release).
+    "baselines",
 }
 
 

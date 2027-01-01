@@ -45,6 +45,12 @@ PREFIXES: Final = frozenset(
         "diag",
         "diaf",
         "diae",
+        # v0.7.0 baselines and the prompt/config registry.
+        "bsl",
+        "prm",
+        "prmv",
+        "pal",
+        "cfgv",
     }
 )
 

@@ -212,6 +212,13 @@ class DiagnoseRequest(WireModel):
     judge: dict[str, Any] | None = None
 
 
+class BaselineCreate(WireModel):
+    """Promote an existing run to a named baseline (v0.7.0, M11)."""
+
+    name: str = Field(min_length=1, max_length=128)
+    run_id: str
+
+
 class ReplayRequest(WireModel):
     """Re-execute one case against its run's target version (v0.6.0).
 
