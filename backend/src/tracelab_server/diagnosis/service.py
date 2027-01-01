@@ -115,6 +115,7 @@ def _load_spans(session: Session, case: RunCase) -> tuple[SpanEvidence, ...]:
                 error_message=error_message,
                 duration_ms=float(row.duration_ms) if row.duration_ms is not None else None,
                 attributes=dict(row.attributes or {}),
+                parent_id=row.parent_id,
             )
         )
     return tuple(spans)

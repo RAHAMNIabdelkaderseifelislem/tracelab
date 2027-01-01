@@ -15,6 +15,7 @@ from typing import Any
 from tracelab_server.diagnosis import analyzers
 from tracelab_server.diagnosis.analyzers import (
     CaseEvidence,
+    EvidenceRef,
     ScoreEvidence,
     SpanEvidence,
     diagnose,
@@ -48,6 +49,7 @@ def span(
     duration: float | None = None,
     attributes: dict[str, Any] | None = None,
     sid: str | None = None,
+    parent_id: str | None = None,
 ) -> SpanEvidence:
     return SpanEvidence(
         id=sid or f"span-{name}",
@@ -58,6 +60,7 @@ def span(
         error_message=message,
         duration_ms=duration,
         attributes=attributes or {},
+        parent_id=parent_id,
     )
 
 
@@ -260,6 +263,33 @@ def test_missing_and_unexpected_tool_calls() -> None:
     assert finding.kind == "missing_tool_call"
     assert finding.suspects[0].component is None  # L1: a role, not a component
     assert finding.suspects[0].role == "router"
+
+
+def test_missing_tool_call_attributes_to_deepest_agent_not_router() -> None:
+    """#35: the delegating router is the root agent span; the component that
+    failed to call the tool is the deepest agent below it."""
+    ev = evidence(
+        level="L2",
+        reply_level="L2",
+        expected_tool_names=("lookup_order",),
+        tool_calls=(),
+        spans=(
+            span("router", type="agent", component="router", sid="span-router"),
+            span(
+                "order-agent",
+                type="agent",
+                component="order-agent",
+                sid="span-order-agent",
+                parent_id="span-router",
+            ),
+        ),
+        scores=(score("tools.expected", passed=False, reason="missing tool(s): lookup_order"),),
+    )
+    finding = diagnose(ev).findings[0]
+    assert finding.kind == "missing_tool_call"
+    assert finding.suspects[0].component == "order-agent"
+    assert finding.suspects[0].span_ids == ("span-order-agent",)
+    assert EvidenceRef("span", "span-order-agent") in finding.evidence
 
     unexpected = evidence(
         expected_tool_names=("lookup_order",),
