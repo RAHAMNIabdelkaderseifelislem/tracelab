@@ -5,6 +5,7 @@ FROM node:20-slim AS build
 WORKDIR /repo
 
 COPY package.json package-lock.json ./
+COPY tsconfig.base.json ./
 COPY apps/web/package.json ./apps/web/
 COPY packages/core/package.json ./packages/core/
 # `npm install`, not `npm ci`: this build context carries only the web
