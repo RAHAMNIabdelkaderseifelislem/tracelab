@@ -8,6 +8,7 @@ parsing is.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -100,6 +101,35 @@ def test_openai_transport_sends_the_expected_request_and_records_provenance() ->
     assert body["model"] == "gpt-4o-mini"
     assert "SCORE:" in body["messages"][0]["content"]
     assert "Paris" in body["messages"][0]["content"]
+
+
+def test_groundedness_judge_uses_its_rubric_context_and_stub_transport() -> None:
+    """#5: the groundedness preset ships a versioned rubric; a stub transport
+    proves the prompt carries the retrieved documents and the score parses
+    with groundedness provenance (not the correctness prompt's)."""
+    server = LocalServer(
+        lambda _r: json_reply({"choices": [{"message": {"content": "SCORE: 0.8\nWHY: supported"}}]})
+    )
+    config = judge_module.JudgeConfig(
+        provider="openai", model="gpt-4o-mini", base_url=server.url, temperature=0.0
+    )
+    grounded = replace(
+        case(output="Refunds are available within 30 days [1].", expected="30 days"),
+        context=("[1] Refunds are available within 30 days of purchase.",),
+    )
+    try:
+        outcome = judge_module.judge(
+            grounded, config, api_key="sk-judge-test", metric="judge.groundedness"
+        )
+    finally:
+        server.close()
+
+    assert outcome.value == 0.8, outcome.reason
+    assert outcome.provenance["promptVersion"] == judge_module.GROUNDEDNESS_PROMPT_VERSION
+    assert outcome.provenance["metric"] == "judge.groundedness"
+    sent_prompt = server.requests[0].json()["messages"][0]["content"]
+    assert "30 days of purchase" in sent_prompt  # the retrieved document is the evidence
+    assert "supported by the" in sent_prompt  # the groundedness rubric, not correctness
 
 
 @pytest.mark.parametrize(

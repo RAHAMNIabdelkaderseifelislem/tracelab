@@ -160,7 +160,14 @@ class Outcome:
 @dataclass(frozen=True)
 class CaseView:
     """What a metric sees. Small on purpose: a metric that needs more than this
-    needs a new kind of evidence, and that should be a visible change."""
+    needs a new kind of evidence, and that should be a visible change.
+
+    Retrieval shapes (#5): ``context`` is the tuple of document strings the
+    target said it retrieved, in retrieved order; ``expected_context`` is
+    the tuple of document strings a correct answer should ground in, from
+    the dataset. Precision/recall/mrr/ndcg compare the two by containment;
+    the groundedness judge reads ``context`` as its evidence.
+    """
 
     output: Any
     output_text: str | None
