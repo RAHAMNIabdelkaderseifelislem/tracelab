@@ -1,6 +1,6 @@
 {
   "name": "@tracelab/api",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "TraceLab ingestion and query API",
   "license": "MIT",
   "type": "module",
@@ -13,8 +13,8 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@tracelab/core": "0.7.0",
-    "@tracelab/evaluators": "0.7.0",
+    "@tracelab/core": "0.8.0",
+    "@tracelab/evaluators": "0.8.0",
     "fastify": "^5.2.1",
     "pg": "^8.13.1",
     "zod": "^4.6.7"

@@ -11,6 +11,40 @@ v0.4.0 — instrumented tracing (L1 and L2). In progress on
 join *test cases*; `docs/RELEASE-0.4.0.md` tracks every promised item against the
 specification requirement it satisfies.
 
+### Added (v0.8.0 — multi-turn, safety and users, `docs/RELEASE-0.8.0.md`)
+
+- **Login, roles, project keys, audit log (ADR-0031).** Org members sign
+  in with email + password (PBKDF2) and receive hashed server-side
+  sessions; project API keys carry a role (HTTP-minted default viewer)
+  with rotate/revoke lifecycle; a central route × role matrix
+  (`api/rbac.py`) is enforced by an ASGI guard before body validation and
+  asserted exhaustively against the OpenAPI surface in tests. Every
+  successful mutation writes exactly one audit event in the handler's own
+  transaction, attributable to a member, exportable (JSONL/CSV).
+- **Retention settings with dry run.** Per-project keep-N-days windows
+  for traces and runs; `POST /v1/retention/dry-run` counts deletable rows
+  per table without deleting; apply deletes children-first and is itself
+  audit-logged. Audit events are never deletion targets.
+- **Multi-turn scenarios.** Conversation-shaped inputs (`messages`,
+  `userTurns`, `sessionId`, `userGoal`) run under a bounded simulated
+  user (scripted or LLM, hard-capped, config on the run). Connectors gain
+  `{{messages}}`/`{{sessionId}}`/`{{lastUser}}` templates and a
+  `tracelab-session-id` header. Cases store session + transcript;
+  per-turn deterministic scores (`turn_index`) sit beside the
+  conversation-level rows (NULL) every gate/comparison reads.
+- **MCP connector.** Model Context Protocol tool servers over Streamable
+  HTTP (`initialize` → `tools/call`); tool errors are results, JSON-RPC
+  errors map onto the standard error classes.
+- **Adversarial packs (ADR-0032).** Built-in prompt-injection,
+  tool-misuse and data-exfiltration packs materialise into ordinary
+  datasets; the run engine refuses adversarial-tagged cases against
+  targets no admin has authorised. Diagnosis gains `prompt_injection`
+  and `data_leak` kinds; the demo agent's new `injection` fault plants
+  the weakness the packs detect.
+- **Web UI.** `/login` and a settings area (account, members, retention,
+  adversarial packs + target authorisation); the evaluate wizard gains
+  the MCP connector kind.
+
 ### Added (v0.7.0 — fault-injection benchmark and regression gate, `docs/RELEASE-0.7.0.md`)
 
 - **Fault-injection benchmark.** `tools/benchmark/` runs 16 labelled
