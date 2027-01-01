@@ -6,10 +6,92 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-v0.4.0 — instrumented tracing (L1 and L2). In progress on
-`feat/v0.4.0-instrumented-tracing`, cut from `feat/v0.3.0-targets` because spans
-join *test cases*; `docs/RELEASE-0.4.0.md` tracks every promised item against the
-specification requirement it satisfies.
+Per-release notes live in `docs/RELEASE-<version>.md`; the sections below
+accumulate what shipped since the last cut.
+
+### Added (v0.8.1 — alerts, annotation, retrieval, release hygiene)
+
+- **Alert rules with signed webhook delivery (#7).** Threshold rules over
+  project windows (error rate, p95 latency, spend, score averages) fire
+  idempotently once per window to a webhook carrying an HMAC-SHA256
+  signature over the exact payload bytes, with bounded retries (3) and a
+  delivery ledger. Secrets are sealed at rest and shown once. Dashboard:
+  Settings → Alerts (CRUD, test-fire, deliveries); semantics in
+  `docs/alerts.md`. Rules also evaluate automatically when runs finish.
+- **Human annotation queue (#9).** `/annotate` works a run's cases one at
+  a time, filtered by dataset tag (now carried on the case wire) and
+  stored-score threshold, with numeric/boolean/categorical scoring,
+  comments, reviewer attribution from the signed-in member, an agreement
+  summary, and keyboard-first navigation (j/k/s/p/f) — writes go through
+  the existing labels endpoint as `source: 'human'` scores.
+- **Run-to-run diff view (#4).** `/runs/compare` renders pass rate, mean
+  score, p95 latency and cost deltas, per-case pass→fail/fail→pass
+  transitions with trace links, and evaluator drift — computed by core's
+  `compareEvalRuns`, the same comparison the CI gate uses. Disjoint case
+  sets are named with an explicit zero-overlap warning.
+- **Retrieval metrics in TypeScript (#5).** `contextPrecision` /
+  `contextRecall` pure functions and the `groundedness` LLM-judge preset
+  (citation rubric, `metadata.retrievedContexts` shape documented on
+  `EvalContext`) land in `@tracelab/evaluators` — superseding PR #19,
+  whose branch was never merged. The Python text-containment retrieval
+  metrics and `judge.groundedness` rubric predate this release.
+- **Prompt render endpoint (#38).** `POST /v1/prompts/{id}/render` renders
+  a pinned/aliased version with request variables; incomplete variables
+  return `409` with the missing names.
+- **Operator runbook (#12, `docs/runbook.md`).** Backup/restore with a
+  rehearsed drill, minor-upgrade procedure, sizing guidance, and failure
+  playbooks (store loss, key rotation/loss, disk pressure, failed
+  migrations). Linked from README and the self-hosting guide.
+
+### Changed (v0.8.1)
+
+- **CORS defaults are restrictive (#30).** Default origins are the local
+  dashboard origins only; a wildcard is an explicit operator opt-in via
+  `TRACELAB_CORS_ALLOW_ORIGINS` (documented in the self-hosting guide).
+  All API verbs are allowed cross-origin when origins are configured,
+  with preflight tests for DELETE/PATCH.
+- **One version source of truth (#31).** The root `VERSION` file governs
+  every artifact (npm root/workspaces + lockfile, all three
+  `pyproject.toml`s, Python/TS version constants — previously drifted
+  across 0.1.0–0.8.0). `tools/check_versions.py` enforces it in CI and
+  in the release workflow against the tag. Policy: `docs/release-policy.md`.
+- **GitHub Actions are SHA-pinned (#33).** Every `uses:` carries the full
+  commit SHA with the version as a trailing comment; Dependabot's
+  `github-actions` ecosystem keeps pins current, and
+  `tools/check_action_pins.py` fails CI on any floating ref.
+- **Benchmark freeze discipline (#39, #34, #36).** The frozen corpus now
+  carries a hash manifest CI verifies before accepting results changes
+  (corpus and results never change in one commit); golden tool-fault
+  items record `expectedToolCalls` so `bad_tool_args` is attributable;
+  the harness emits a judge-mode block (stub transport in CI) beside the
+  rules columns. Frozen rerun: rules holdout+tune 100% top-1 kind and
+  component, 0% FPR — both v0.7.0 misses closed.
+- **Shared redaction corpus (#11).** `shared/redaction-corpus.json` pins
+  25 credential-shape vectors (provider keys, JWTs, auth headers,
+  connection strings, cards, benign lookalikes) against every scrubber —
+  shared storage policy (Python + TS, byte-identical), attributor
+  evidence redaction, and the `pii_leak` metric — with divergences
+  recorded in the corpus. Corpus-first also extended all pattern sets
+  (`github_pat_`, connection-string passwords, attributor provider shapes).
+- **Human calibration collection (#37).** `collect_calibration.py`
+  exports a provenance-stamped human corpus from labels-endpoint data
+  (production pairing rules, recomputed κ); `docs/calibration-corpus.md`
+  documents the flow. The in-repo corpus remains the disclosed synthetic
+  seed until the first human freeze — it is not relabelled.
+
+### Fixed (v0.8.1)
+
+- **Diagnosis attribution (#35).** `missing_tool_call` now prefers the
+  deepest agent span owning the tool boundary over the delegating router
+  parent, closing the v0.7.0 component-localisation miss (was 0%).
+
+### Erratum (v0.8.1)
+
+- **Tag `v0.5.0` moved (#32).** The tag pointed at `8f9cdb8`, a
+  pre-squash commit that never landed on `main`; the release shipped
+  from `1d68e72`. The tag now points at `1d68e72`. Going forward, tags
+  are annotated, point at squash-merged `main` commits, and move only
+  via a documented erratum like this one (`docs/release-policy.md`).
 
 ### Added (v0.8.0 — multi-turn, safety and users, `docs/RELEASE-0.8.0.md`)
 
