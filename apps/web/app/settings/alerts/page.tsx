@@ -15,7 +15,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
-import { errorText, sessionCall, type ApiErrorBody } from '@/lib/session';
+import { type ApiErrorBody, errorText, sessionCall } from '@/lib/session';
 
 interface AlertRule {
   id: string;
