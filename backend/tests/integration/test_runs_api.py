@@ -365,6 +365,46 @@ def test_human_labels_calibrate_the_judge(
         judge_server.close()
 
 
+def test_case_wire_carries_dataset_tags_for_the_annotation_queue(
+    client: TestClient, auth: dict[str, str], server: LocalServer
+) -> None:
+    """#9: the queue filters run cases by dataset tag, so `GET .../cases`
+    must carry each item's tags (loaded through dataset_item_id)."""
+    content = "\n".join(
+        [
+            json.dumps(
+                {
+                    "input": "capital of France?",
+                    "expectedOutput": "Paris is the capital of France.",
+                    "expectedTools": ["search"],
+                    "tags": ["geography", "needs-review"],
+                }
+            ),
+            json.dumps(
+                {
+                    "input": "2 + 2?",
+                    "expectedOutput": "Paris is the capital of France.",
+                    "expectedTools": ["search"],
+                }
+            ),
+        ]
+    )
+    target = make_target(client, auth, server)
+    dataset = make_dataset(client, auth, content=content)
+    response = start_run(
+        client,
+        auth,
+        dataset_version_id=dataset["version"]["id"],
+        target_version_id=_target_version_id(client, auth, target),
+        metrics=["status.ok"],
+    )
+    run = wait_for(client, auth, response.json()["id"])
+    cases = client.get(f"/v1/runs/{run['id']}/cases", headers=auth).json()["items"]
+    by_line = {case["lineNo"]: case for case in cases}
+    assert by_line[1]["tags"] == ["geography", "needs-review"]
+    assert by_line[2]["tags"] == []
+
+
 def test_a_cost_cap_stops_the_run_and_keeps_what_completed(
     client: TestClient, auth: dict[str, str]
 ) -> None:

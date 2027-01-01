@@ -355,7 +355,13 @@ def coverage(session: Session, run: Run) -> dict[str, Any]:
     }
 
 
-def case_to_wire(case: RunCase, scores: list[CaseScore], *, span_count: int = 0) -> dict[str, Any]:
+def case_to_wire(
+    case: RunCase,
+    scores: list[CaseScore],
+    *,
+    span_count: int = 0,
+    tags: list[str] | None = None,
+) -> dict[str, Any]:
     def iso(value: datetime | None) -> str | None:
         return value.astimezone(UTC).isoformat() if value else None
 
@@ -366,6 +372,9 @@ def case_to_wire(case: RunCase, scores: list[CaseScore], *, span_count: int = 0)
         "id": case.id,
         "lineNo": case.line_no,
         "status": case.status,
+        # Dataset tags of the item this case ran, when the caller loaded them
+        # (#9 annotation queue filters on these). [] when unknown/unlinked.
+        "tags": tags or [],
         # Per case, so a reader knows whether an empty toolCalls list means "none
         # were called" or "none were visible".
         #
