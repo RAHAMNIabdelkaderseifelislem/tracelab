@@ -1,0 +1,9 @@
+version: 2
+updates:
+  # Actions are pinned to full SHAs with the version as a trailing comment
+  # (#33); Dependabot reads the comment and proposes SHA bumps with the
+  # version noted, so pins stay current without floating refs.
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
