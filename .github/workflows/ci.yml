@@ -114,6 +114,11 @@ jobs:
       - name: Judge calibration (reference corpus, κ ≥ 0.60)
         run: python backend/scripts/check_calibration.py
 
+      # The benchmark corpus is hash-pinned (#39): a corpus change must land
+      # with a manifest refreeze in its own commit, before any results rerun.
+      - name: Benchmark corpus freeze (hash-pin)
+        run: python tools/benchmark/run_benchmark.py --verify-only
+
   python-postgres:
     name: python (postgres)
     runs-on: ubuntu-latest

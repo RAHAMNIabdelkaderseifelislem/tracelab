@@ -42,6 +42,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 os.environ.setdefault("TRACELAB_SECRET_KEY", base64.b64encode(b"\x05" * 32).decode())
 
 import corpus  # noqa: E402
+import freeze  # noqa: E402
 import scoring  # noqa: E402
 
 METRICS = [
@@ -186,7 +187,32 @@ def main() -> int:
         default=str(ROOT / "docs" / "benchmarks"),
         help="where to write v0.7.0-results.{json,md}",
     )
+    parser.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="check the corpus freeze manifest (CI) and exit",
+    )
+    parser.add_argument(
+        "--refreeze-corpus",
+        action="store_true",
+        help="rewrite the freeze manifest for the corpus as-is, then exit (#39)",
+    )
     args = parser.parse_args()
+
+    if args.refreeze_corpus:
+        freeze.write_manifest(ROOT)
+        print(f"froze corpus in {freeze.MANIFEST_RELATIVE}")
+        return 0
+    problems = freeze.verify(ROOT)
+    if args.verify_only:
+        for problem in problems:
+            print(f"FREEZE VIOLATION: {problem}")
+        print("corpus freeze ok" if not problems else "corpus freeze FAILED")
+        return 1 if problems else 0
+    if problems:
+        for problem in problems:
+            print(f"FREEZE VIOLATION: {problem}")
+        return 1
 
     judge_raw = os.environ.get("TRACELAB_BENCH_JUDGE")
     judge: dict[str, Any] | None = None
@@ -388,6 +414,7 @@ def main() -> int:
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_sha": git_sha or "unknown",
         "judge_configured": judge is not None,
+        "corpus_sha256": freeze.corpus_hashes(ROOT),
         "faults_run": selected,
     }
     out_dir = Path(args.out_dir)

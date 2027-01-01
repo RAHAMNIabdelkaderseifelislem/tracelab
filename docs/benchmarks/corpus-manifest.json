@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "corpus": {
+    "tools/benchmark/corpus.py": {
+      "sha256": "666c369de5464f866c6ecb7cdd84d70e105f06bd9712a2276ef5af1f2a441f25",
+      "bytes": 4021
+    },
+    "examples/demo-agent/golden.jsonl": {
+      "sha256": "4e03d060fd3420e9dfc81bc409a689c608eece7d54f28882e535ca8fa8729cfb",
+      "bytes": 1232
+    }
+  },
+  "results_file": "docs/benchmarks/v0.7.0-results.json",
+  "policy": "Update via `run_benchmark.py --refreeze-corpus` in its own commit, before any results rerun. CI verifies these hashes on every push; the benchmark refuses to write results while the corpus drifts."
+}
