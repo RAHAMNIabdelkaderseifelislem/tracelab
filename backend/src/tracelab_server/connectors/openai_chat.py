@@ -139,7 +139,7 @@ class OpenAIChatConnector(Connector):
         usage_path = response_config.get("usagePath", "$.usage")
         cost_path = optional_str(response_config, "costPath")
 
-        output = mapped(document, text_path, field_name="message content")
+        output = mapped(document, text_path, field_name="message content", secret=request.secret)
         tool_calls = tool_calls_from(_optional_resolve(document, tool_path))
         usage = usage_from(_optional_resolve(document, usage_path))
         cost = cost_from(_optional_resolve(document, cost_path)) if cost_path else None

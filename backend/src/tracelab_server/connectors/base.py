@@ -260,7 +260,9 @@ def scrub(text: str, secret: str | None) -> str:
 
 def preview(body: bytes | str, secret: str | None) -> str:
     text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
-    return scrub(text[:PREVIEW_CHARS], secret)
+    # Scrub BEFORE truncating: truncating first keeps a secret fragment
+    # whenever the secret straddles the preview boundary.
+    return scrub(text, secret)[:PREVIEW_CHARS]
 
 
 # ---------------------------------------------------------------------------
@@ -491,14 +493,16 @@ def decode_json(response: httpx.Response, secret: str | None) -> Any:
         ) from exc
 
 
-def mapped(document: Any, path: str, *, field_name: str) -> Any:
+def mapped(document: Any, path: str, *, field_name: str, secret: str | None = None) -> Any:
     """Resolve a mapping path, or fail with the field that was missing."""
     value = resolve(document, path)
     if value is MISSING:
         raise ConnectorError(
             "contract_mismatch",
             f"response has no {field_name} at {path}",
-            body_preview=json.dumps(document)[:PREVIEW_CHARS],
+            # Same scrubbing as every other preview: a target that echoes
+            # the credential into its body must not store it here either.
+            body_preview=preview(json.dumps(document), secret),
         )
     return value
 

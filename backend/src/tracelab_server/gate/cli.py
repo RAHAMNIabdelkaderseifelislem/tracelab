@@ -148,14 +148,22 @@ def main(argv: list[str] | None = None) -> int:
         if args.min_measured < 1:
             raise GateError("--min-measured must be >= 1")
         fetch_comparison, resolve_baseline = http_fetchers(args.base_url, args.api_key)
-        report = run_gate(
-            fetch_comparison=fetch_comparison,
-            resolve_baseline=resolve_baseline,
-            baseline_ref=args.baseline,
-            candidate_id=args.run,
-            max_drop=args.max_drop,
-            min_measured=args.min_measured,
-        )
+        try:
+            report = run_gate(
+                fetch_comparison=fetch_comparison,
+                resolve_baseline=resolve_baseline,
+                baseline_ref=args.baseline,
+                candidate_id=args.run,
+                max_drop=args.max_drop,
+                min_measured=args.min_measured,
+            )
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            # A payload shape we cannot judge (server/CLI version skew)
+            # is a gate error — never a traceback, whose exit code 1
+            # would masquerade as a regression verdict in CI.
+            raise GateError(
+                f"unexpected comparison payload from the server (version skew?): {exc}"
+            ) from exc
         if args.json_out is not None:
             args.json_out.write_text(render_json(report), encoding="utf-8")
         if args.html_out is not None:

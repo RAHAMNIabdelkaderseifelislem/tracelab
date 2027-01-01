@@ -206,3 +206,37 @@ def test_cli_main_bad_thresholds_are_gate_error(
     # Missing required flags are usage-shaped errors, also exit 3 (not 2,
     # which means inconclusive).
     assert gate_cli.main(["--run", "evr_X"]) == 3
+
+
+def test_cli_main_malformed_payload_is_gate_error_not_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A payload shape the gate cannot judge (version skew) exits 3.
+
+    Before the fix this raised KeyError out of ``main``: a traceback
+    exits 1, which CI would read as a regression verdict.
+    """
+
+    def fetch(baseline_run_id: str, candidate_run_id: str) -> dict[str, Any]:
+        # delta present but means missing: evaluate() cannot judge this.
+        return {
+            "metrics": [
+                {
+                    "metric": "m",
+                    "delta": 0.1,
+                    "baselineMeasured": 6,
+                    "candidateMeasured": 6,
+                }
+            ],
+            "findings": [],
+        }
+
+    def resolve(name: str) -> str:
+        return "evr_BASELINE"
+
+    monkeypatch.setattr(gate_cli, "http_fetchers", lambda base_url, api_key: (fetch, resolve))
+    code = gate_cli.main(
+        ["--run", "evr_CANDIDATE", "--baseline", "mainline", "--api-key", "tl_test"]
+    )
+    assert code == 3
+    assert "unexpected comparison payload" in capsys.readouterr().err
