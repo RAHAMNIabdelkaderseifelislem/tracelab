@@ -23,17 +23,20 @@ branch_labels: str | None = None
 depends_on: str | None = None
 
 
-def upgrade() -> None:
+def _swap_unique(columns: list[str]) -> None:
+    """Replace the case_scores unique constraint (in place on PG, batch on SQLite)."""
+    if op.get_bind().dialect.name == "postgresql":
+        op.drop_constraint("uq_case_scores_run_case_id_metric", "case_scores", type_="unique")
+        op.create_unique_constraint("uq_case_scores_run_case_id_metric", "case_scores", columns)
+        return
     with op.batch_alter_table("case_scores", recreate="always") as batch:
         batch.drop_constraint("uq_case_scores_run_case_id_metric", type_="unique")
-        batch.create_unique_constraint(
-            "uq_case_scores_run_case_id_metric", ["run_case_id", "metric", "turn_index"]
-        )
+        batch.create_unique_constraint("uq_case_scores_run_case_id_metric", columns)
+
+
+def upgrade() -> None:
+    _swap_unique(["run_case_id", "metric", "turn_index"])
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("case_scores", recreate="always") as batch:
-        batch.drop_constraint("uq_case_scores_run_case_id_metric", type_="unique")
-        batch.create_unique_constraint(
-            "uq_case_scores_run_case_id_metric", ["run_case_id", "metric"]
-        )
+    _swap_unique(["run_case_id", "metric"])

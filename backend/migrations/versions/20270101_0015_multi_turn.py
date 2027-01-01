@@ -7,7 +7,9 @@
   comparisons read); 0-based index for per-turn scores beside it.
 - ``targets.connector_kind`` gains ``'mcp'`` (Model Context Protocol tool
   servers). SQLite cannot alter a CHECK in place, so batch mode recreates
-  the table there; PostgreSQL gets a plain constraint swap via batch too.
+  the table there; PostgreSQL swaps the constraint in place (batch
+  recreate on PG tries to drop pk_targets, which target_versions' FK
+  depends on — discovered by the PG CI job, fixed here).
 
 Revision ID: 0015_multi_turn
 Revises: 0014_users_audit_retention
@@ -25,25 +27,33 @@ branch_labels: str | None = None
 depends_on: str | None = None
 
 
+def _swap_connector_kind_check(values_sql: str) -> None:
+    """Replace the connector_kind CHECK, in place on PG, via batch on SQLite."""
+    if op.get_bind().dialect.name == "postgresql":
+        # 0002 created it through the naming convention; address it by the
+        # real name. In-place because recreating targets on PG attempts to
+        # drop pk_targets, which target_versions' FK depends on.
+        op.drop_constraint(op.f("ck_targets_connector_kind_valid"), "targets", type_="check")
+        op.create_check_constraint(
+            op.f("ck_targets_connector_kind_valid"),
+            "targets",
+            f"connector_kind IN ({values_sql})",
+        )
+        return
+    with op.batch_alter_table("targets", recreate="always") as batch:
+        batch.drop_constraint("connector_kind_valid", type_="check")
+        batch.create_check_constraint("connector_kind_valid", f"connector_kind IN ({values_sql})")
+
+
 def upgrade() -> None:
     op.add_column("run_cases", sa.Column("session_id", sa.String(length=200), nullable=True))
     op.add_column("run_cases", sa.Column("turns", sa.JSON(), nullable=True))
     op.add_column("case_scores", sa.Column("turn_index", sa.Integer(), nullable=True))
-    with op.batch_alter_table("targets", recreate="always") as batch:
-        batch.drop_constraint("connector_kind_valid", type_="check")
-        batch.create_check_constraint(
-            "connector_kind_valid",
-            "connector_kind IN ('http_json','openai_chat','sse_stream','mcp')",
-        )
+    _swap_connector_kind_check("'http_json','openai_chat','sse_stream','mcp'")
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("targets", recreate="always") as batch:
-        batch.drop_constraint("connector_kind_valid", type_="check")
-        batch.create_check_constraint(
-            "connector_kind_valid",
-            "connector_kind IN ('http_json','openai_chat','sse_stream')",
-        )
+    _swap_connector_kind_check("'http_json','openai_chat','sse_stream'")
     op.drop_column("case_scores", "turn_index")
     op.drop_column("run_cases", "turns")
     op.drop_column("run_cases", "session_id")
