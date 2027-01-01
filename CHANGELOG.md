@@ -43,6 +43,16 @@ accumulate what shipped since the last cut.
   playbooks (store loss, key rotation/loss, disk pressure, failed
   migrations). Linked from README and the self-hosting guide.
 
+### Fixed (post-v0.8.1 hardening review)
+
+- **Alert webhook delivery pins its validated addresses.** Delivery
+  resolved the webhook hostname for the SSRF check and then resolved it
+  again when dialling — a DNS-rebinding window between validation and
+  connect. It now dials exactly the addresses the guard returned
+  (sharing the connector transport, name presented in Host/SNI,
+  redirects unfollowed), with a regression test proving delivery to a
+  hostname that does not resolve at dial time.
+
 ### Changed (v0.8.1)
 
 - **CORS defaults are restrictive (#30).** Default origins are the local

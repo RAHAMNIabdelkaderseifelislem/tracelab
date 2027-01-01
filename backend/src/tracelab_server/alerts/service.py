@@ -13,7 +13,10 @@ twice (#7).
 The signing secret is sealed at rest with the credential cipher and is
 returned exactly once, at creation (or rotation). Webhook URLs pass the
 same SSRF guard as connector targets, both when the rule is saved and
-again at delivery time.
+again at delivery time — and delivery dials the addresses that guard
+returned (pinned, original name presented in Host/SNI), never resolving
+the hostname a second time, so a rebinding resolver cannot steer the
+POST to an address that was never validated.
 """
 
 from __future__ import annotations
@@ -27,12 +30,12 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from tracelab_core.ids import new_id
 
 from tracelab_server.config import get_settings
+from tracelab_server.connectors.base import ConnectorError, send_to_candidates
 from tracelab_server.core import crypto, ssrf
 from tracelab_server.core.errors import invalid_payload, not_found
 from tracelab_server.db.models import Span
@@ -407,32 +410,47 @@ def sign(secret: str, body: bytes) -> str:
 
 
 def _deliver_http(
-    url: str, body: bytes, secret: str, delivery_id: str
+    candidates: list[ssrf.ResolvedTarget],
+    body: bytes,
+    secret: str,
+    delivery_id: str,
 ) -> tuple[int, int | None, str | None]:
-    """POST with bounded retries; returns (attempts, last_status_code, error)."""
+    """POST to the validated addresses; returns (attempts, last_status, error).
+
+    ``candidates`` comes from the SSRF guard in :func:`_fire` and is the only
+    addressing used: the hostname is never resolved again (no
+    DNS-rebinding window between validation and dialling), redirects are
+    not followed, and a non-2xx answer — 3xx included — is a failed attempt
+    the retry loop may repeat, never a pointer to chase.
+    """
     attempts = 0
     last_status: int | None = None
     error: str | None = None
+    headers = {
+        "content-type": "application/json",
+        "X-Tracelab-Signature": sign(secret, body),
+        "X-Tracelab-Delivery-Id": delivery_id,
+        "X-Tracelab-Event": "alert.fired",
+    }
     for attempt in range(1, MAX_ATTEMPTS + 1):
         attempts = attempt
         try:
-            response = httpx.post(
-                url,
+            response = send_to_candidates(
+                candidates=candidates,
+                method="POST",
+                headers=headers,
                 content=body,
-                headers={
-                    "content-type": "application/json",
-                    "X-Tracelab-Signature": sign(secret, body),
-                    "X-Tracelab-Delivery-Id": delivery_id,
-                    "X-Tracelab-Event": "alert.fired",
-                },
-                timeout=_DELIVERY_TIMEOUT_SECONDS,
+                timeout_ms=int(_DELIVERY_TIMEOUT_SECONDS * 1000),
+                secret=secret,
+                user_agent="tracelab-alerts/0.8",
             )
             last_status = response.status_code
             if 200 <= response.status_code < 300:
                 return attempts, last_status, None
             error = f"webhook answered HTTP {response.status_code}"
-        except httpx.HTTPError as exc:
-            error = f"{type(exc).__name__}: {exc}"[:500]
+        except ConnectorError as exc:
+            # Already scrubbed of the signing secret by the transport helper.
+            error = f"{exc.error_class}: {exc.message}"[:500]
         if attempt < MAX_ATTEMPTS:
             time.sleep(0.25 * (2 ** (attempt - 1)))
     return attempts, last_status, error
@@ -469,7 +487,7 @@ def _fire(
 
     settings = get_settings()
     try:
-        ssrf.resolve_all(
+        candidates = ssrf.resolve_all(
             rule.webhook_url,
             allow_private=settings.allow_private_targets,
             allowlist=ssrf.allowlist_from(settings.target_allowlist),
@@ -482,7 +500,7 @@ def _fire(
     except crypto.CryptoError as exc:
         row.error = f"signing secret unavailable: {exc}"[:500]
         return row
-    attempts, last_status, error = _deliver_http(rule.webhook_url, body, secret, delivery_id)
+    attempts, last_status, error = _deliver_http(candidates, body, secret, delivery_id)
     row.attempts = attempts
     row.last_status_code = last_status
     row.error = error

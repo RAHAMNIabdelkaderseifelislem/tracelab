@@ -94,5 +94,9 @@ deliveries never consume the window's alert slot.
 
 Webhook URLs pass the same SSRF guard as connector targets
 (`TRACELAB_ALLOW_PRIVATE_TARGETS`, `TRACELAB_TARGET_ALLOWLIST`) both
-when the rule is saved and again at delivery time. Localhost receivers
+when the rule is saved and again at delivery time. Delivery is pinned:
+the POST dials exactly the addresses the guard validated (with the
+configured name in `Host`/`SNI`) and never re-resolves the hostname, so
+a rebinding resolver cannot steer a delivery to an address that was
+never checked. Redirects are not followed. Localhost receivers
 require the private-targets allowance, as with targets.
