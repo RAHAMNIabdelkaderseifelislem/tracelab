@@ -88,6 +88,39 @@ def tables() -> set[str]:
         engine.dispose()
 
 
+def missing_server_defaults() -> list[str]:
+    """Columns the models declare with a server default but the migrated
+    schema lacks.
+
+    ``alembic check`` compares structure, not defaults — and a missing
+    ``DEFAULT`` is invisible to tests built on ``create_all`` (which
+    renders the model DDL, defaults included) while real migrated
+    databases fail inserts with NOT NULL errors. Found by the v0.7.0
+    gate demo running against a migrated server; never again.
+    """
+    from sqlalchemy import inspect
+
+    import tracelab_server.db.models  # noqa: F401  (registers every table)
+    from tracelab_server.db.base import Base
+    from tracelab_server.db.session import get_engine
+
+    engine = get_engine(os.environ.get("TRACELAB_DATABASE_URL"))
+    try:
+        inspector = inspect(engine)
+        missing: list[str] = []
+        for table_name, table in Base.metadata.tables.items():
+            reflected = {c["name"]: c for c in inspector.get_columns(table_name)}
+            for column in table.columns:
+                if column.server_default is None:
+                    continue
+                got = reflected.get(column.name)
+                if got is None or got.get("default") is None:
+                    missing.append(f"{table_name}.{column.name}")
+        return sorted(missing)
+    finally:
+        engine.dispose()
+
+
 def main() -> int:
     url = os.environ.get("TRACELAB_DATABASE_URL")
     if not url:
@@ -122,6 +155,14 @@ def main() -> int:
 
     print("2/4 models match migrations")
     alembic("check")
+    missing_defaults = missing_server_defaults()
+    if missing_defaults:
+        print(
+            "migrated schema is missing server defaults the models declare:\n  "
+            + "\n  ".join(missing_defaults),
+            file=sys.stderr,
+        )
+        return 1
 
     print("3/4 downgrade base")
     alembic("downgrade", "base")
