@@ -15,6 +15,7 @@ const NAV = [
   { href: '/', label: 'Overview' },
   { href: '/traces', label: 'Traces' },
   { href: '/runs', label: 'Runs' },
+  { href: '/runs/compare', label: 'Compare' },
   { href: '/evaluate', label: 'Evaluate' },
   { href: '/settings', label: 'Settings' },
 ];

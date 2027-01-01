@@ -26,7 +26,15 @@ export default async function RunsPage() {
             Target evaluations with their evidence level and architecture report.
           </p>
         </div>
-        {demo ? <Badge variant="muted">demo mode — no API configured</Badge> : null}
+        <div className="flex items-center gap-2">
+          <Link
+            href="/runs/compare"
+            className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent"
+          >
+            Compare runs
+          </Link>
+          {demo ? <Badge variant="muted">demo mode — no API configured</Badge> : null}
+        </div>
       </div>
 
       {runs.length === 0 ? (
