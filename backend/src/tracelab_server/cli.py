@@ -1,4 +1,8 @@
-"""Console entry points: ``tracelab-api``, ``tracelab-worker``, ``tracelab-db``.
+"""Console entry points: ``tracelab`` (gate), ``tracelab-api``, ``tracelab-worker``,
+``tracelab-db``.
+
+``tracelab gate`` is the CI regression gate (v0.7.0): it judges a
+candidate run against a baseline and exits 0/1/2 (3 on gate error).
 
 ``tracelab-db`` owns everything that touches the schema:
 
@@ -157,5 +161,32 @@ def db() -> None:
         print("This key is shown once. Store it in TRACELAB_API_KEY for the dashboard.")
 
 
+_MAIN_HELP = """\
+usage: tracelab <command> [options]
+
+commands:
+  gate    judge a candidate run against a baseline (exit 0 pass / 1 regression
+          / 2 inconclusive / 3 gate error)
+
+Server commands keep their own entry points: tracelab-api, tracelab-worker,
+tracelab-db."""
+
+
+def main() -> None:
+    """``tracelab`` dispatcher. Subcommands grow here; server processes keep
+    their dedicated entry points above."""
+    argv = sys.argv[1:]
+    if not argv or argv[0] in {"-h", "--help"}:
+        print(_MAIN_HELP)
+        raise SystemExit(0 if argv else 2)
+    command, rest = argv[0], argv[1:]
+    if command == "gate":
+        from tracelab_server.gate.cli import main as gate_main
+
+        raise SystemExit(gate_main(rest))
+    print(f"tracelab: unknown command {command!r}\n\n{_MAIN_HELP}", file=sys.stderr)
+    raise SystemExit(2)
+
+
 if __name__ == "__main__":  # pragma: no cover
-    raise SystemExit("Use tracelab-api, tracelab-worker or tracelab-db")
+    main()

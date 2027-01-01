@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tracelab_server.db.models import CaseScore, RunCase
+from tracelab_server.evaluation.metrics import get as get_metric_spec
 from tracelab_server.runs import architecture, engine
 
 #: Candidate failure rate at/above which a metric is "systematic"...
@@ -86,17 +87,22 @@ def metric_rows(
             if baseline_mean is not None and candidate_mean is not None
             else None
         )
+        # Every registered metric is normalised higher-is-better today; the
+        # spec lookup keeps direction honest if one ever declares otherwise.
+        spec = get_metric_spec(metric)
+        higher_is_better = spec is None or spec.direction != "lower_is_better"
         if delta is None:
             direction = "unavailable"
-        elif delta < 0:
-            direction = "regression"
-        elif delta > 0:
-            direction = "improvement"
-        else:
+        elif delta == 0:
             direction = "unchanged"
+        elif (delta < 0) == higher_is_better:
+            direction = "regression"
+        else:
+            direction = "improvement"
         rows_out.append(
             {
                 "metric": metric,
+                "higherIsBetter": higher_is_better,
                 "baselineMean": baseline_mean,
                 "candidateMean": candidate_mean,
                 "delta": delta,
