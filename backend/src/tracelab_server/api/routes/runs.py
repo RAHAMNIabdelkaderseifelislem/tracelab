@@ -28,7 +28,7 @@ from tracelab_server.db.models import RunCase
 from tracelab_server.evaluation import calibration, catalog
 from tracelab_server.evaluation import metrics as metrics_module
 from tracelab_server.evaluation import service as scoring
-from tracelab_server.runs import architecture, engine, evidence
+from tracelab_server.runs import architecture, comparison, engine, evidence
 
 router = APIRouter()
 
@@ -270,3 +270,25 @@ def run_architecture(
         "traceIds": trace_ids,
         **report,
     }
+
+
+@router.get("/v1/runs/{candidate_id}/comparison")
+def compare_runs(
+    candidate_id: str,
+    session: DbSession,
+    auth: Auth,
+    baseline: Annotated[str, Query(min_length=1)],
+) -> dict[str, Any]:
+    """What changed between the baseline run and this candidate (v0.7.0).
+
+    Metric deltas, per-case transitions, architecture changes and
+    cross-run localisation (systematic vs case-specific). Computed live
+    from stored rows — a comparison is a view, never a stored artefact.
+    """
+    return comparison.compare(
+        session,
+        org_id=auth.org_id,
+        project_id=auth.project_id,
+        baseline_run_id=baseline,
+        candidate_run_id=candidate_id,
+    )

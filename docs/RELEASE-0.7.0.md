@@ -98,3 +98,4 @@ sample is `inconclusive` (exit 2).
 | --- | --- | --- |
 | 0 | Tracker | — |
 | 1 | Benchmark (`tools/benchmark/`): frozen corpus (16 faults × 6 items, tune/held-out split), one-command harness, published results. Rules (held-out): top-1 kind **100%** (26/26), top-1 component 96%, FPR **0%**; overall top-1 kind 98% (54/55) — misses: `bad_tool_args` (golden dataset lacks `expectedToolCalls`) and `drop_tool` component (router, not order-agent), both documented in the results. Model modes unavailable (no judge configured) | `docs/benchmarks/v0.7.0-results.md`; scoring unit tests (7) + pipeline smoke test green; full run reproduced identically (~40s) |
+| 2a | Baselines: migration `0011`, `baselines` table + promote/list/get/delete endpoints (per-project names, 409 on duplicate), `bsl` id prefix | `test_baselines.py` (3 passed); migration gate green (23 tables) |
