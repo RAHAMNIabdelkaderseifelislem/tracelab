@@ -7,6 +7,11 @@ Three supported shapes, in increasing order of effort.
 > arrives at v0.2.0 and the Compose stack is rewritten for it at v0.4.0
 > ([ROADMAP.md](../ROADMAP.md)); alerting is post-1.0, so there are no alert
 > webhooks to configure yet.
+>
+> **Operating a current (Python backend) deployment?** Use the
+> [operator runbook](runbook.md) — backup/restore drill, upgrade path and
+> failure modes against the shipped `tracelab-api`/`tracelab-db` entry
+> points. It supersedes the operational parts of this page.
 
 ## 1. Local development (no infrastructure)
 
