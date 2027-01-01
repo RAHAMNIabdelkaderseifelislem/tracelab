@@ -23,6 +23,7 @@ from tracelab_server.api.routes import (
     health,
     ingest,
     jobs,
+    prompts,
     runs,
     targets,
     traces,
@@ -260,6 +261,7 @@ def create_app() -> FastAPI:
     app.include_router(runs.router)
     app.include_router(diagnosis.router)
     app.include_router(baselines.router)
+    app.include_router(prompts.router)
     return app
 
 
