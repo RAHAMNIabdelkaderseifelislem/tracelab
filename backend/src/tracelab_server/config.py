@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     max_traces_per_ingest: int = 200
     max_scores_per_ingest: int = 500
     #: Largest accepted request body, in bytes. The reference has no limit; this
-    #: is a deliberate hardening difference (see PARITY.md).
+    #: is a deliberate hardening difference (see SECURITY_MODEL.md §6.2 rule 7).
     max_request_bytes: int = 8 * 1024 * 1024
     #: Re-run the SDK's redaction policy server-side on ingest (defence in
     #: depth). On by default: the API is reachable without the SDK, and a

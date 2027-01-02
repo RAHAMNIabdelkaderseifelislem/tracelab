@@ -1,10 +1,10 @@
 """Derived values that the API contract exposes.
 
-``to_trace_list_item`` and ``stats`` are ports of the reference implementation
-in ``apps/api/src/store.ts`` (the in-memory store is documented there as "the
-reference implementation every other backend must match"). Keeping the formulas
-literally identical is the whole point of the parity fixture, so this module is
-deliberately boring: no caching, no rounding of its own beyond the reference's.
+``to_trace_list_item`` and ``stats`` are ports of the original TypeScript
+reference store (retired in v0.9.0, ADR-0033), whose formulas the parity
+fixture pinned byte-for-byte while both implementations lived. The formulas
+below are that pinned behaviour; this module is deliberately boring: no
+caching, no rounding of its own beyond the reference's.
 """
 
 from __future__ import annotations

@@ -14,7 +14,7 @@ a bug, or the record must be superseded by a new ADR (never by editing history).
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](0001-python-backend-supersedes-typescript.md) | Python/FastAPI backend supersedes the TypeScript prototype | Accepted |
+| [0001](0001-python-backend-supersedes-typescript.md) | Python/FastAPI backend supersedes the TypeScript prototype | Superseded by ADR-0033 |
 | [0002](0002-modular-monolith.md) | Modular monolith with enforced module boundaries | Accepted |
 | [0003](0003-monorepo-layout.md) | One repository, four workspaces, contract at the language boundary | Accepted |
 | [0004](0004-sync-sqlalchemy.md) | Synchronous SQLAlchemy 2.0 sessions with psycopg 3 | Accepted |
@@ -46,6 +46,7 @@ a bug, or the record must be superseded by a new ADR (never by editing history).
 | [0030](0030-python-core-behind-a-parity-gate.md) | The Python core replaces the prototype behind a parity gate | Accepted |
 | [0031](0031-role-guard-matrix-and-sessions.md) | A central role matrix guard and hashed sessions extend the single-key model | Accepted |
 | [0032](0032-adversarial-authorisation-gate.md) | Adversarial cases run only against admin-authorised targets | Accepted |
+| [0033](0033-retire-the-typescript-api.md) | Retire the TypeScript API now that parity is proven | Accepted |
 
 ## Open decisions
 

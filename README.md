@@ -252,10 +252,8 @@ backend/             Python API + worker (FastAPI, SQLAlchemy 2, Alembic)
 sdk/python           Python SDK (tracelab)
 shared/              Shared primitives: ids, clock, redaction, cost accounting
 apps/web             Dashboard (Next.js, Tailwind, shadcn/ui)
-tools/parity         The fixture and harness that pin Python to the TS reference
 examples/python-agent  Runnable trace that the dashboard renders
-packages/ apps/api/  The TypeScript prototype: the parity reference until v0.3.0
-db/migrations        PostgreSQL schema of the prototype
+packages/            TypeScript packages: core domain, evaluators, SDK
 docker/              Container builds
 docs/                Concepts, ADRs, baseline, specification
 ```

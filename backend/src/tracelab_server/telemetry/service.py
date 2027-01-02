@@ -1,14 +1,15 @@
 """Telemetry service: the parity-critical core.
 
-Every function here has a counterpart in ``apps/api/src/store.ts`` and must
-produce the same observable result. Where the two could drift, the TypeScript
-behaviour is quoted in a comment and the parity fixture pins it.
+Every function here had a counterpart in the retired TypeScript store
+(``apps/api/src/store.ts``, removed in v0.9.0 per ADR-0033) and produced the
+same observable result. Where drift was possible, the TypeScript behaviour
+is quoted in a comment and, while both implementations lived, the parity
+fixture pinned it.
 
-Two deliberate differences, both documented in ``PARITY.md``:
+Two deliberate differences from the prototype, both contract decisions:
 
 * **scores are idempotent** — a retried export updates the existing score instead
-  of appending a duplicate row. The fixture sends each score once, so the two
-  implementations still agree on everything it can observe.
+  of appending a duplicate row.
 * **a trace id may not cross projects** — the TypeScript prototype keys traces by
   id alone; here a foreign id is a 403, because tenancy is the point of v0.2.0.
 """
