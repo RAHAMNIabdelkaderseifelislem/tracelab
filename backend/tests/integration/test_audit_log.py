@@ -5,9 +5,14 @@ exports are admin-only and project-scoped.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 
 from fastapi.testclient import TestClient
+
+from tracelab_server.db.models import AuditEvent
+from tracelab_server.db.session import session_scope
 
 
 def _audit_items(client: TestClient, auth: dict[str, str]) -> list[dict]:
@@ -92,6 +97,34 @@ def test_export_jsonl_and_csv(client: TestClient, auth: dict[str, str]) -> None:
     header, *rows = csv_response.text.splitlines()
     assert header.startswith("id,createdAt,actorKind")
     assert len(rows) == len(lines)
+
+
+def test_csv_export_neutralises_formula_injection(
+    client: TestClient, auth: dict[str, str], tenant: dict[str, str]
+) -> None:
+    """A cell starting with =, +, -, @ would execute as a formula when the
+    export is opened in a spreadsheet; CSV rows prefix it with a quote so
+    it stays inert text. JSONL is not escaped (JSON cannot be a formula)."""
+    with session_scope() as session:
+        session.add(
+            AuditEvent(
+                id="aud_csv_formula_test",
+                org_id=tenant["org_id"],
+                project_id=tenant["project_id"],
+                actor_kind="key",
+                method="POST",
+                path="=2+2",
+                status_code=201,
+            )
+        )
+    exported = client.get("/v1/audit/export?format=csv", headers=auth)
+    assert exported.status_code == 200
+    rows = list(csv.DictReader(io.StringIO(exported.text)))
+    assert any(row["path"] == "'=2+2" for row in rows)
+
+    jsonl = client.get("/v1/audit/export?format=jsonl", headers=auth)
+    decoded = [json.loads(line) for line in jsonl.text.splitlines() if line.strip()]
+    assert any(row["path"] == "=2+2" for row in decoded)
 
 
 def test_target_id_comes_from_path_params(client: TestClient, auth: dict[str, str]) -> None:
