@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -27,9 +28,16 @@ from tracelab_server.core.errors import (
     forbidden,
     invalid_payload,
     not_found,
+    too_many_requests,
     unauthorized,
 )
-from tracelab_server.core.passwords import hash_password, verify_password
+from tracelab_server.core.passwords import hash_password, needs_rehash, verify_password
+from tracelab_server.core.ratelimit import (
+    AUTH_ACCOUNT_FAILURES,
+    AUTH_IP_FAILURES,
+    AUTH_WINDOW_SECONDS,
+    RateLimiter,
+)
 from tracelab_server.db.models import (
     ApiKey,
     Organization,
@@ -498,24 +506,89 @@ def delete_member(session: Session, *, org_id: str, member_id: str) -> None:
     session.flush()
 
 
+#: Failed logins always pay this floor (SECURITY_MODEL §3.3). At the current
+#: PBKDF2 work factor verification itself takes longer than the floor on
+#: typical hardware, so this is belt-and-braces — and it is what keeps the
+#: unknown-email path indistinguishable if verification is ever cheapened.
+LOGIN_FAILURE_FLOOR_SECONDS = 0.25
+
+_DUMMY_HASH: str | None = None
+
+
+def _dummy_hash() -> str:
+    """A real hash of a throwaway password, computed once.
+
+    Unknown accounts verify against it so their timing matches a wrong
+    password exactly. The result is discarded whenever the member does not
+    exist, so knowing the dummy's plaintext grants nothing.
+    """
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = hash_password("tracelab-timing-equalisation-dummy")
+    return _DUMMY_HASH
+
+
+def _wait_failure_floor(started: float) -> None:
+    remaining = LOGIN_FAILURE_FLOOR_SECONDS - (time.monotonic() - started)
+    if remaining > 0:
+        time.sleep(remaining)
+
+
 def login(
     session: Session,
     *,
     email: str,
     password: str,
     project_slug: str | None = None,
+    limiter: RateLimiter | None = None,
+    client_ip: str | None = None,
 ) -> tuple[OrgMember, str, Project]:
     """Verify email + password and mint a session token.
 
     The failure message is deliberately generic: distinguishing "no such
     email" from "wrong password" would let login double as an account
-    enumerator. ``project_slug`` optionally pins which project the session
+    enumerator. Timing is equalised the same way (§3.3): unknown accounts
+    verify against a dummy hash, and every failure pays a 250 ms floor.
+    Failures are also rate-limited per account and per client IP (§9.5)
+    when a limiter is supplied; the HTTP route always supplies one.
+
+    ``project_slug`` optionally pins which project the session
     resolves to (validated inside the member's org); without it the org's
     first project is used, mirroring :func:`_authenticate_session`.
     """
-    member = session.scalar(select(OrgMember).where(OrgMember.email == email.strip().lower()))
-    if member is None or not verify_password(password, member.password_hash):
+    normalised = email.strip().lower()
+    account_key = f"auth:account:{normalised}"
+    ip_key = f"auth:ip:{client_ip}" if client_ip else None
+    if limiter is not None:
+        for key, limit in (
+            (account_key, AUTH_ACCOUNT_FAILURES),
+            (ip_key, AUTH_IP_FAILURES),
+        ):
+            if key is None:
+                continue
+            exceeded, retry_after = limiter.failures_exceeded(key, limit, AUTH_WINDOW_SECONDS)
+            if exceeded:
+                raise too_many_requests(retry_after)
+    started = time.monotonic()
+    member = session.scalar(select(OrgMember).where(OrgMember.email == normalised))
+    stored = member.password_hash if member is not None else _dummy_hash()
+    # Verify first, branch second: `member is None or not verify(...)` would
+    # short-circuit and skip the verification the timing equalisation exists
+    # to pay for. The dummy's verdict is discarded for unknown accounts.
+    password_ok = verify_password(password, stored)
+    if member is None or not password_ok:
+        if limiter is not None:
+            limiter.record_failure(account_key)
+            if ip_key is not None:
+                limiter.record_failure(ip_key)
+        _wait_failure_floor(started)
         raise unauthorized("Invalid email or password")
+    if limiter is not None:
+        limiter.reset_failures(account_key)
+    if needs_rehash(member.password_hash):
+        # Opportunistic upgrade: the work factor rose since this hash was
+        # made, and the plaintext is in hand now and never will be again.
+        member.password_hash = hash_password(password)
     project: Project
     if project_slug:
         project = project_in_org(session, org_id=member.org_id, project_ref=project_slug)

@@ -19,10 +19,16 @@ from typing import Any
 class ApiError(Exception):
     """An error with a status code and a ready-to-serialise body."""
 
-    def __init__(self, status_code: int, body: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        body: dict[str, Any],
+        headers: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(body.get("message", body.get("error", "error")))
         self.status_code = status_code
         self.body = body
+        self.headers = headers
 
 
 def invalid_payload(issues: list[dict[str, str]]) -> ApiError:
@@ -31,6 +37,15 @@ def invalid_payload(issues: list[dict[str, str]]) -> ApiError:
 
 def unauthorized(message: str = "Invalid or missing API key") -> ApiError:
     return ApiError(401, {"error": "unauthorized", "message": message})
+
+
+def too_many_requests(retry_after_s: int) -> ApiError:
+    """Rate limit exceeded (SECURITY_MODEL §9.5): 429 with ``Retry-After``."""
+    return ApiError(
+        429,
+        {"error": "too_many_requests", "message": "Too many requests; retry later"},
+        headers={"Retry-After": str(retry_after_s)},
+    )
 
 
 def not_found(message: str) -> ApiError:
@@ -61,7 +76,7 @@ def payload_too_large(limit_bytes: int) -> ApiError:
     """A request body larger than the configured cap.
 
     Not part of the reference contract (the prototype has no cap at all); it is
-    a deliberate hardening difference, documented in PARITY.md.
+    a deliberate hardening difference, documented in SECURITY_MODEL.md §6.2.
     """
     return ApiError(
         413,

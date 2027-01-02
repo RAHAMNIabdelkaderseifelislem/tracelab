@@ -39,6 +39,7 @@ from tracelab_server.api.routes import (
 from tracelab_server.audit import service as audit_service
 from tracelab_server.config import get_settings
 from tracelab_server.core.errors import ApiError, payload_too_large
+from tracelab_server.core.ratelimit import RateLimiter
 from tracelab_server.db.session import session_scope
 from tracelab_server.tenancy.service import authenticate, bootstrap_key_from_env
 
@@ -175,6 +176,10 @@ def create_app() -> FastAPI:
         docs_url="/docs",
         openapi_url="/openapi.json",
     )
+    # One limiter per app instance (SECURITY_MODEL §9.5): login throttling
+    # reads it from here; request-class buckets are enforced by middleware
+    # further down. Tests get a fresh app per test, hence a fresh budget.
+    app.state.rate_limiter = RateLimiter()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in settings.cors_allow_origins.split(",")],
@@ -304,7 +309,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ApiError)
     async def _api_error(_request: Request, exc: ApiError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content=exc.body)
+        return JSONResponse(status_code=exc.status_code, content=exc.body, headers=exc.headers)
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
