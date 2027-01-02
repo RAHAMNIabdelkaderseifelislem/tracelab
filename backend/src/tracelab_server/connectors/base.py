@@ -53,6 +53,13 @@ from tracelab_server.core.jsonpath import MISSING, JsonPathError, resolve, valid
 #: to show the operator what came back, not to store the whole response.
 PREVIEW_CHARS: Final = 512
 
+#: Largest response body buffered from a target or webhook receiver. The
+#: request-side cap (8 MiB, SECURITY_MODEL §6.2) gets a mirror on the way
+#: out: without it, a target answering with gigabytes OOMs the worker
+#: before any caller sees a byte. Legitimate replies are model outputs and
+#: webhook acknowledgements — orders of magnitude below this.
+MAX_RESPONSE_BYTES: Final = 8 * 1024 * 1024
+
 #: How many redirects a connector will re-validate before giving up.
 MAX_REDIRECTS: Final = 3
 
@@ -456,15 +463,39 @@ def send_to_candidates(
                 follow_redirects=False,
                 headers={"user-agent": user_agent},
             ) as client:
-                request = client.build_request(
-                    method, target.connect_url, headers=request_headers, content=content
-                )
+                extensions: dict[str, str] = {}
                 if target.scheme == "https":
                     # Present the operator's name in SNI, so the certificate is
                     # verified against the name while the socket is pinned to an
                     # address the resolver cannot change underneath us.
-                    request.extensions["sni_hostname"] = target.host
-                return client.send(request)
+                    extensions["sni_hostname"] = target.host
+                # Bounded read: send() would buffer the whole body, so a
+                # target answering with gigabytes OOMs this process before
+                # any caller sees a byte. Stream and stop at the cap; an
+                # over-cap answer is definitive (the remaining candidates
+                # would say the same), so it raises straight out instead of
+                # falling through to the next address.
+                with client.stream(
+                    method,
+                    target.connect_url,
+                    headers=request_headers,
+                    content=content,
+                    extensions=extensions,
+                ) as response:
+                    body = bytearray()
+                    for chunk in response.iter_bytes(65_536):
+                        body.extend(chunk)
+                        if len(body) > MAX_RESPONSE_BYTES:
+                            raise ConnectorError(
+                                "transport_error",
+                                f"target response exceeded {MAX_RESPONSE_BYTES} bytes",
+                                status=response.status_code,
+                            )
+                    return httpx.Response(
+                        status_code=response.status_code,
+                        headers=response.headers,
+                        content=bytes(body),
+                    )
         except httpx.TimeoutException as exc:
             last_error = exc
         except httpx.HTTPError as exc:

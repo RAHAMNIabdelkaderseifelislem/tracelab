@@ -3,7 +3,6 @@
   "references": [
     { "path": "./packages/core" },
     { "path": "./packages/evaluators" },
-    { "path": "./packages/sdk" },
-    { "path": "./apps/api" }
+    { "path": "./packages/sdk" }
   ]
 }

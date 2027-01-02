@@ -19,6 +19,7 @@ import pytest
 
 from tests.server_helpers import LocalServer, json_reply, self_signed_context, temp_dir
 from tracelab_server.config import reset_settings_cache
+from tracelab_server.connectors import base as connector_base
 from tracelab_server.connectors.base import ConnectorError, ConnectorRequest
 from tracelab_server.connectors.http_json import HttpJsonConnector
 from tracelab_server.connectors.openai_chat import OpenAIChatConnector
@@ -353,3 +354,26 @@ def test_tls_verifies_the_name_while_the_socket_is_pinned(
     for root, _dirs, files in os.walk(directory):
         for name in files:
             os.unlink(os.path.join(root, name))
+
+
+def test_response_bodies_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An over-cap body is a classified transport error, not an OOM (§9.6).
+
+    The cap is shrunk through the module constant; the boundary itself is
+    inclusive — a body of exactly the cap still reaches the decoder (and
+    fails there as invalid JSON, proving the transport accepted it).
+    """
+    server = LocalServer(lambda _r: (200, b"x" * 4096, {"content-type": "text/plain"}))
+    try:
+        monkeypatch.setattr(connector_base, "MAX_RESPONSE_BYTES", 1024)
+        with pytest.raises(ConnectorError) as caught:
+            HttpJsonConnector().call(_config(server.url), ConnectorRequest(input="hi"))
+        assert caught.value.error_class == "transport_error"
+        assert "exceeded" in caught.value.message
+
+        monkeypatch.setattr(connector_base, "MAX_RESPONSE_BYTES", 4096)
+        with pytest.raises(ConnectorError) as caught_at_cap:
+            HttpJsonConnector().call(_config(server.url), ConnectorRequest(input="hi"))
+        assert caught_at_cap.value.error_class == "invalid_json"
+    finally:
+        server.close()

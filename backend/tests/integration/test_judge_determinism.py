@@ -118,7 +118,7 @@ def test_deleting_the_judge_leaves_deterministic_results_byte_identical(
         for score in judge_scores:
             provenance = score["provenance"]
             assert provenance["model"] == "gpt-4o-mini"
-            assert provenance["promptVersion"] == "judge.correctness@1"
+            assert provenance["promptVersion"] == "judge.correctness@2"
             assert isinstance(provenance["params"], dict)
             assert provenance["parsingRule"]
             assert provenance["rubricHash"]

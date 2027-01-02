@@ -1,6 +1,6 @@
 # ADR-0001: Python/FastAPI backend supersedes the TypeScript prototype
 
-**Status:** Accepted - **Date:** 2026-12-27 - **Supersedes:** the implicit stack of v0.1.0
+**Status:** Superseded by ADR-0033 - **Date:** 2026-12-27 - **Supersedes:** the implicit stack of v0.1.0
 
 ## Context
 

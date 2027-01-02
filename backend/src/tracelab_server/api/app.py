@@ -39,6 +39,7 @@ from tracelab_server.api.routes import (
 from tracelab_server.audit import service as audit_service
 from tracelab_server.config import get_settings
 from tracelab_server.core.errors import ApiError, payload_too_large
+from tracelab_server.core.ratelimit import RateLimiter
 from tracelab_server.db.session import session_scope
 from tracelab_server.tenancy.service import authenticate, bootstrap_key_from_env
 
@@ -135,6 +136,124 @@ class BodySizeLimit:
         await send({"type": "http.response.body", "body": body})
 
 
+def _bucket_key(scope: Any) -> str:
+    """Identity for rate-limit buckets: credential, else member, else client IP."""
+    auth = (scope.get("state") or {}).get("auth")
+    if auth is not None:
+        if getattr(auth, "key_id", None):
+            return f"key:{auth.key_id}"
+        if getattr(auth, "member_id", None):
+            return f"member:{auth.member_id}"
+    client = scope.get("client")
+    return f"ip:{client[0]}" if client else "ip:unknown"
+
+
+class RateLimit:
+    """Per-credential token buckets for ingest, reads and diagnosis (§9.5).
+
+    Registered to execute inside authentication, so buckets key on the
+    resolved credential. Diagnosis is bucketed per credential as the cost
+    proxy for the documented per-project budget: project-scoped keys make
+    the two coincide, and an org-wide key's budget is the operator's own to
+    spend. OPTIONS (CORS preflight) is never charged — browsers send it
+    without credentials, and it must not eat a bucket it cannot refill.
+    """
+
+    def __init__(
+        self,
+        app: Any,
+        limiter: RateLimiter,
+        *,
+        ingest_per_minute: int,
+        read_per_minute: int,
+        diagnosis_per_hour: int,
+    ) -> None:
+        self.app = app
+        self._limiter = limiter
+        self._ingest = (float(ingest_per_minute), ingest_per_minute / 60.0)
+        self._read = (float(read_per_minute), read_per_minute / 60.0)
+        self._diagnosis = (float(diagnosis_per_hour), diagnosis_per_hour / 3600.0)
+
+    def _classify(self, method: str, path: str) -> tuple[str, tuple[float, float]] | None:
+        if method == "POST" and path.startswith("/v1/ingest"):
+            return "ingest", self._ingest
+        if method == "POST" and path.endswith("/diagnose"):
+            return "diagnosis", self._diagnosis
+        if method == "GET" and path.startswith("/v1/"):
+            return "read", self._read
+        return None
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or scope.get("method") == "OPTIONS":
+            await self.app(scope, receive, send)
+            return
+        classified = self._classify(scope.get("method", ""), scope.get("path", ""))
+        if classified is None:
+            await self.app(scope, receive, send)
+            return
+        kind, (capacity, refill) = classified
+        allowed, retry_after = self._limiter.allow(f"{kind}:{_bucket_key(scope)}", capacity, refill)
+        if allowed:
+            await self.app(scope, receive, send)
+            return
+        body = json.dumps(
+            {
+                "error": "too_many_requests",
+                "message": f"{kind} rate limit exceeded; retry later",
+            }
+        ).encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 429,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode()),
+                    (b"retry-after", str(retry_after).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+
+class SecurityHeaders:
+    """The §3.4 response headers, filled in on every response (§3.4).
+
+    ``nosniff`` and ``referrer-policy`` always; ``cache-control: no-store``
+    across the ``/v1`` surface, whose responses are authenticated data a
+    shared cache must never keep. Handler-set values win: this only fills
+    gaps. Registered outermost so even short-circuit rejections (413 from
+    the body cap, 429 from the limiter, 401 from authentication) carry them.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        api_surface = scope.get("path", "").startswith("/v1/")
+
+        async def send_with_headers(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers") or [])
+                present = {name.lower() for name, _value in headers}
+
+                def put(name: bytes, value: bytes) -> None:
+                    if name not in present:
+                        headers.append((name, value))
+
+                put(b"x-content-type-options", b"nosniff")
+                put(b"referrer-policy", b"no-referrer")
+                if api_surface:
+                    put(b"cache-control", b"no-store")
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 def _validation_issues(exc: RequestValidationError) -> list[dict[str, str]]:
     """Flatten Pydantic errors into the TypeScript ``issues`` shape.
 
@@ -175,6 +294,10 @@ def create_app() -> FastAPI:
         docs_url="/docs",
         openapi_url="/openapi.json",
     )
+    # One limiter per app instance (SECURITY_MODEL §9.5): login throttling
+    # reads it from here; request-class buckets are enforced by middleware
+    # further down. Tests get a fresh app per test, hence a fresh budget.
+    app.state.rate_limiter = RateLimiter()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in settings.cors_allow_origins.split(",")],
@@ -189,6 +312,17 @@ def create_app() -> FastAPI:
     # first of the three, executed between guard and router — records each
     # successful mutation exactly once (v0.8.0, M17/ADR-0031).
     app.add_middleware(RoleGuard)
+
+    # Registered before authenticate_request (so it executes inside it,
+    # buckets keyed on the resolved credential) and before audit_request
+    # (over-budget rejections are not mutations and must not be audited).
+    app.add_middleware(
+        RateLimit,
+        limiter=app.state.rate_limiter,
+        ingest_per_minute=settings.ingest_rate_per_minute,
+        read_per_minute=settings.read_rate_per_minute,
+        diagnosis_per_hour=settings.diagnosis_rate_per_hour,
+    )
 
     @app.middleware("http")
     async def audit_request(request: Request, call_next: Any) -> Any:
@@ -275,11 +409,16 @@ def create_app() -> FastAPI:
         request.state.auth = context
         return await call_next(request)
 
-    #: Added last, and therefore outermost: a body is bounded before an
+    #: Added after the route middleware below, so a body is bounded before an
     #: authentication round trip and before it is parsed. The reference has no
     #: cap at all (5 MB was accepted), so this is a deliberate hardening
-    #: difference, recorded in PARITY.md.
+    #: difference, documented in SECURITY_MODEL.md §6.2.
     app.add_middleware(BodySizeLimit, max_bytes=settings.max_request_bytes)
+
+    #: Added last, and therefore outermost: security headers (§3.4) are
+    #: stamped on every response, including the 413/429/401 short-circuits
+    #: produced by the middleware inside this one.
+    app.add_middleware(SecurityHeaders)
 
     @app.exception_handler(OperationalError)
     async def _database_busy(_request: Request, exc: OperationalError) -> JSONResponse:
@@ -304,7 +443,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ApiError)
     async def _api_error(_request: Request, exc: ApiError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content=exc.body)
+        return JSONResponse(status_code=exc.status_code, content=exc.body, headers=exc.headers)
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:

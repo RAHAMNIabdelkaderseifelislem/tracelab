@@ -8,6 +8,7 @@ defaults (HTTP-minted keys/members are viewer unless stated).
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -15,8 +16,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from tracelab_server.db.models import UserSession
+from tracelab_server.core import passwords as passwords_module
+from tracelab_server.core.passwords import iteration_count
+from tracelab_server.db.models import OrgMember, UserSession
 from tracelab_server.db.session import session_scope
+from tracelab_server.tenancy import service as tenancy_service
 
 
 def _login(
@@ -173,3 +177,83 @@ def test_deleted_member_sessions_die_with_member(client: TestClient, auth: dict[
         ).status_code
         == 401
     )
+
+
+def test_unknown_email_login_still_verifies_a_password(
+    client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Timing equalisation (§3.3): the unknown-email path must pay a real
+    verification (against the dummy hash), or response time enumerates
+    which emails have accounts."""
+    _login(client, auth)
+    calls: list[str] = []
+    real = tenancy_service.verify_password
+
+    def counting(password: str, stored: str) -> bool:
+        calls.append(stored)
+        return real(password, stored)
+
+    monkeypatch.setattr(tenancy_service, "verify_password", counting)
+    response = client.post(
+        "/v1/auth/login", json={"email": "ghost@example.com", "password": "correct-horse-9"}
+    )
+    assert response.status_code == 401
+    assert len(calls) == 1
+
+
+def test_failed_login_pays_the_timing_floor(
+    client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _login(client, auth)
+    monkeypatch.setattr(tenancy_service, "verify_password", lambda _pw, _stored: False)
+    started = time.monotonic()
+    response = client.post(
+        "/v1/auth/login", json={"email": "op@example.com", "password": "whatever-123"}
+    )
+    elapsed = time.monotonic() - started
+    assert response.status_code == 401
+    assert elapsed >= 0.24
+
+
+def test_repeated_login_failures_are_rate_limited(client: TestClient, auth: dict[str, str]) -> None:
+    _login(client, auth)
+    for _ in range(5):
+        failed = client.post(
+            "/v1/auth/login", json={"email": "op@example.com", "password": "wrong-password"}
+        )
+        assert failed.status_code == 401
+    blocked = client.post(
+        "/v1/auth/login", json={"email": "op@example.com", "password": "correct-horse-9"}
+    )
+    assert blocked.status_code == 429
+    assert blocked.json()["error"] == "too_many_requests"
+    assert int(blocked.headers["Retry-After"]) >= 1
+
+
+def test_successful_login_upgrades_legacy_password_hash(
+    client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = client.post(
+        "/v1/members",
+        headers=auth,
+        json={"email": "legacy@example.com", "password": "correct-horse-9", "role": "viewer"},
+    )
+    assert created.status_code == 201, created.text
+    member_id = created.json()["id"]
+    with monkeypatch.context() as patch:
+        patch.setattr(passwords_module, "_ITERATIONS", 1000)
+        legacy_hash = passwords_module.hash_password("correct-horse-9")
+    with session_scope() as session:
+        member = session.get(OrgMember, member_id)
+        assert member is not None
+        member.password_hash = legacy_hash
+    assert iteration_count(legacy_hash) == 1000
+
+    logged = client.post(
+        "/v1/auth/login", json={"email": "legacy@example.com", "password": "correct-horse-9"}
+    )
+    assert logged.status_code == 200, logged.text
+    with session_scope() as session:
+        upgraded = session.get(OrgMember, member_id)
+        assert upgraded is not None
+        assert iteration_count(upgraded.password_hash) == 600_000

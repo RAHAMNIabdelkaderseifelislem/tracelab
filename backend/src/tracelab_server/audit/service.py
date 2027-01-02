@@ -93,6 +93,21 @@ def list_events(
     return list(session.scalars(stmt.limit(limit).offset(offset)).all())
 
 
+def _csv_safe(value: Any) -> Any:
+    """Neutralise spreadsheet formula injection in exported cells.
+
+    A cell starting with ``=``, ``+``, ``-``, ``@``, a tab or a carriage
+    return executes as a formula when the export is opened in a
+    spreadsheet. Prefixing a single quote renders it inert text in Excel,
+    Sheets and LibreOffice alike. Audit fields are mostly server-generated
+    ids today; escaping by default keeps that true by construction, not by
+    convention, if a free-text field ever joins the export.
+    """
+    if isinstance(value, str) and value[:1] in {"=", "+", "-", "@", "\t", "\r"}:
+        return "'" + value
+    return value
+
+
 def export_events(session: Session, *, auth: AuthContext, fmt: str, limit: int) -> str:
     """Chronological export as JSONL or CSV (the M17 deliverable)."""
     capped = max(1, min(limit, EXPORT_LIMIT_MAX))
@@ -117,6 +132,6 @@ def export_events(session: Session, *, auth: AuthContext, fmt: str, limit: int) 
         writer.writeheader()
         for event in events:
             row = view(event)
-            writer.writerow({key: row[key] for key in writer.fieldnames})
+            writer.writerow({key: _csv_safe(row[key]) for key in writer.fieldnames})
         return buffer.getvalue()
     return "".join(json.dumps(view(event)) + "\n" for event in events)

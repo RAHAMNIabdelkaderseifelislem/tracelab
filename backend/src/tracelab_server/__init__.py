@@ -1,11 +1,9 @@
 """TraceLab server: tenancy, telemetry ingestion, query and statistics.
 
-v0.2.0 exists to make the Python service behave **identically** to the shipped
-TypeScript API for the tracing loop, so the TypeScript implementation can be
-retired at v0.7.0 without asking users to change anything. Every behavioural
-rule in this package cites the parity contract it implements; see
-``PARITY.md`` at the repository root and ``tools/parity/`` for the harness that
-enforces it.
+The Python service succeeded the v0.1.0 TypeScript API: parity was proven
+against a shared golden fixture in v0.2.0 (ADR-0001), and the TypeScript API
+was retired in v0.9.0 (ADR-0033). Behavioural rules that originated with the
+parity contract are recorded where they live.
 """
 
 from __future__ import annotations

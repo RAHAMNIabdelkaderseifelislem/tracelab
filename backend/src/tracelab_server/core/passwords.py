@@ -15,7 +15,11 @@ import hmac
 import os
 
 _ALGORITHM = "pbkdf2_sha256"
-_ITERATIONS = 210_000
+#: OWASP's current PBKDF2-HMAC-SHA256 work factor (Password Storage Cheat
+#: Sheet, 2023). Raised from 210,000 in the v0.9.0 hardening pass; stored
+#: hashes carry their own count, so old passwords keep verifying and are
+#: upgraded transparently at next login (:func:`needs_rehash`).
+_ITERATIONS = 600_000
 _SALT_BYTES = 16
 _DKLEN = 32
 
@@ -54,3 +58,20 @@ def verify_password(password: str, stored: str) -> bool:
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(candidate, expected)
+
+
+def iteration_count(stored: str) -> int | None:
+    """The work factor embedded in a stored hash, or None if unparseable."""
+    try:
+        algorithm, iterations, _salt, _digest = stored.split("$", 3)
+        if algorithm != _ALGORITHM:
+            return None
+        return int(iterations)
+    except (ValueError, TypeError):
+        return None
+
+
+def needs_rehash(stored: str) -> bool:
+    """True when a verified hash should be upgraded to the current work factor."""
+    count = iteration_count(stored)
+    return count is None or count < _ITERATIONS

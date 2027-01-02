@@ -23,12 +23,14 @@ router = APIRouter()
 
 
 @router.post("/v1/auth/login")
-def login(payload: LoginRequest, session: DbSession) -> dict[str, Any]:
+def login(request: Request, payload: LoginRequest, session: DbSession) -> dict[str, Any]:
     member, token, project = tenancy.login(
         session,
         email=payload.email,
         password=payload.password,
         project_slug=payload.project_slug,
+        limiter=request.app.state.rate_limiter,
+        client_ip=request.client.host if request.client else None,
     )
     audit_service.record(
         session,

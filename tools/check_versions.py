@@ -70,7 +70,7 @@ def collect() -> list[tuple[str, str | None]]:
 
     lock = json.loads((ROOT / "package-lock.json").read_text())
     add("package-lock.json (root)", lock.get("version"))
-    for key in ("apps/api", "apps/web", "packages/core", "packages/evaluators", "packages/sdk"):
+    for key in ("apps/web", "packages/core", "packages/evaluators", "packages/sdk"):
         entry = lock.get("packages", {}).get(key, {})
         add(f"package-lock.json ({key})", entry.get("version"))
 

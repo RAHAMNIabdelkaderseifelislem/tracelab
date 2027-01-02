@@ -1,6 +1,6 @@
 # ADR-0029 — Alerts and incidents move after 1.0
 
-**Status:** Accepted · **Date:** 2026-12-27 · **Amends:** PRODUCT_SPECIFICATION M12, §14 · old ROADMAP v0.4.0
+**Status:** Accepted, amended 2026-12-27 (alerts shipped in v0.8.0; incidents remain post-1.0) · **Date:** 2026-12-27 · **Amends:** PRODUCT_SPECIFICATION M12, §14 · old ROADMAP v0.4.0
 **Relates to:** ADR-0012 (three-valued verdicts), ADR-0014 (evidence-first diagnosis)
 
 ## Context
@@ -74,3 +74,13 @@ scheduled gate plus their own pager, not an early build of M12.
   cooldown), with none of the trustworthiness.
 - **Prometheus only, no alerting ever.** Rejected: alert rules with evidence
   links are a genuine differentiator once the evidence layer exists.
+
+## Amendment (2026-12-27, v0.9.0 RC review)
+
+Alerts (M12) shipped in v0.8.0 — rules, windowed evaluation, signed webhooks
+with retries, sealed signing secrets — ahead of this decision, which the
+evidence layer (deterministic metrics, calibration) no longer blocks.
+**The incident half of this ADR stands:** incident lifecycle/storm grouping
+remains post-1.0. The reasoning above should be read as applying to
+incidents, and to alerts only as history. Delivery-failure observability is
+tracked separately (issue #50, gap G13 in `docs/security/gaps.md`).

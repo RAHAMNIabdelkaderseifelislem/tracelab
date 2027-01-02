@@ -1,79 +1,74 @@
 # Self-hosting
 
-Three supported shapes, in increasing order of effort.
+Three supported shapes, in increasing order of effort. The Python backend is
+the product; the v0.1.0 TypeScript API was retired in v0.9.0 (ADR-0033) after
+parity was proven, so every path below runs `tracelab-api` / `tracelab-worker`
+against Alembic migrations.
 
-> **Scope of this page.** It documents the **v0.1.0 TypeScript** stack, which is
-> what actually runs today (see [BASELINE.md](BASELINE.md)). The Python service
-> arrives at v0.2.0 and the Compose stack is rewritten for it at v0.4.0
-> ([ROADMAP.md](../ROADMAP.md)); alerting is post-1.0, so there are no alert
-> webhooks to configure yet.
->
-> **Operating a current (Python backend) deployment?** Use the
-> [operator runbook](runbook.md) — backup/restore drill, upgrade path and
-> failure modes against the shipped `tracelab-api`/`tracelab-db` entry
-> points. It supersedes the operational parts of this page.
+Day-2 operations (backup/restore drill, upgrades, sizing, failure playbooks)
+live in the [operator runbook](runbook.md) and are not repeated here.
 
 ## 1. Local development (no infrastructure)
 
 ```bash
-npm install && npm run build
-export TRACELAB_API_KEY="$(openssl rand -hex 32)"
-npm run dev:api      # in-memory store, port 8787
-npm run dev:web      # dashboard, port 3000
+python3 -m venv .venv
+.venv/bin/pip install -e ./shared -e ./backend -e ./sdk/python
+
+TRACELAB_DATABASE_URL=sqlite:///./tracelab.db .venv/bin/tracelab-db upgrade
+TRACELAB_DATABASE_URL=sqlite:///./tracelab.db .venv/bin/tracelab-db bootstrap --project demo
+# ^ prints a one-time API key for the demo project; save it.
+
+TRACELAB_DATABASE_URL=sqlite:///./tracelab.db .venv/bin/tracelab-api   # port 8000
+npm install && npm run dev:web   # dashboard; point it at the API:
+#   TRACELAB_API_URL=http://localhost:8000 TRACELAB_API_KEY=<printed key> npm run dev:web
 ```
 
-The memory store loses everything on restart. That is intentional: it keeps the
-first-run experience honest and fast.
+SQLite is the default database and is fine for local evaluation and CI-shaped
+workloads. Use PostgreSQL for anything concurrent or long-lived: it is the
+database the migrations, locking and `statement_timeout` settings are tuned
+for, and the one CI exercises on every change.
 
-### Connecting to PostgreSQL without TLS
-
-`PostgresStore` reads `sslmode` from the connection string, the way `psql` does.
-A managed provider (Supabase, RDS, Neon) needs TLS, which is the default; a
-local or self-hosted server usually has none, and forcing it produces
-`The server does not support SSL connections`. Opt out explicitly:
-
-```bash
-DATABASE_URL="postgresql://user:pass@127.0.0.1:5432/tracelab?sslmode=disable"
-```
-
-Accepted values: `disable`/`allow`/`prefer` (no TLS), `require`/`no-verify` (TLS
-without CA verification, the managed default), `verify-ca`/`verify-full` (TLS with
-verification).
-
-## 2. Docker Compose (Postgres, API, dashboard)
+## 2. Docker Compose (Postgres, API, worker, dashboard)
 
 ```bash
 cp .env.example .env
-# edit .env: set TRACELAB_API_KEY to a long random string
+# edit .env: set TRACELAB_BOOTSTRAP_API_KEY to a long random string
+#            and POSTGRES_PASSWORD to your own value
 docker compose up --build
 ```
 
-- API → <http://localhost:8787>
+- API → <http://localhost:8787/health>
 - Dashboard → <http://localhost:3000>
 - Postgres → `localhost:5432` (volume-backed)
 
-The schema is applied automatically on first boot from
-`db/migrations/0001_init.sql` (mounted into Postgres'
-`/docker-entrypoint-initdb.d`). To re-apply manually:
+The API image applies Alembic migrations on start, so a fresh volume needs no
+manual step, and `TRACELAB_BOOTSTRAP_API_KEY` provisions the first project and
+key. Rotate that bootstrap key (or mint per-project keys via the API) before
+exposing the stack to anything but your machine.
 
-```bash
-psql "$DATABASE_URL" -f db/migrations/0001_init.sql
-```
+## 3. Managed Postgres + dashboard host
 
-## 3. Managed Postgres + Vercel (or any Node host)
+1. Create a PostgreSQL database (Supabase, Neon, RDS, …) and apply the schema:
 
-1. Create a Postgres database (Supabase, Neon, RDS, …) and run
-   `db/migrations/0001_init.sql`.
-2. Deploy the API anywhere that runs Node 20:
    ```bash
-   npm run build --workspace @tracelab/api
-   TRACELAB_STORE=postgres \
-   DATABASE_URL=postgres://… \
-   TRACELAB_API_KEY=… \
-   node apps/api/dist/serve.js
+   TRACELAB_DATABASE_URL=postgresql+psycopg://… tracelab-db upgrade
+   TRACELAB_DATABASE_URL=postgresql+psycopg://… tracelab-db bootstrap --project <yours>
    ```
-3. Deploy the dashboard to Vercel with the repository as the project root,
-   setting:
+
+2. Run the API anywhere Python 3.13 runs — the `docker/api.Dockerfile` image
+   or a pip install — with `TRACELAB_DATABASE_URL` set, plus a
+   `tracelab-worker` process for evaluation runs and alert delivery:
+
+   ```bash
+   tracelab-api &      # port 8000 unless TRACELAB_PORT says otherwise
+   tracelab-worker
+   ```
+
+   Terminate TLS in front of it (reverse proxy or platform); the API itself
+   speaks plain HTTP. See `SECURITY_MODEL.md` §3.4 for the expected headers.
+
+3. Deploy the dashboard (Vercel or any Node host) setting:
+
    - `TRACELAB_API_URL` — public URL of your API
    - `TRACELAB_API_KEY` — same key (server-side only; never `NEXT_PUBLIC_`)
    - `TRACELAB_PROJECT_ID` — the project to display
@@ -83,41 +78,56 @@ dataset, which is useful for evaluation but obviously not live.
 
 ## Environment variables
 
-| Variable | Where | Required | Purpose |
-| --- | --- | --- | --- |
-| `PORT` | API | no | Default `8787` |
-| `TRACELAB_API_KEY` | API | yes in production | Bearer token for write endpoints |
-| `TRACELAB_STORE` | API | no | `memory` (default) or `postgres` |
-| `DATABASE_URL` | API | when store=postgres | Postgres connection string |
-| `TRACELAB_CORS_ALLOW_ORIGINS` | API | no | Comma-separated cross-origin allowlist; default `http://localhost:3000,http://127.0.0.1:3000`. Set `*` only for deployments that deliberately accept calls from any origin |
-| `TRACELAB_API_URL` | web | no | API base URL; absent ⇒ demo mode |
-| `TRACELAB_API_KEY` | web | no | Server-side key for the dashboard |
-| `TRACELAB_PROJECT_ID` | web | no | Project to display, default `demo` |
+Server (`tracelab-api` / `tracelab-worker` / `tracelab-db`), all prefixed
+`TRACELAB_`:
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | no (default SQLite file) | `postgresql+psycopg://…` for production |
+| `SECRET_KEY` | for sealed credentials | Base64 of 32 random bytes; seals target credentials and alert signing secrets at rest. Unset ⇒ encrypted credentials are refused, never stored in clear |
+| `BOOTSTRAP_API_KEY` | first boot | Provisions the initial org/project/key when no tenancy exists yet |
+| `CORS_ALLOW_ORIGINS` | no | Comma-separated cross-origin allowlist; default is the local dashboard origins. Set `*` only for deployments that deliberately accept calls from any origin |
+| `ALLOW_PRIVATE_TARGETS` | no | `1` admits loopback/RFC1918 targets (local development only; link-local is refused regardless) |
+| `TARGET_ALLOWLIST` | no | `host:port,…` pairs always permitted by the SSRF guard |
+| `SERVER_REDACTION` | no | `false` disables server-side re-redaction on ingest; explicit, logged, and reopens the raw-client secret-storage gap (`SECURITY_MODEL.md` §6.2) |
+| `MAX_REQUEST_BYTES` | no | Hard request-body cap (default 8 MiB, `413` beyond) |
+| `RUN_COST_CAP_USD` | no | Per-run spend cap for evaluation runs |
+
+Dashboard (`apps/web`):
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `TRACELAB_API_URL` | no | API base URL; absent ⇒ demo mode |
+| `TRACELAB_API_KEY` | no | Server-side key for the dashboard |
+| `TRACELAB_PROJECT_ID` | no | Project to display, default `demo` |
 
 ## Secret handling
 
 - Only `.env.example` is committed. `.env*` is git-ignored.
-- Generate keys with `openssl rand -hex 32`; rotate by restarting the API with a
-  new value (clients must be updated in the same window).
+- API keys are shown once at creation (or rotation) and stored hashed; mint and
+  revoke them via `POST /v1/api-keys` / `POST /v1/api-keys/{id}/rotate`.
+- `TRACELAB_SECRET_KEY` seals credentials at rest with AES-256-GCM. Rotating it
+  requires re-sealing rows (`SECURITY_MODEL.md` §14.6); until then they report
+  `undecryptable` rather than failing silently.
 - The dashboard reads `TRACELAB_API_KEY` server-side only. Never prefix it with
   `NEXT_PUBLIC_`, which would ship it to browsers.
-- TraceLab never stores provider API keys: the SDK runs in your process and
-  ships already-redacted telemetry.
-- In CI, pass the key as a repository secret; no workflow in this repository
-  prints it.
+- Provider keys for the model judge are read from the environment at call time
+  (`TRACELAB_JUDGE_API_KEY` by default) and never stored.
 
 ## Operating notes
 
-- **Retention.** Rows grow with traffic. Nothing is deleted automatically in
-  `0.1.x`; prune with SQL (`DELETE FROM traces WHERE timestamp < now() -
-  interval '30 days'`) or wait for the retention job in the roadmap.
-- **Backups.** Standard Postgres tooling. `pg_dump -Fc` is sufficient; spans
-  cascade with their trace.
-- **Scaling the API.** It is stateless — run several replicas behind a load
-  balancer. The store is the only shared dependency.
-- **Ingest volume.** The SDK batches (default 50 traces per request, 2s flush).
-  Raise `maxBatchSize` for high-throughput services, or raise `flushIntervalMs`
-  to trade latency for fewer requests.
+- **Retention.** Built-in and policy-driven (`/v1/retention/policy`,
+  `/v1/retention/apply`); the runbook documents the sweep and how to verify it
+  by row counts. Do not hand-`DELETE` telemetry — the audit trail and FK
+  cascades expect the application to do it.
+- **Backups.** `pg_dump -Fc` (custom format) or the runbook's rehearsal.
+  Restore re-applies `alembic upgrade head`; a restored backup can contain
+  rows deleted after it was taken — see the runbook before restoring.
+- **Scaling the API.** The API is stateless; run replicas behind a load
+  balancer. Workers share one job table: data isolation between tenants is
+  enforced, latency isolation is not (`SECURITY_MODEL.md` §6.2 rule 8).
+- **Ingest volume.** The SDK batches telemetry before sending; raise batch
+  size / flush interval for high-throughput services (SDK configuration).
 
 ## Vercel monorepo notes
 
@@ -145,19 +155,20 @@ Deployment environment variables for the project:
 
 ## Verifying a real database
 
-The default test suite is hermetic: it runs against the in-memory store and
-needs no database. The PostgreSQL store is verified by a separate, opt-in suite
-that exercises real SQL — nesting, cursors, score constraints, eval-run
-persistence and aggregates.
+The default Python suite runs on SQLite. The PostgreSQL paths (dialect-specific
+queries, migrations against a real catalog) run under
+`TRACELAB_TEST_DATABASE_URL` — CI sets it on every PR (`python-postgres` job),
+and locally:
 
 ```bash
-export TRACELAB_TEST_DATABASE_URL="postgresql://user:password@host:5432/postgres"
-npm run test:live
+cd backend
+TRACELAB_TEST_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/tracelab_test \
+  .venv/bin/python -m pytest tests -q
 ```
 
-The suite writes only under a unique throwaway project id and deletes its own
-rows afterwards. Unset the variable and those 8 tests report as skipped, so CI
-stays database-free.
+The migration gate (upgrade → verify against models → downgrade → upgrade) is
+`backend/scripts/check_migrations.py` with `TRACELAB_DATABASE_URL` set; it is
+part of CI for both dialects.
 
 **Supabase note (learned the hard way).** Two connection facts matter:
 
@@ -175,5 +186,6 @@ and TLS enabled:
 postgresql://postgres.<ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres
 ```
 
-Port `5432` is session mode; `6543` is transaction mode (better for serverless,
-but do not use it for migrations or anything relying on session state).
+Port `5432` is session mode — use it for migrations and the API's pooled
+connections. Port `6543` is transaction mode (better for serverless, but not
+for migrations or stateful sessions).

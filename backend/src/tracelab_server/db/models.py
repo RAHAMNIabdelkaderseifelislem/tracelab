@@ -289,7 +289,7 @@ class Trace(Base):
     timestamp = timestamp_column(nullable=False)
     session_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    #: Stored as JSON on both engines; see the module docstring and PARITY.md.
+    #: Stored as JSON on both engines; see the module docstring.
     tags: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
     metadata_: Mapped[dict[str, Any] | None] = mapped_column("metadata", JsonType, nullable=True)
     input: Mapped[Any | None] = mapped_column(JsonType, nullable=True)
