@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     #: Hard caps per request, mirrored from the TypeScript contract.
     max_traces_per_ingest: int = 200
     max_scores_per_ingest: int = 500
+    #: Request-class rate limits per credential (SECURITY_MODEL §9.5): token
+    #: buckets enforced in-process (see core/ratelimit.py for the
+    #: multi-instance caveat). Login failures are throttled separately in
+    #: tenancy.login, from the same limiter instance.
+    ingest_rate_per_minute: int = 1000
+    read_rate_per_minute: int = 600
+    diagnosis_rate_per_hour: int = 30
     #: Largest accepted request body, in bytes. The reference has no limit; this
     #: is a deliberate hardening difference (see SECURITY_MODEL.md §6.2 rule 7).
     max_request_bytes: int = 8 * 1024 * 1024

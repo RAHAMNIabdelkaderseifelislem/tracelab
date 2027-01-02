@@ -63,7 +63,7 @@ def _filter_time(value: str, field: str) -> datetime:
     """Parse a ``from``/``to`` filter, rejecting garbage with a 400.
 
     The reference silently ignores an unparseable date; the Python API answers
-    ``400 invalid_payload`` (documented in PARITY.md) because silently dropping
+    ``400 invalid_payload`` (a deliberate hardening difference) because silently dropping
     a time filter is how a dashboard lies about a window. What it must never do
     is what it did before this change: raise ``ValueError`` out of the handler
     and answer ``500``.
